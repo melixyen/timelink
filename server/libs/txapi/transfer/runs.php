@@ -290,21 +290,18 @@ function transferChainRun(array &$d, array $p, $j0, array $dep, array &$used)
             'route' => $p['route'], 'dir' => $g0['dir'], 'ending' => $g0['ending'], 'code' => $code, 'tt' => $p['tt'], 'pk' => $p['key']];
 }
 
-/**
- * 相鄰兩站間最短行車時間：行駛時間資料（含停站）的這個比例；比它還快的時刻表時刻視為對到別班車或資料錯誤。
- * 0.6：行駛時間 100 秒以上的區間不接受同一分鐘發車；下一分鐘發車可接受到 198 秒、隔兩分鐘到 298 秒
- * （行駛時間資料比時刻表長的區間，例如高捷 O12→O13 資料 4.3 分、時刻表 2 分，仍對得到）
- */
-const TRANSFER_RUN_MIN_TRAVEL_RATIO = 0.6;
+// 相鄰兩站間最短行車時間：行駛時間資料（含停站）× transfer_settings.json 的 Runs.MinTravelRatio；比它還快的時刻表時刻視為對到別班車或資料錯誤。
+// 例如比例 0.6：行駛時間 100 秒以上的區間不接受同一分鐘發車；下一分鐘發車可接受到 198 秒、隔兩分鐘到 298 秒
+// （行駛時間資料比時刻表長的區間，例如高捷 O12→O13 資料 4.3 分、時刻表 2 分，仍對得到）
 
 /**
- * 下一站時刻表時刻（分鐘的開始，秒）的下限：前一站時刻 $cur 加上最短行車時間（行駛時間 $travel 秒 × TRANSFER_RUN_MIN_TRAVEL_RATIO），
+ * 下一站時刻表時刻（分鐘的開始，秒）的下限：前一站時刻 $cur 加上最短行車時間（行駛時間 $travel 秒 × Runs.MinTravelRatio），
  * 時刻表只到分鐘，再寬限 59 秒。例如 TDX 新北環狀線往新北產業園區的景安、中和站別時刻表完全相同（同一分鐘發車），
  * 景安→中和行駛約 2 分鐘，中和的同一分鐘不採用、改由前後對到的時刻內插；行駛時間不到 100 秒的短區間仍可同一分鐘
  */
 function transferRunMinDep($cur, $travel)
 {
-    return (int) ceil($cur + TRANSFER_RUN_MIN_TRAVEL_RATIO * $travel) - 59;
+    return (int) ceil($cur + (float) transferSettings('Runs.MinTravelRatio') * $travel) - 59;
 }
 
 /**

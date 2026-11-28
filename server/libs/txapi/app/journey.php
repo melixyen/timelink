@@ -12,7 +12,6 @@
  */
 
 // APP_JOURNEY_ROUTES（journeys 最多串接幾條路由）與各 limit 的預設、上限：設定項目（libs/config.json）
-const APP_JOURNEY_DEFAULT_WINDOW = 120; // 舊 arrive 模式往前的抵達時段（路由回歸測試沿用）；API 的預設時段改用 appTimeWindowSpan()
 const APP_SERVICE_DAY_START = 240;      // 營運日 04:00～27:59（first、last 用）
 const APP_SERVICE_DAY_END = 1679;
 
@@ -96,9 +95,10 @@ function appChangeMinutes(array $m, $station)
     if (isset($m['change'][$station])) {
         return (int) $m['change'][$station]['Minutes'];
     }
+    // 沒有同站換車資料時用 transfer_seed.json 的 TrainChangeDefault（臺鐵、高鐵各自的，其他系統用 metro）；缺了報錯，不在程式寫預設值
     $sys = substr($station, 0, strpos($station, '-'));
-    $def = transferSeedSettings()['TrainChangeDefault'] ?? [];
-    return (int) ($def[$sys] ?? $def['metro'] ?? 2);
+    $def = appConfigRequire(transferSeedSettings()['TrainChangeDefault'] ?? [], ['TRA', 'THSR', 'metro'], 'transfer_seed.json 的 Settings.TrainChangeDefault');
+    return (int) ($def[$sys] ?? $def['metro']);
 }
 
 /**
@@ -438,8 +438,8 @@ function appFromTo()
 }
 
 /**
- * 時段參數（app_trip 的 direct、route_trains、journeys 共用）：start～end（HH:MM；journeys 是標準時間，00:00～03:59 換算成前一天營運日的深夜，見 appServicePieces；
- * 其他是營運日時刻），end 早於 start 且都在 24:00 前＝跨午夜（22:00～01:00），
+ * 時段參數（app_trip 的 direct、route_trains、journeys 與 app_line/timetable 共用）：start～end（HH:MM 標準時間，00:00～03:59 由呼叫端換算成前一天營運日的深夜，
+ * 見 appServicePieces、appServiceSlices；也照收 24 時以後的寫法），end 早於 start 且都在 24:00 前＝跨午夜（22:00～01:00），
  * by＝dep（出發時刻在時段內，預設）或 arr（抵達時刻在時段內）。舊參數照收：depart＝start（by=dep）、arrive＝end（by=arr）。
  * 只給一端時另一端相差「系統最長可查詢時段」（appTimeWindowSpan：QUERY_MAX_RANGE_MINUTES，不限時到營運日頭尾）；
  * 都沒給時從現在（指定別天時 04:00）起算，$allDay＝true 時改為不限（回傳 null）。
@@ -522,6 +522,34 @@ function appServiceAxis(array $pieces, $rs)
         $axis = $pieces[0][3];
     }
     return [array_map(function ($p) use ($axis) { return [$p[0], $p[1], $p[2], ($p[3] - $axis) * 1440]; }, $pieces), $axis];
+}
+
+/**
+ * 只查單一營運日資料的 API（direct、route_trains、單站與路線時刻表、即將發車）共用的時段換算（使用者規則 2026-11：參數語意兼容）：
+ * 時間參數是標準時間，也照收 24 時以後的寫法，星期三 24:20 與星期四 00:20 同義（都是星期三營運日的 24:20）。
+ * $start、$end 是相對於 $week 那天 00:00 的分鐘（都 null＝全日，不換算）；只給一端時另一端 null（到營運日頭尾）。
+ * 回傳 ['pieces' => [[營運日星期, 起, 迄, 位移分鐘], ...], 'week' => 時間軸的營運日, 'meta' => meta 的營運日與標準時間欄位]：
+ * 時段跨過 04:00 時有兩個片段（各營運日各查一段，位移後合併）；起或迄是 null 的那一端維持 null
+ */
+function appServiceSlices($week, $date, $start, $end)
+{
+    if ($start === null && $end === null) {
+        return ['pieces' => [[$week, null, null, 0]], 'week' => $week, 'meta' => appServiceMeta($week, $date, $week)];
+    }
+    $rs = $start ?? $end;
+    $re = $end ?? $start;
+    $p = appServicePieces($week, $rs, $re);
+    list($pieces, $axis) = appServiceAxis($p, $rs);
+    if ($start === null) {
+        $pieces[0][1] = null;   // 只給迄：從營運日開始
+    }
+    if ($end === null) {
+        $pieces[count($pieces) - 1][2] = null;   // 只給起：到營運日結束
+    }
+    $aw = (($week + $axis) % 7 + 7) % 7;
+    $std = function ($t) { return appHM((($t % 1440) + 1440) % 1440); };
+    return ['pieces' => $pieces, 'week' => $aw,
+            'meta' => appServiceMeta($week, $date, $aw) + array_filter(['start' => $start === null ? null : $std($start), 'end' => $end === null ? null : $std($end)])];
 }
 
 /** meta 的營運日欄位：week、weekday＝使用者給的（標準時間的那一天），service_week、service_weekday、service_date（給了 date 時）＝方案時刻所在的營運日 */
@@ -614,22 +642,27 @@ function appTripRouteTrains()
     }
     list($week, $date) = appParamWeek();
     list($by, $start, $end) = appTimeWindow($date);
+    // 時段是標準時間（也照收 24 時以後的寫法），換算成營運日片段；跨過 04:00 時兩個營運日各串一段再合併（appServiceSlices）
+    $sl = appServiceSlices($week, $date, $start, $end);
     $t0 = microtime(true);
-    $d = &appRouterData($week);
     $item = ['route' => appRouteFormat($r), 'legs' => $r['Legs']];
-    // by=arr：抵達時刻在時段內（反向串接，每個抵達取最晚出發的組合）
-    $chains = $by === 'arr' ? appChainRouteBack($d, $r['Legs'], $extra, $start, $end) : appChainRoute($d, $r['Legs'], $extra, $start, $end);
     $out = [];
     $withStops = appParamInt('stops', 1, 0, 1) === 1;
-    foreach ($chains as $c) {
-        $j = appJourneyStops($d, appJourneyOut($d, $item, $c, $week), $withStops);
-        unset($j['_sig']);
-        $out[] = $j;
+    foreach ($sl['pieces'] as list($pw, $ps, $pe, $off)) {
+        $d = &appRouterData($pw);
+        // by=arr：抵達時刻在時段內（反向串接，每個抵達取最晚出發的組合）
+        $chains = $by === 'arr' ? appChainRouteBack($d, $r['Legs'], $extra, $ps, $pe) : appChainRoute($d, $r['Legs'], $extra, $ps, $pe);
+        foreach ($chains as $c) {
+            $j = appJourneyStops($d, appJourneyOut($d, $item, $c, $pw), $withStops) + ['Week' => $pw];   // Week＝這班所屬的營運日
+            unset($j['_sig']);
+            $out[] = $off ? appJourneyShift($j, $off) : $j;
+        }
+        unset($d);
     }
     usort($out, function ($a, $b) { return [$a['DepartureMinute'], $a['ArrivalMinute']] <=> [$b['DepartureMinute'], $b['ArrivalMinute']]; });
     appSend(['route' => $item['route'], 'RouteText' => appRouteText($r, $m), 'count' => count($out), 'journeys' => $out,
              'note' => $out ? null : '這個時段沒有串得起來的班次'],
-            ['week' => $week, 'weekday' => FINDER_WEEKDAYS[$week], 'date' => $date] + appTimeWindowMeta($by, $start, $end)
+            $sl['meta'] + appTimeWindowMeta($by, $start, $end) + ['date' => $date]
             + appExtraInfo($extra) + ['seconds' => round(microtime(true) - $t0, 3)]);
 }
 
@@ -1526,6 +1559,20 @@ function appJourneysCompute(array $q)
         }
     }
     $raptorSec = round($raptorSec, 3);
+    // 研究模式（不是 search_time）只列時段內的班次（使用者規則 2026-11）：出發時刻模式出發時刻在時段內、抵達時刻模式抵達時刻在時段內。
+    // RAPTOR 補充的抵達時刻模式往前找最晚出發的一班，可能找到時段開始前就抵達的；旅客模式（search_time）才盡可能提供班次（首末班、時段外的最佳解）
+    if (empty($q['pickAt']) && $fixed === null) {
+        $inWin = function ($j) use ($back, $start, $end) {
+            $t = $back ? $j['ArrivalMinute'] : $j['DepartureMinute'];
+            return $t >= $start && $t <= $end;
+        };
+        $all = array_values(array_filter($all, $inWin));
+        foreach ($raptor as $mx => $rj) {
+            if ($rj !== null && !$inWin($rj)) {
+                $raptor[$mx] = null;
+            }
+        }
+    }
     // 4. 篩選：互不支配（指定路由時全部保留）、繞遠
     $keep = $fixed !== null ? $all : appJourneyPareto($all, array_map('appJourneyTrunkMinutes', $all));
     list($keep, $short, $slowOver) = appJourneySlowMark($keep, $fixed === null);

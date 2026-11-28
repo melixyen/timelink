@@ -11,8 +11,8 @@
  *   /txapi/app_station/departures 即將發車（各方向前 N 班）
  *   /txapi/app_train/stops        列車各站時刻（臺鐵、高鐵用車次代碼；捷運用 direct 回傳的班次代碼）
  *
- * 時間：查詢參數用營運日（04:00～27:59，午夜後寫 24 時以後）；回應的 *Time 為 HH:MM（00～23），另附 *Minute＝營運日的分鐘數（可超過 1440）以便排序。
- * 例外：journeys 的 search_time、start、end 是標準時間（星期三 02:00＝星期二營運日的 26:00，API 換算，見 appServicePieces；24 時以後的寫法照收）。
+ * 時間：查詢參數是標準時間（星期三 02:00＝星期二營運日的 26:00，API 換算成對應營運日，見 appServicePieces、appServiceSlices），
+ * 也照收 24 時以後的寫法：星期三 24:20 與星期四 00:20 同義（使用者規則 2026-11）。回應的 *Time 為 HH:MM（00～23），另附 *Minute＝營運日的分鐘數（可超過 1440）以便排序。
  * 沒給 week、date 時用「現在」的營運日：凌晨 00:00～03:59 算前一天。
  */
 
@@ -389,8 +389,7 @@ function appTrainPath(array $m, array $stops, array $lineIds, $tripLine = 0)
 // ================================================================
 // 通過站
 
-/** 相鄰兩個停靠站之間最多補幾個通過站；超過的視為資料對不上（例如環狀線繞回首站），不補 */
-const APP_PASS_MAX = 40;
+// 相鄰兩個停靠站之間最多補幾個通過站：transfer_settings.json 的 Stops.PassMaxStations（超過的視為資料對不上，例如環狀線繞回首站，不補）
 
 /**
  * 相鄰兩個停靠站之間「通過」（不停）的車站：[k => [StationUID, ...]]，k 是前一個停靠站在 $stops 的索引，車站依行進方向排列。
@@ -436,7 +435,7 @@ function appPassStations(array $m, $sys, array $stops, array $lineIds, $tripLine
             }
         }
         $pass = array_values(array_filter($pass, function ($u) use ($isAlias) { return !$isAlias($u); }));
-        if ($ok && $pass && count($pass) <= APP_PASS_MAX) {
+        if ($ok && $pass && count($pass) <= (int) transferSettings('Stops.PassMaxStations')) {
             $out[$k] = $pass;
         }
     }
@@ -620,6 +619,8 @@ function appTripDirect()
     }
     list($week, $date) = appParamWeek();
     list($by, $start, $end) = appTimeWindow($date, true, false);
+    // 時段是標準時間（也照收 24 時以後的寫法），換算成營運日片段；跨過 04:00 時兩個營運日各查一段再合併（appServiceSlices）
+    $sl = appServiceSlices($week, $date, $start, $end);
     $opt = [
         'extra' => appParamExtra(),
         'class' => appParamClass(),
@@ -633,27 +634,38 @@ function appTripDirect()
     $dir = appParam($dirName) !== null ? appParamChoice($dirName, ['0', '1'], null) : null;   // TDX 的 Direction（0／1）
     $limit = appParamInt('limit', APP_DIRECT_LIMIT_MAX, 1, APP_DIRECT_LIMIT_MAX);
     $t0 = microtime(true);
-    if (substr($from, 0, strpos($from, '-')) !== substr($to, 0, strpos($to, '-'))) {
-        $d = ['m' => appModel()];   // 不同系統：不必載入時刻資料
-    } else {
-        $d = &appRouterData($week);
-    }
-    $r = appCoreDirect($d, $from, $to, $opt);
-    // 每班帶 Path（經過的路線與每段起訖站）、Direction（TDX 行駛方向）；Train 可再查 app_train/stops 取沿途停靠站與時刻
+    $sameSys = substr($from, 0, strpos($from, '-')) === substr($to, 0, strpos($to, '-'));
     $all = [];
-    foreach ($r['rows'] as $x) {
-        $o = appRideOut($d, $x[2], $x[1], $week, $x[4]) + ['LongWay' => !empty($x[5])];
-        if ($dir === null || (string) $o['Direction'] === $dir) {
-            $all[] = $o;
+    $note = null;
+    foreach ($sl['pieces'] as list($pw, $ps, $pe, $off)) {
+        if ($sameSys) {
+            $d = &appRouterData($pw);
+        } else {
+            $d = ['m' => appModel()];   // 不同系統：不必載入時刻資料
         }
+        $r = appCoreDirect($d, $from, $to, ['start' => $ps, 'end' => $pe] + $opt);
+        $note = $note ?? $r['note'];
+        // 每班帶 Path（經過的路線與每段起訖站）、Direction（TDX 行駛方向）、Week（所屬營運日）；Train 可再查 app_train/stops 取沿途停靠站與時刻
+        foreach ($r['rows'] as $x) {
+            $o = appRideOut($d, $x[2], $x[1], $pw, $x[4]) + ['LongWay' => !empty($x[5]), 'Week' => $pw];
+            if ($dir === null || (string) $o['Direction'] === $dir) {
+                $all[] = $off ? appJourneyShift($o, $off) : $o;
+            }
+        }
+        unset($d);
+    }
+    if (count($sl['pieces']) > 1) {
+        $key = ['depart' => 'DepartureMinute', 'arrival' => 'ArrivalMinute', 'duration' => 'TravelMinutes'][$opt['sort']];
+        usort($all, function ($a, $b) use ($key) { return [$a['LongWay'], $a[$key], $a['DepartureMinute']] <=> [$b['LongWay'], $b[$key], $b['DepartureMinute']]; });
     }
     $out = array_slice($all, 0, $limit);
-    $m = $d['m'];
+    $m = appModel();
+    $r = ['note' => $note];
     appSend([
         'From'  => ['StationUID' => $from, 'StationName' => $m['names'][$from] ?? null],
         'To'    => ['StationUID' => $to, 'StationName' => $m['names'][$to] ?? null],
         'count' => count($out), 'total' => count($all), 'note' => $all ? $r['note'] : ($r['note'] ?? '這個時段沒有符合條件的直達班次'), 'trains' => $out,
-    ], ['week' => $week, 'weekday' => FINDER_WEEKDAYS[$week], 'date' => $date] + appExtraInfo($opt['extra'])
+    ], $sl['meta'] + ['date' => $date] + appExtraInfo($opt['extra'])
        + array_filter(['class' => $opt['class'], 'line' => $opt['line'], 'direction' => $dir], function ($v) { return $v !== null; }) + appTimeWindowMeta($by, $start, $end)
        + ['sort' => $opt['sort'], 'seconds' => round(microtime(true) - $t0, 3)]);
 }
@@ -670,7 +682,7 @@ function actionAppStation()
                          $common + ['start' => '時段起 HH:MM（省略為全日）', 'end' => '時段迄 HH:MM'],
                          txapiUrl('app_station', 'timetable', ['station' => 'TRA-1000', 'week' => 1])],
         'departures' => ['appStationDepartures', '即將發車：指定時刻（預設現在）以後各方向的前 N 班',
-                         $common + ['start' => '時刻 HH:MM（營運日，省略為現在；舊名 time 照收）', 'count' => '每個方向幾班（1～' . APP_DEPARTURES_COUNT_MAX . '，預設 ' . APP_DEPARTURES_COUNT_DEFAULT . '）'],
+                         $common + ['start' => '時刻 HH:MM（標準時間，也照收 24 時以後的寫法；省略為現在；舊名 time 照收）', 'count' => '每個方向幾班（1～' . APP_DEPARTURES_COUNT_MAX . '，預設 ' . APP_DEPARTURES_COUNT_DEFAULT . '）'],
                          txapiUrl('app_station', 'departures', ['station' => 'TRTC-BL12'])],
     ]);
 }
@@ -903,16 +915,28 @@ function appStripInternal(array $rows)
 function appStationTimetable()
 {
     $uid = appStationParam('station');
-    $f = appStationFilters() + ['start' => appParamTime('start'), 'end' => appParamTime('end')];
-    $rows = appStationDepartureRows($uid, $f);
+    $f = appStationFilters();
+    $start = appParamTime('start');
+    $end = appParamTime('end');
+    if ($start !== null && $end !== null && $end < $start && $end < 1440 && $start < 1440) {
+        $end += 1440;   // 跨午夜，例如 22:00～01:00
+    }
+    // 時段是標準時間（也照收 24 時以後的寫法），換算成營運日片段；跨過 04:00 時兩個營運日各查一段再接起來（appServiceSlices）
+    $sl = appServiceSlices($f['week'], $f['date'], $start, $end);
+    $rows = [];
+    foreach ($sl['pieces'] as list($pw, $ps, $pe, $off)) {
+        foreach (appStationDepartureRows($uid, ['week' => $pw, 'start' => $ps, 'end' => $pe] + $f) as $e) {
+            $e['Week'] = $pw;   // 所屬營運日
+            $rows[] = $off ? appJourneyShift($e, $off) : $e;
+        }
+    }
     $note = null;
     if (!$rows) {
         $note = '這個時段沒有符合條件的發車班次';
     }
     appSend(['Station' => appStationHead($uid), 'groups' => appStationGroupsOf($rows), 'count' => count($rows), 'note' => $note,
              'departures' => appStripInternal($rows)],
-            ['week' => $f['week'], 'weekday' => FINDER_WEEKDAYS[$f['week']], 'date' => $f['date']]
-            + array_filter(['start' => $f['start'] === null ? null : appHM($f['start']), 'end' => $f['end'] === null ? null : appHM($f['end'])]));
+            $sl['meta'] + ['date' => $f['date']]);
 }
 
 function appStationDepartures()
@@ -925,7 +949,10 @@ function appStationDepartures()
         $time = ($f['date'] === null && appParam('week') !== null && (int) appParam('week') !== $nowWeek) ? 240 : $nowMin;
     }
     $count = appParamInt('count', APP_DEPARTURES_COUNT_DEFAULT, 1, APP_DEPARTURES_COUNT_MAX);
-    $rows = appStationDepartureRows($uid, $f + ['start' => $time, 'end' => null]);
+    // 時刻是標準時間（也照收 24 時以後的寫法）：星期四 00:20＝星期三營運日的 24:20，查那一天之後的發車（appServiceSlices）
+    $sl = appServiceSlices($f['week'], $f['date'], $time, null);
+    list($pw, $ps) = $sl['pieces'][0];
+    $rows = appStationDepartureRows($uid, ['week' => $pw, 'start' => $ps, 'end' => null] + $f);
     $byGroup = [];
     foreach ($rows as $e) {
         if (count($byGroup[$e['_group']] ?? []) < $count) {
@@ -937,9 +964,9 @@ function appStationDepartures()
         $g['Departures'] = appStripInternal($byGroup[$g['Group']] ?? []);
     }
     unset($g);
-    appSend(['Station' => appStationHead($uid), 'time' => appHM($time), 'groups' => $groups,
+    appSend(['Station' => appStationHead($uid), 'time' => $sl['meta']['start'], 'groups' => $groups,
              'note' => $groups ? null : '之後沒有發車班次（可能已過末班車）'],
-            ['week' => $f['week'], 'weekday' => FINDER_WEEKDAYS[$f['week']], 'date' => $f['date'], 'count' => $count]);
+            $sl['meta'] + ['date' => $f['date'], 'count' => $count]);
 }
 
 // ================================================================

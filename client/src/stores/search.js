@@ -31,28 +31,6 @@ export function byOptions() {
 }
 
 /**
- * 標準時間的時段 → route_trains 的營運日時段（route_trains 是營運日時刻 04:00～27:59）：
- * 00:00～03:59 起的時段是前一天營運日的深夜（24 時以後）；end 早於 start 表示跨過午夜
- */
-function serviceWindow(week, start, end) {
-  const toMin = (hm) => {
-    const [h, m] = String(hm || '00:00').split(':').map(Number)
-    return h * 60 + m
-  }
-  const toHM = (v) => `${String(Math.floor(v / 60)).padStart(2, '0')}:${String(v % 60).padStart(2, '0')}`
-  let w = Number(week)
-  let s = toMin(start)
-  let e = toMin(end)
-  if (e < s) e += 1440
-  if (s < 240) {
-    w = (w + 6) % 7
-    s += 1440
-    e += 1440
-  }
-  return { week: w, start: toHM(s), end: toHM(Math.min(e, 1679)) }
-}
-
-/**
  * 時刻檢索（轉乘查詢）。
  * 資料來源：/txapi/app_trip/journeys（路由與時刻表組合由後端計算，前端只負責呈現）；
  * 旅客模式帶 search_time，研究模式帶 start、end
@@ -279,14 +257,14 @@ export const useSearchStore = defineStore('search', () => {
    * 後端還不支援 journeys 的 routes 參數時（meta 沒有 fixed）：每條路由各查 route_trains 再合併排序
    */
   async function fetchByRouteTrains(params) {
-    const win = serviceWindow(params.week, params.start, params.end)
+    // route_trains 的時段也是標準時間（後端換算營運日，與 journeys 相同）
     const list = await Promise.all(
       pickedRoutes.value.map((route) =>
         api.routeTrains({
           route,
-          week: win.week,
-          start: win.start,
-          end: win.end,
+          week: params.week,
+          start: params.start,
+          end: params.end,
           by: params.by,
           extra: params.extra,
         }),
@@ -296,8 +274,8 @@ export const useSearchStore = defineStore('search', () => {
     merged.sort(journeyCompare[params.sort] || journeyCompare.arrival)
     return {
       data: { journeys: merged.slice(0, params.limit).map((j) => ({ ...j, Tags: [] })), picks: {}, tags: {} },
-      // week＝查詢的那一天、service_week＝時刻所在的營運日（跨日標示用，同 journeys）
-      meta: { ...(list[0]?.meta || {}), week: Number(params.week), service_week: win.week, fixed: true },
+      // meta 的 week＝查詢的那一天、service_week＝時刻所在的營運日（跨日標示用，route_trains 與 journeys 相同）
+      meta: { ...(list[0]?.meta || {}), fixed: true },
     }
   }
 

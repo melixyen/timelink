@@ -37,6 +37,14 @@ function appLineTimetable()
     $extra = appParamExtra();
     $class = appParamClass();
     list($by, $start, $end) = appTimeWindow($date, true, false);
+    // 時段是標準時間（也照收 24 時以後的寫法）：換算成營運日（星期四 00:20＝星期三營運日的 24:20，appServiceSlices）。
+    // 路線時刻表有分頁（next），不合併兩個營運日：時段跨過 04:00 時請分開查
+    $userWeek = $week;
+    $sl = appServiceSlices($week, $date, $start, $end);
+    if (count($sl['pieces']) > 1) {
+        appFail(40020, ['param' => 'start', 'detail' => '路線時刻表的時段不能跨營運日（04:00），請分成 04:00 前、後兩段查']);
+    }
+    list($week, $start, $end) = $sl['pieces'][0];
     $limit = appParamInt('limit', APP_LINE_DEFAULT_LIMIT, 1, APP_LINE_MAX_LIMIT);
     $from = appParam('from') !== null ? appStationParam('from') : null;
     $to = appParam('to') !== null ? appStationParam('to') : null;
@@ -131,7 +139,9 @@ function appLineTimetable()
     }));
     usort($kept, function ($a, $b) { return [$a['k'], $a['t']] <=> [$b['k'], $b['t']]; });
     $more = count($kept) > $limit;
-    $next = $more ? appHM(intdiv($kept[$limit]['k'], 60)) : null;   // 下一頁的 start（第一個沒列出的班次；同一分鐘的可能重複出現）
+    // 下一頁的 start（第一個沒列出的班次；同一分鐘的可能重複出現）：寫成標準時間，與查詢給的 week 一起用（營運日比查詢那天早一天時，24 時以後的寫成 00～03 時）
+    $dayOff = ((($week - $userWeek) % 7 + 10) % 7 - 3) * 1440;
+    $next = $more ? appHM(((intdiv($kept[$limit]['k'], 60) + $dayOff) % 1440 + 1440) % 1440) : null;
     $kept = array_slice($kept, 0, $limit);
     $st = function ($u) use ($m) {
         return $u ? ['StationUID' => $u, 'StationName' => $m['names'][$u] ?? null] : null;
@@ -172,7 +182,7 @@ function appLineTimetable()
         'next' => $next,
         'note' => $trains ? ($more ? '班次超過 limit，只列前 ' . $limit . ' 班；下一頁用 start＝next' : null)
                           : (!appSystemAllowed($extra, $sys) ? 'extra 含 2（不搭高鐵）' : '這個時段沒有符合條件的班次'),
-    ], ['week' => $week, 'weekday' => FINDER_WEEKDAYS[$week], 'date' => $date]
+    ], $sl['meta'] + ['date' => $date]
        + appTimeWindowMeta($by, $start, $end) + array_filter(['class' => $class])
        + appExtraInfo($extra) + ['limit' => $limit, 'seconds' => round(microtime(true) - $t0, 3)]);
 }

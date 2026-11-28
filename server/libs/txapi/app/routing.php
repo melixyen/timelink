@@ -578,7 +578,7 @@ function appRouteEstimate(array $m, array &$legs)
             $l['EstimatedMinutes'] = $t;
             $total += $t;
             if ($prev !== null && $prev['Type'] === 'ride' && empty($l['Through'])) {
-                $total += transferWalk($m, $l['From'], $l['From'])['Minutes'] ?? 3;
+                $total += transferWalk($m, $l['From'], $l['From'])['Minutes'];   // 同一站：有換車資料用它，沒有是 0（不會是 null）
             }
         }
         $prev = $l;

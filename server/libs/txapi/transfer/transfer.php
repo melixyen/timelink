@@ -205,8 +205,7 @@ function transferGroupsStamp(array $set = null)
     return $set;
 }
 
-/** 自動重建失敗後多久再試（秒） */
-const TRANSFER_AUTO_REBUILD_RETRY = 600;
+// 自動重建失敗後多久再試（秒）：libs/config.json 的 TRANSFER_AUTO_REBUILD_RETRY
 
 /**
  * 查詢時的自動重建（transferLoadGroups 讀群組前呼叫，每個請求只檢查一次）：transfer_seed.json 的雜湊與上次重建時不同、

@@ -1,6 +1,6 @@
 <?php
 /**
- * 路由回歸測試：用 agent/skills/rail-transfer/tests/route_cases.json 的已知最佳化結果（目前 53 條），檢查路由演算法、找路規則改動後結果是否一致。
+ * 路由回歸測試：用 agent/skills/rail-transfer/tests/route_cases.json 的已知最佳化結果，檢查路由演算法、找路規則改動後結果是否一致。
  *
  *   php agent/skills/rail-transfer/scripts/route_regression.php            全部執行，不一致的列出差異（有失敗時結束代碼 1）
  *   php agent/skills/rail-transfer/scripts/route_regression.php --case=ID  只跑一條
@@ -57,7 +57,7 @@ foreach ($doc['cases'] as &$c) {
         list($start, $end) = [APP_SERVICE_DAY_START, APP_SERVICE_DAY_END];
     } elseif ($mode === 'arrive') {
         $end = $hm($c['arrive']);
-        $start = max(0, $end - APP_JOURNEY_DEFAULT_WINDOW);
+        $start = max(0, $end - (int) $doc['ArriveWindowMinutes']);   // 抵達時段長度寫在案例檔（ArriveWindowMinutes）
     } else {
         list($start, $end) = [$hm($c['start']), $hm($c['end'])];
     }

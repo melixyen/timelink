@@ -9,8 +9,10 @@
         "routes_include": "路由清單（routes）一定要有的路由代碼（人工指定）",
         "routes_exclude": "路由代碼與路線串裡都不能出現的字串（人工指定）",
         "expect": "--update 寫入的期望值：fastest／shortest／fewest 是 journeys 三個標籤的方案（出發、抵達、轉乘、行車分鐘、路由）",
-        "paths_include": "系統直達段（TRA、THSR）經過的路線串，寫成「站.路線.站.路線.站」，至少一條路由要有（人工指定）"
+        "paths_include": "系統直達段（TRA、THSR）經過的路線串，寫成「站.路線.站.路線.站」，至少一條路由要有（人工指定）",
+        "ArriveWindowMinutes": "（檔案層級）arrive 模式的抵達時段長度（分鐘）：抵達時刻往前這麼多分鐘"
     },
+    "ArriveWindowMinutes": 120,
     "cases": [
         {
             "id": "xizhi-shulin",

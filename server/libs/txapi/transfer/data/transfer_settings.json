@@ -9,6 +9,18 @@
             "HorizonSeconds": "出發後最多找多久內到達"
         }
     },
+    "Stops": {
+        "PassMaxStations": 40,
+        "Notes": {
+            "PassMaxStations": "搭乘段相鄰兩個停靠站之間最多補幾個通過站（StopTimes 的 Pass）；超過的視為資料對不上（例如環狀線繞回首站），不補"
+        }
+    },
+    "Runs": {
+        "MinTravelRatio": 0.6,
+        "Notes": {
+            "MinTravelRatio": "捷運由車站時刻表推算整列車班次時，下一站時刻的下限＝前一站時刻＋站間行駛時間 × 這個比例（再往前放寬到分鐘的開始），比它早的不當同一班車"
+        }
+    },
     "Distance": {
         "StationAliases": {
             "TRA-1001": "TRA-1000"

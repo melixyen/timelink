@@ -69,7 +69,7 @@ description: 本站 軌道轉乘的資料與演算法——轉乘群組 Transfer
 4. 改 seed 後部署 seed（可再跑 `pipeline.php groups` 或 `func=build_groups`）
    **自動重建（2026-11 使用者要求）**：部署 seed 後不必手動 build_groups——查詢讀群組時（transferLoadGroups → transferEnsureGroups）比對 seed 的 sha1 與
    `custom/…/transfer_groups_stamp.json` 記錄的不同，就自動跑一次（transferRebuildGroups，與 func=build_groups 共用；檔案鎖同時只有一個請求重建，
-   有舊群組時其他請求不等；失敗用舊群組、同一份 seed 在 `TRANSFER_AUTO_REBUILD_RETRY` 秒內不重試（transfer.php 的常數，例如 10 分鐘））
+   有舊群組時其他請求不等；失敗用舊群組、同一份 seed 在 `TRANSFER_AUTO_REBUILD_RETRY` 秒內不重試（libs/config.json 的設定，例如 600 秒））
 5. 驗證：`func=groups&station=<UID>`，再用 `app_trip/journeys` 查幾組代表路線
 
 ## 舊的 /txapi/transfer 查詢（2026-11 移除）
@@ -359,6 +359,8 @@ description: 本站 軌道轉乘的資料與演算法——轉乘群組 Transfer
       任一條件下沒被淘汰的都留下（全搭時被「區間車＋對號、同時到、晚出發」淘汰的組合，在只搭區間車時可能是最好的）。
       注意：串接本身是每段挑最早到的車，中途有對號超越時不會產生全程區間車的版本（九張犁 08:04 的 3167 次在 extra=0 被串成「3167→105 自強→3167」），
       全程區間車靠區間車接力路由產生，不靠這裡。
+    - 研究模式（時段查詢，不是 search_time）只列時段內的班次（使用者規則 2026-11）：appJourneysCompute 在串接與 RAPTOR 補充之後，出發時刻（by=arr 是抵達時刻）不在時段內的拿掉，
+      RAPTOR 抵達時刻模式往前找到時段開始前就抵達的不再列出；旅客模式（search_time）才盡可能提供班次（首末班、時段外的最佳解）。full_search 本來就只留時段內的
     - 旅客模式 deadline 校驗（使用者規則 2026-11）：從查詢時刻起第一班車到達的時間是 deadline，比它早到的組合都要找到。search_time 的 RAPTOR 補充：
       出發時刻模式出發不受時段結束限制、到達找到營運日結束（不受 Router.HorizonSeconds）；抵達時刻模式搜尋下限不受「時段開始前 6 小時」限制，以已找到的最晚出發剪枝。
       驗證：100 組 × 4 個時刻 × extra 0～3 各條件最快一班 1512／1512 等於標準答案（基本演算法全日串接＋不限時段的 RAPTOR）；長途小站清晨、晚間 20 組 0 漏。
@@ -393,6 +395,8 @@ description: 本站 軌道轉乘的資料與演算法——轉乘群組 Transfer
       appServicePieces 換算成營運日：星期三 02:00＝星期二營運日的 26:00；時段跨過 04:00 時前一天深夜與當天清晨兩個營運日各查一段（appJourneysCompute 的 pieces），
       換到同一條時間軸（appServiceAxis：最後一個營運日，前一天深夜的班次 *Minute 小於 240 或負的；時段起點在那天 00:00 前時改用第一個營運日）合併後一起篩選、排序、標籤。
       方案帶 Week（所屬營運日，前端查停靠站帶它）；meta week＝使用者給的星期、service_week＝時間軸的營運日。24 時以後的寫法照收（＝week 那天的深夜）。
+      其他只查單一營運日資料的 API（direct、route_trains、單站時刻表、即將發車、路線時刻表）用同一套語意（appServiceSlices，使用者規則 2026-11：參數語意兼容，星期三 24:20 與星期四 00:20 同義）：
+      時段跨過 04:00 時 direct、route_trains、單站時刻表各營運日查一段、位移後合併（班次帶 Week）；路線時刻表有分頁，跨 04:00 回 40020，next 寫成相對於查詢 week 的標準時間。
       這個時刻查不到班次（深夜沒車）時：by=dep 往後一段一段（每段系統最長查詢時段）找到首班車，by=arr 往前找到末班車，可以跨營運日（星期三 02:00 出發＝星期三首班車、
       02:00 抵達＝星期二深夜末班車），找到後以首班出發（末班抵達）時刻為查詢時刻重查一次；參數照舊。時段內沒有、只有 RAPTOR（不受時段限制）在時段外找到的不算首末班，繼續找。
       用實際的查詢推算首末班，不只看車站時刻表（車站末班車之後可能已接不上轉乘）。meta `base`（first／last）、`base_time`（標準時間）、`base_week`。

@@ -138,6 +138,12 @@
             "default": 12,
             "desc": "journeys full_search（研究工具）最多算幾秒；沒算完時 meta.complete＝false、stopped 說明停在哪裡"
         },
+        "TRANSFER_AUTO_REBUILD_RETRY": {
+            "group": "查詢限制",
+            "level": "admin",
+            "default": 600,
+            "desc": "轉乘群組（離線資料更新後第一次查詢時）自動重建失敗後，同一份資料多少秒內不再重試（期間用舊群組）"
+        },
         "APP_ROUTE_CACHE_MAX": {
             "group": "查詢限制",
             "level": "public",
