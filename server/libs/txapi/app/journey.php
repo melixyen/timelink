@@ -174,9 +174,69 @@ function appChainRoute(array &$d, array $legs, $extra, $startMin, $endMin, array
         if (!$ok) {
             continue;
         }
-        $chains[] = ['dep' => $dep, 'arr' => $t, 'rides' => $rides];   // 終點步行已在迴圈裡加上
+        $chains[] = appChainMergeTra($legs, $lists, ['dep' => $dep, 'arr' => $t, 'rides' => $rides], $pre, $startMin * 60, $endMin * 60 + 59);   // 終點步行已在迴圈裡加上
     }
     return appChainPareto($chains, $legs, $modes);
+}
+
+/**
+ * 臺鐵換車回測（使用者規則 2026-11）：串接時每段接「最早到下一個接力站」的車，可能在接力站多換幾次車，最後還是接上同一班車
+ * （中原→高鐵台南：板橋搭 1141 到新竹、換 2523 到彰化、再換 2173 到嘉義；其實 2173 也停板橋、而且比 1141 晚開）。
+ * 每一段臺鐵（不論對號或區間車）往回看：這段的車也停在前面連續臺鐵段的上車站、而且在那一站的發車不早於原本那段的發車，
+ * 就改成在那一站直接上這班車（前面那幾段都換成這班車的班次，同一班車連續的段在輸出時合成一段），到達不變、轉乘變少；
+ * 能往回多遠就多遠。前面那段是旅程的第一段時，出發時刻跟著變（要在 $startSec～$endSec 內才改）。
+ * $lists：appLegTrains 的結果（段落索引 => ...，vid＝車輛代碼 => 班次索引）；$pre：第一段之前的步行秒數
+ */
+function appChainMergeTra(array $legs, array $lists, array $chain, $pre, $startSec, $endSec)
+{
+    $rides = $chain['rides'];
+    $n = count($rides);
+    $isTra = function ($k) use ($legs, $rides) {
+        $l = $legs[$rides[$k][0]];
+        return ($l['System'] ?? strtok($l['LineUID'], '-')) === 'TRA';
+    };
+    for ($k = $n - 1; $k > 0; $k--) {
+        if (!$isTra($k)) {
+            continue;
+        }
+        $vid = $rides[$k][1][3];
+        $best = null;   // 能往回到第幾段（rides 的索引）與換上的班次列
+        $repl = [];
+        for ($j = $k - 1; $j >= 0; $j--) {
+            // 只看連續的臺鐵段（中間沒有步行、沒有換別的系統）
+            if (!$isTra($j) || $rides[$j + 1][0] !== $rides[$j][0] + 1) {
+                break;
+            }
+            $L = $lists[$rides[$j][0]];
+            $row = null;
+            foreach ($L['vid'][$vid] ?? [] as $vi) {
+                $row = $L['list'][$vi];
+            }
+            if ($row === null) {
+                break;   // 這班車沒有停這一段的起訖站
+            }
+            $repl[$j] = $row;
+            if ($rides[$j][1][3] !== $vid && $row[0] >= $rides[$j][1][0]) {
+                $best = $j;   // 在這一站等這班車就好（不早於原本的發車）
+            }
+        }
+        if ($best === null) {
+            continue;
+        }
+        if ($best === 0) {
+            $dep = $repl[0][0] - $pre;
+            if ($dep < $startSec || $dep > $endSec) {
+                continue;
+            }
+            $chain['dep'] = $dep;
+        }
+        for ($j = $best; $j < $k; $j++) {
+            $rides[$j][1] = $repl[$j];
+        }
+        $k = $best;   // 已經合併到這裡，再往前接著看
+    }
+    $chain['rides'] = $rides;
+    return $chain;
 }
 
 /**

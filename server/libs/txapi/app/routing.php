@@ -1799,6 +1799,7 @@ function appRouteCoverPick(array $items, $limit, callable $legsOf, callable $bet
         return $c;
     };
     $fixed = [];   // 補進來的不再被擠掉
+    $lmCache = [];
     for ($guard = array_sum($need); $guard > 0; $guard--) {
         $have = $count();
         $missing = array_values(array_filter(array_keys($need), function ($k) use ($have, $need) { return ($have[$k] ?? 0) < $need[$k]; }));
@@ -1807,11 +1808,17 @@ function appRouteCoverPick(array $items, $limit, callable $legsOf, callable $bet
         }
         sort($missing);
         $best = null;
+        // 全程區間車（main:TRA.local）的保底依「里程換算的行駛分鐘＋轉乘步行分鐘」（appRouteLocalMinutes）挑最短的（使用者規則 2026-11：
+        // 只搭區間車的人永遠搭最慢的車，比的是走最短的路；估計分鐘依最快的區間快算，會偏向別條）；其他鍵用 $better
+        $localKey = $missing[0] === 'main:TRA.' . APP_CLASS_LOCAL;
+        $lm = function ($i) use ($items, $legsOf, &$lmCache) {
+            return $lmCache[$i] = $lmCache[$i] ?? (appRouteLocalMinutes(appModel(), $legsOf($items[$i])) ?? INF);
+        };
         foreach ($items as $i => $it) {
             if (!$ok[$i] || isset($sel[$i]) || !in_array($missing[0], $keys[$i], true)) {
                 continue;
             }
-            if ($best === null || $better($it, $items[$best]) < 0) {
+            if ($best === null || ($localKey ? [$lm($i), $better($it, $items[$best])] < [$lm($best), 0] : $better($it, $items[$best]) < 0)) {
                 $best = $i;
             }
         }
