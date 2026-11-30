@@ -205,6 +205,19 @@ function appMetroTrainTypeName($code)
 /** 搭乘段的輸出（核心 B、轉乘串接共用） */
 function appRideOut(array &$d, array $par, $arrSec, $week, $class = null)
 {
+    // 同一段、同一班車的輸出在一次請求裡只算一次（使用者規則 2026-11：路由與時刻分開，找過的同一段直接從記憶體取用，請求結束由 PHP 回收）：
+    // 好幾條路由共用同一段搭乘（例如臺北搭同一班區間車到鶯歌）時，車次資訊、經過的路線、代表路線與里程不再重算
+    static $cache = [];
+    $key = json_encode($par) . '|' . $arrSec . '|' . $week . '|' . $class;
+    if (isset($cache[$key])) {
+        return $cache[$key];
+    }
+    return $cache[$key] = appRideOutCompute($d, $par, $arrSec, $week, $class);
+}
+
+/** appRideOut 的計算（不經快取） */
+function appRideOutCompute(array &$d, array $par, $arrSec, $week, $class)
+{
     $r = transferRideStep($d, $par, $arrSec);
     $m = $d['m'];
     $class = $class ?? appRideClass($d, $par);
@@ -460,6 +473,18 @@ function appStopsWithPass(array $m, array $list, array $pass)
 
 /** 一個搭乘段（['trip'|'mrun'|'pattern', …]）上下車站之間的各站時刻（transferRideStops；$arrSec＝下車站時刻）並插入通過站 */
 function appRideStopTimes(array &$d, array $par, $arrSec = null)
+{
+    // 同一段、同一班車的途中各站時刻在一次請求裡只算一次（星期由時刻資料的 mask 區分），請求結束由 PHP 回收
+    static $cache = [];
+    $key = $d['mask'] . '|' . json_encode($par) . '|' . $arrSec;
+    if (isset($cache[$key])) {
+        return $cache[$key];
+    }
+    return $cache[$key] = appRideStopTimesCompute($d, $par, $arrSec);
+}
+
+/** appRideStopTimes 的計算（不經快取） */
+function appRideStopTimesCompute(array &$d, array $par, $arrSec)
 {
     $list = transferRideStops($d, $par, $arrSec);
     if ($par[0] === 'trip') {

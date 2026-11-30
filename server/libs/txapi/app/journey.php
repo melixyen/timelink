@@ -420,9 +420,10 @@ function appJourneyOut(array &$d, array $r, array $chain, $week)
         }
     }
     $rides = count($merged);
+    static $texts = [];   // 路由文字：同一條路由的每個串接結果都一樣，一次請求裡只算一次
     return [
         'route'           => $r['route'],
-        'RouteText'       => appRouteText(['Legs' => $legs], $m),
+        'RouteText'       => $texts[$r['route']] = $texts[$r['route']] ?? appRouteText(['Legs' => $legs], $m),
         'DepartureTime'   => transferHM($chain['dep']),
         'ArrivalTime'     => transferHM($chain['arr']),
         'DepartureMinute' => intdiv($chain['dep'], 60),
