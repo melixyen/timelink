@@ -15,6 +15,18 @@
 PAT 在後臺頁面（網址見 custom/agent/README.md）登入後的「我的帳號」產生，權限跟著帳號的角色；不接受其他任何密碼。
 完整清單見 `/txapi/readme` 的「後臺」一節。腳本統一讀環境變數：`TDX_BASE`（站址）、`TDX_PAT`（後臺 PAT）。
 
+## 線上 agent 的查詢指引（網站提供）
+
+連到網站的 AI agent 讀不到這個資料夾（網址一律交給 index.php），所以「用自然語言查路線、班次」的指引由網站直接輸出：
+`/txapi/readme/agent`（同一份也在 `/llms.txt`；根路徑 `/` 的 `agent_guide`、`hint` 與 `/txapi/readme` 開頭都指過去）。
+內容在 `libs/txapi/agentguide.php`：站名解析、意圖與參數對照、怎麼讀結果、資料限制、查詢次數。**改查詢 API 的參數或回應欄位時一起改**；
+只寫公開查詢的用法，數值即時讀設定，不寫站址以外的主機細節、金鑰或 PAT。
+
+車站與路線代碼表（給 LLM 放進 prompt，不必呼叫搜尋就能把站名換成 StationUID）：`/txapi/readme/stations`（`lang=zh|en|both`、`system=`），
+`/llms-full.txt`＝指引＋代碼表。由 `docsStationCatalog()` 每次依目前的離線資料組出（finder 的車站與路線站序、轉乘群組檔、
+`transfer_settings.json` 的 `Search.Aliases`、`transfer_route_rules.json` 的別名站），只列站碼與站名；不在任何路線上的車站不列。
+指引裡舉例的站碼要在代碼表裡（改範例時確認）。
+
 ## skills/
 
 每個 skill 一個資料夾，`SKILL.md` 為操作說明（開頭 YAML：`name`、`description`），輔助程式放在 `scripts/`。腳本一律用 PHP 命令列（與網站同語言，不需要另裝 Python 或 Node.js）。

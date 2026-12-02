@@ -35,6 +35,13 @@ function proxyRun()
         trafficGate('api', $path);   // 流量紀錄、IP 封鎖（libs/txapi/admin/traffic.php）
     }
 
+    // AI agent 慣用的入口：與 /txapi/readme/agent 同一份查詢指引（libs/txapi/agentguide.php）
+    if ($path === '/llms.txt' && function_exists('docsSendAgentGuide')) {
+        docsSendAgentGuide();
+    }
+    if ($path === '/llms-full.txt' && function_exists('docsSendAgentGuideFull')) {   // 指引＋車站與路線代碼表
+        docsSendAgentGuideFull();
+    }
     if ($path === '/') {
         sendJson(200, function_exists('statusInfo') ? statusInfo() : [
             'service'    => defined('PRODUCT_SERVICE_NAME') ? PRODUCT_SERVICE_NAME : 'TDX Proxy',

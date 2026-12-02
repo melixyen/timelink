@@ -19,6 +19,7 @@
 require_once __DIR__ . '/errors.php';         // 錯誤代碼表（APP_ERRORS）
 require_once __DIR__ . '/querylimit.php';     // 自訂查詢 API 的同一 IP 次數限制
 require_once __DIR__ . '/docs.php';           // readme、status
+require_once __DIR__ . '/agentguide.php';     // readme/agent、/llms.txt：給 AI agent 的查詢指引
 require_once __DIR__ . '/monitor.php';        // monitor（面板公開資料）
 require_once __DIR__ . '/download.php';       // download、admin_download
 require_once __DIR__ . '/finderdb.php';       // download → SQLite、admin_download_to_sqlite
@@ -108,7 +109,9 @@ function txapiIndex()
         $list[$name] = TXAPI_PREFIX . '/' . $name;
     }
     sendJson(200, ['ok' => true, 'service' => 'txapi', 'description' => 'TimeLink eXecute API：/txapi/<action>[/<func>]?參數',
-                   'actions' => $list, 'readme' => TXAPI_PREFIX . '/readme', 'errors' => TXAPI_PREFIX . '/errors']);
+                   'actions' => $list, 'readme' => TXAPI_PREFIX . '/readme', 'agent_guide' => TXAPI_PREFIX . '/readme/agent',
+                   'station_codes' => TXAPI_PREFIX . '/readme/stations',
+                   'errors' => TXAPI_PREFIX . '/errors']);
 }
 
 /**

@@ -102,8 +102,12 @@ MD;
         $adminRoutes .= '| `' . $r . '`（' . $x[0] . '） | ' . $x[1] . ' | ' . $x[2] . " |\n";
     }
 
+    $agentGuide = docsAgentGuideUrl();
     return <<<MD
 # {$product}
+
+> **AI agent：要用自然語言幫使用者查路線、班次，先讀 [{$agentGuide}]({$agentGuide})**（查詢指引：站名解析、意圖與參數對照、怎麼讀結果、資料限制）。
+> 指引加上車站與路線代碼表（放進 prompt 用）：`https://{$host}/llms-full.txt`；只有代碼表：`/txapi/readme/stations`（`lang`、`system`）。本文件是完整參考。
 
 {$product} 由兩部分組成：
 
@@ -561,9 +565,19 @@ function docsConfigTable()
     return $md;
 }
 
-/** GET /txapi/readme */
+/** GET /txapi/readme；/txapi/readme/agent 是給 AI agent 的查詢指引（agentguide.php） */
 function actionReadme()
 {
+    $func = strtolower(trim((string) ($_GET['func'] ?? '')));
+    if ($func === 'agent') {
+        docsSendAgentGuide();
+    }
+    if ($func === 'stations') {
+        docsSendStationCatalog();
+    }
+    if ($func !== '') {
+        sendJson(404, ['ok' => false, 'error' => 'Unknown readme: ' . $func, 'readme' => TXAPI_PREFIX . '/readme', 'agent' => TXAPI_PREFIX . '/readme/agent', 'stations' => TXAPI_PREFIX . '/readme/stations']);
+    }
     http_response_code(200);
     header('Content-Type: text/markdown; charset=utf-8');
     header('Cache-Control: no-store');
@@ -588,12 +602,17 @@ function statusInfo()
         'service'    => PRODUCT_SERVICE_NAME,
         'configured' => isConfigured(),
         'readme'     => 'https://' . $host . '/txapi/readme',
+        'agent_guide' => docsAgentGuideUrl(),
+        'agent_guide_full' => 'https://' . $host . '/llms-full.txt',
+        'station_codes' => 'https://' . $host . '/txapi/readme/stations',
         'panel'      => 'https://' . $host . '/panel/',
         'site'       => siteInfo(),
         'settings'   => $settings,
-        'hint'       => 'AI agents and developers: GET the readme URL for full Markdown documentation of this proxy, '
+        'hint'       => 'AI agents answering Taiwan rail trip questions (routes, transfers, timetables) in natural language: GET agent_guide first '
+            . '(also at /llms.txt; agent_guide_full = guide + station/line code list for your prompt) — public JSON APIs, no key needed. '
+            . 'AI agents and developers: GET the readme URL for full Markdown documentation of this proxy, '
             . 'its custom API under /txapi/<action>/<func> (TimeLink eXecute API), caching rules and settings. Admin actions start with admin_ and need a PAT (Authorization: Bearer). '
-            . '使用說明請讀 readme 網址（Markdown）。',
+            . '用自然語言查路線、班次的 AI agent 先讀 agent_guide；完整說明請讀 readme 網址（Markdown）。',
     ];
 }
 
