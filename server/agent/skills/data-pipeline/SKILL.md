@@ -67,7 +67,7 @@ GET /txapi/admin_download/mirror?service=tdx（Authorization: Bearer <PAT>，adm
 - 避免被頻繁 dump：主機限制同一 IP 在時間窗 `QUERY_MIRROR_IP_SECONDS` 秒內最多呼叫 mirror `QUERY_MIRROR_IP_TIMES` 次（libs/config.json，
   各站可覆蓋；例如「2 小時內 200 次」）。清單與每個檔案各算一次（全新環境＝檔案數＋1，之後只下載有變的檔案）；後臺身分也受限；
   超過回 429（錯誤代碼 42904，附 `Retry-After`）
-- 只同步 TDX 下載檔。轉乘產生檔（轉乘群組、里程，`custom/libs/txapi/transfer/data/`）本機第一次查詢時自動重建
+- 只同步 TDX 下載檔。轉乘產生檔（轉乘群組、里程，`custom/libs/txapi/transfer/data/`）不同步：本機還沒有群組檔時第一次查詢自動建立；已經有舊群組檔時不會依新資料重建，要跑 `pipeline.php groups`（本機站址）或 `/txapi/admin_transfer/build_groups`
 - 後臺帳號、設定與私密值（`custom/`）不在同步範圍，本機自己建立
 
 ## 階段二：轉乘群組與里程重建（groups）
@@ -87,7 +87,7 @@ GET /txapi/admin_transfer/build_groups（Authorization: Bearer <PAT>）
 
 | 情況 | 指令 |
 | --- | --- |
-| 定期更新資料 | `download groups`（不跑 groups 時，轉乘群組也會在下一次查詢時自動重建） |
+| 定期更新資料 | `download groups`（**一定要跑 groups**：轉乘群組、轉乘連結、里程有一部分來自 TDX 資料，只在 `transfer_seed.json` 改過、或還沒有群組檔時，查詢才會自動重建；下載新的 TDX 資料不會觸發。資料沒變時 groups 不重寫檔案） |
 | 改了 `transfer_seed.json`（人工轉乘群組、步行分鐘） | 部署即可，第一次查詢自動重建轉乘群組 |
 
 ## 排程（不需要 AI 代理）
