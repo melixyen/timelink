@@ -2107,5 +2107,5 @@ function actionAdminDownloadToSqlite()
         sendJson(500, ['ok' => false, 'action' => 'admin_download_to_sqlite', 'error' => $e->getMessage()]);
     }
     sendJson(200, ['ok' => true, 'action' => 'admin_download_to_sqlite', 'func' => 'build', 'rebuilt' => $report, 'status' => finderDbStatus(null, true),
-                   'next' => '資料更新後請接著跑 /txapi/admin_transfer/build_groups（或 pipeline.php download groups）重建轉乘群組、連結與里程；轉乘群組只在 transfer_seed.json 改過或沒有群組檔時才會在查詢時自動重建']);
+                   'next' => '轉乘群組、連結與里程會在下一次查詢時依新資料自動重建；要立刻重建並檢查新偵測到的連結，跑 /txapi/admin_transfer/build_groups（或 pipeline.php groups）']);
 }

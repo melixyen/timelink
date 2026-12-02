@@ -25,7 +25,7 @@ TDX_BASE=https://<線上主機> TDX_PAT=<後臺 PAT> php agent/skills/data-pipel
 | `--base=URL` | 網站，預設環境變數 `TDX_BASE`，再沒有用 `http://localhost` |
 | `--key=PAT` | 後臺 PAT；建議用環境變數 `TDX_PAT`，不留在命令列歷史 |
 | `--max-minutes=N` | 整個流程最多跑幾分鐘，預設 180；超過就停，進度留在網站上，下次接著做 |
-| `--build` | mirror：同步完立刻重建本機 `sqlite/finder.sqlite`（不加時第一次查詢自動重建） |
+| `--build` | mirror：同步完立刻重建本機 `sqlite/finder.sqlite` 與轉乘群組（不加時第一次查詢自動重建） |
 | `--prune` | mirror：刪掉本機 `download/tdx/` 裡主機清單沒有的檔案 |
 | `--dry-run` | mirror：只列出要下載、要刪除的檔案，不寫入 |
 | `--dir=PATH` | mirror：本機資料根目錄，預設 `libs/env_path.php` 的 `appEnvPath()`（`--build` 只能用預設） |
@@ -67,7 +67,8 @@ GET /txapi/admin_download/mirror?service=tdx（Authorization: Bearer <PAT>，adm
 - 避免被頻繁 dump：主機限制同一 IP 在時間窗 `QUERY_MIRROR_IP_SECONDS` 秒內最多呼叫 mirror `QUERY_MIRROR_IP_TIMES` 次（libs/config.json，
   各站可覆蓋；例如「2 小時內 200 次」）。清單與每個檔案各算一次（全新環境＝檔案數＋1，之後只下載有變的檔案）；後臺身分也受限；
   超過回 429（錯誤代碼 42904，附 `Retry-After`）
-- 只同步 TDX 下載檔。轉乘產生檔（轉乘群組、里程，`custom/libs/txapi/transfer/data/`）不同步：本機還沒有群組檔時第一次查詢自動建立；已經有舊群組檔時不會依新資料重建，要跑 `pipeline.php groups`（本機站址）或 `/txapi/admin_transfer/build_groups`
+- 只同步 TDX 下載檔。轉乘產生檔（轉乘群組、里程，`custom/libs/txapi/transfer/data/`）不同步：`--build` 時同步完立刻重建，不加時第一次查詢依新資料自動重建（還沒有群組檔時自動建立）
+- 同步期間有 `download/tdx.syncing` 標記，查詢不會用新舊混雜的資料重建轉乘群組；中途失敗時標記會留著，超過 `DOWNLOAD_SYNC_MARK_EXPIRE` 秒沒更新就視為放棄（libs/config.json），再執行一次 mirror 即可
 - 後臺帳號、設定與私密值（`custom/`）不在同步範圍，本機自己建立
 
 ## 階段二：轉乘群組與里程重建（groups）
@@ -87,8 +88,8 @@ GET /txapi/admin_transfer/build_groups（Authorization: Bearer <PAT>）
 
 | 情況 | 指令 |
 | --- | --- |
-| 定期更新資料 | `download groups`（**一定要跑 groups**：轉乘群組、轉乘連結、里程有一部分來自 TDX 資料，只在 `transfer_seed.json` 改過、或還沒有群組檔時，查詢才會自動重建；下載新的 TDX 資料不會觸發。資料沒變時 groups 不重寫檔案） |
-| 改了 `transfer_seed.json`（人工轉乘群組、步行分鐘） | 部署即可，第一次查詢自動重建轉乘群組 |
+| 定期更新資料 | `download groups`（下載全部完成時網站就會重建 finder 資料庫與轉乘群組、連結、里程，資料沒變就不做；groups 再跑一次 build_groups，回報 `links.added`、`links.notDetected` 供人工檢查。只跑 `download`、或用後臺手動同步也不會用到舊群組：同步完成時重建，漏掉的話查詢讀群組時比對 `transfer_seed.json` 的雜湊與資料輸入簽章（產生器讀的 download 檔大小與修改時間、產生器程式、`transfer_settings.json` 的 Distance／GroupSources）也會自動重建。同步進行中（`download/tdx.syncing`）查詢不重建，避免新舊資料混雜時建出的轉乘連結永久留下） |
+| 改了 `transfer_seed.json`（人工轉乘群組、步行分鐘）、轉乘產生器程式或 `transfer_settings.json` 的 Distance／GroupSources | 部署即可，第一次查詢自動重建轉乘群組 |
 
 ## 排程（不需要 AI 代理）
 

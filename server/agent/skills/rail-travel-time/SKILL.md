@@ -261,7 +261,7 @@ API 輸出為 `ArrivalTimeSource`／`DepartureTimeSource`：
 3. **部署**：先備份再上傳改過的檔案（方式見 `custom/agent/` 的私密筆記）；密碼、PAT 向使用者取得或照筆記的位置讀，不寫進進版控的檔案。
    下載清單多了項目而檔案還沒下載時 finder 會回 503，所以部署後**立刻**同步
 4. **同步**：`/txapi/admin_download/sync?service=tdx[&category=traveltime|timetable][&force=1]`，
-   依 `next_in` 呼叫 `continue` 網址直到 `done: true`；完成時自動重建 SQLite（或 `/txapi/admin_download_to_sqlite/build`）；轉乘群組、里程不會跟著重建，要再跑 `/txapi/admin_transfer/build_groups`（見 data-pipeline）
+   依 `next_in` 呼叫 `continue` 網址直到 `done: true`；完成時自動重建 SQLite（或 `/txapi/admin_download_to_sqlite/build`），接著重建轉乘群組、里程（回應的 `groups`；見 data-pipeline）
 5. **驗證**：重新產生上方兩張表並比對；看建置回應的 `rebuilt.filled`（哪些路線、車站用了非真實資料）；
    必要時用 `scripts/` 的獨立程式重算，真實資料的部分應與 API 完全相同
 6. **改演算法時的回歸測試**：改之前先把 `metro_travel`、`metro_travel_od`、`metro_group`（含每組班次數）、`metro_travel_set`

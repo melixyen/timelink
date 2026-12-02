@@ -775,6 +775,10 @@ function appRouteCacheStamp()
                              glob(TRANSFER_GEN_DIR . '/*.json') ?: [], [__DIR__ . '/../../config.json', appEnvPath('custom/libs/config.json')]);
         $mt = [];
         foreach ($files as $f) {
+            // 轉乘群組的重建紀錄檔每次重建（內容沒變也一樣）、失敗都會改寫，不是找路的輸入，不算：產生檔內容真的變了才讓快取失效
+            if (basename($f) === 'transfer_groups_stamp.json') {
+                continue;
+            }
             $mt[] = basename($f) . ':' . (int) @filemtime($f);
         }
         $v = md5(json_encode([appDataUpdatedAt(), $mt]));

@@ -657,6 +657,40 @@ function downloadSend($service, $refresh = false)
 }
 
 /**
+ * 下載同步進行中的標記檔：download/<service>.syncing（不在 download/<service>/ 底下，mirror --prune 不會刪到）。
+ * 分批同步（func=sync）有要更新的檔案時建立、每批更新修改時間，全部完成（remaining＝0）時刪除；
+ * pipeline.php mirror 也用同一個檔名（同步開始時建立、完成時刪除）。
+ * 標記存在時，查詢不自動重建轉乘群組（transferEnsureGroups：新舊資料混在一起時建出的連結會永久留下），同步完成時再重建。
+ * 同步中途放棄時，最後一次更新超過 DOWNLOAD_SYNC_MARK_EXPIRE 秒就不再算進行中
+ */
+function downloadSyncMarkFile($service)
+{
+    return DOWNLOAD_DIR . '/' . $service . '.syncing';
+}
+
+/** 建立／更新（$on＝true）或刪除（false）同步進行中的標記 */
+function downloadSyncMark($service, $on)
+{
+    $f = downloadSyncMarkFile($service);
+    if ($on) {
+        if (!is_dir(DOWNLOAD_DIR)) {
+            @mkdir(DOWNLOAD_DIR, 0755, true);
+        }
+        @touch($f);
+    } elseif (is_file($f)) {
+        @unlink($f);
+    }
+}
+
+/** 同步是否進行中（有標記，且最後一次更新在 DOWNLOAD_SYNC_MARK_EXPIRE 秒內） */
+function downloadSyncRunning($service)
+{
+    $f = downloadSyncMarkFile($service);
+    clearstatcache(true, $f);
+    return is_file($f) && time() - (int) @filemtime($f) < DOWNLOAD_SYNC_MARK_EXPIRE;
+}
+
+/**
  * func=sync：分批向 TDX 取得並存檔（admin_download 寫入權限）。
  * 一次最多處理 limit 個（預設 4、上限 10）需要更新的項目，TDX 每分鐘剩餘額度低於等於 DOWNLOAD_RATE_RESERVE 就先停，
  * 回應 done=false 與 next_in（建議幾秒後再呼叫）。重複呼叫直到 done=true。
@@ -677,6 +711,9 @@ function downloadSync($service)
         }
     }
 
+    if ($todo) {
+        downloadSyncMark($service, true);   // 同步進行中：查詢先不重建轉乘群組（見 downloadSyncMarkFile）
+    }
     @set_time_limit($limit * (DOWNLOAD_FETCH_TIMEOUT + 10));
     $results = [];
     $stopReason = null;
@@ -735,7 +772,10 @@ function downloadSync($service)
     if ($force && $remaining > 0) {
         $out['continue'] = '/txapi/admin_download/sync?service=' . $service . '&force=1&since=' . (int) ($_GET['since'] ?? $since);
     }
-    // 全部同步完成：資料有變就把 download 轉進 SQLite（finder 查詢用）
+    // 全部同步完成：資料有變就把 download 轉進 SQLite（finder 查詢用），接著重建轉乘群組、連結與里程（資料沒變就不做）
+    if ($remaining === 0) {
+        downloadSyncMark($service, false);
+    }
     if ($remaining === 0 && function_exists('finderDbEnsure')) {
         try {
             $r = finderDbEnsure();
@@ -744,6 +784,10 @@ function downloadSync($service)
             $out['sqlite'] = ['ok' => false, 'error' => $e->getMessage(), 'missing' => $e->missing];
         } catch (Throwable $e) {
             $out['sqlite'] = ['ok' => false, 'error' => $e->getMessage()];
+        }
+        if ($service === 'tdx' && !empty($out['sqlite']['ok']) && function_exists('transferEnsureGroups')) {
+            $g = transferEnsureGroups(true);
+            $out['groups'] = ['ok' => empty($g['error'])] + $g;
         }
     }
     sendJson(200, $out);
@@ -935,6 +979,8 @@ TDX 金鑰每分鐘只有少量額度，全部項目無法一次取完，因此�
 - 全部完成（`done: true`）時自動把 download 轉進 SQLite（`/txapi/finder` 查詢用），資料沒變就不重建；
   結果在回應的 `sqlite`（下載資料不完整時列出缺少的 `missing[].path`，不寫入）。也可用
   `/txapi/admin_download_to_sqlite/build`（寫入權限）手動整份重建
+- 接著重建轉乘群組、連結與里程（資料沒變就不做），結果在回應的 `groups`（`ok`、`rebuilt`、`reason`、失敗時 `error`）
+- 同步進行中（還有沒下載完的檔案）時查詢不自動重建轉乘群組，用舊的；全部完成時才重建，避免新舊資料混雜
 
 ### `func=prune` — 清除清單外的舊檔（`/txapi/admin_download`）
 
@@ -969,7 +1015,7 @@ Authorization: Bearer <PAT>
 - 帶 `path`：回傳該存檔，標頭 `X-Mirror-Mtime`、`X-Mirror-Sha1`；**只提供既有存檔，不向 TDX 取得、不消耗額度**（沒有存檔回 404）
 - 本機照 `file` 存放並把 mtime 設成一樣，finder 資料庫就會依來源檔重建成同一份。
   腳本：`TDX_BASE=<主機> TDX_PAT=<PAT> php agent/skills/data-pipeline/scripts/pipeline.php mirror [--build]`
-- 只含 TDX 下載檔；轉乘產生檔（轉乘群組、里程）不同步：本機還沒有時第一次查詢自動建立，已經有舊的時同步新資料後要跑 `/txapi/admin_transfer/build_groups` 才會依新資料重建
+- 只含 TDX 下載檔；轉乘產生檔（轉乘群組、里程）不同步：同步完第一次查詢會依新資料自動重建（沒有時自動建立）
 - 避免被頻繁 dump：同一 IP {$mirrorSec} 秒內最多呼叫 {$mirrorTimes} 次（清單、每個檔案各算一次；全新環境同步一次約 60 次；後臺身分也受限），
   超過回 429（錯誤代碼 42904）與 `Retry-After`。設定 `QUERY_MIRROR_IP_SECONDS`、`QUERY_MIRROR_IP_TIMES`，執行標記 `REQUEST_ADMIN_DOWNLOAD__MIRROR_LIMIT_IP`
 

@@ -8,11 +8,12 @@
  *
  * 階段（照寫的順序一個做完再做下一個；前一個失敗就停止）：
  *   download   離線資料下載：重複呼叫 /txapi/admin_download/sync 直到 done（遵守每分鐘 3 次的 TDX 呼叫限制，依 next_in 等待）；
- *              全部同步完成時網站會自動判斷資料有沒有變，有變就重建 sqlite/finder.sqlite
+ *              全部同步完成時網站會自動判斷資料有沒有變，有變就重建 sqlite/finder.sqlite 與轉乘群組、連結、里程（摘要的 groupsRebuilt）
  *   mirror     本機同步線上的離線資料（新建的開發環境、要和主機用同一份資料做查詢測試時）：讀 /txapi/admin_download/mirror
  *              的清單（主機上已存檔的 TDX 下載檔），本機沒有或內容不同（大小、sha1）的才下載，下載後驗證 sha1、mtime 設成和主機一樣，
  *              存到本機資料根目錄的 download/tdx/（libs/env_path.php 的 appEnvPath()，或 --dir=）。只讀主機既有存檔，不會觸發主機向 TDX 下載。
- *              本機的 finder 資料庫第一次查詢時會依來源檔自動重建；加 --build 立刻重建。
+ *              本機的 finder 資料庫、轉乘群組第一次查詢時會依來源檔自動重建；加 --build 立刻重建。
+ *              同步期間建立 download/tdx.syncing（查詢不在新舊資料混雜時重建轉乘群組），完成才刪除。
  *              主機限制同一 IP 2 小時內最多呼叫 mirror 200 次（清單、每個檔案各算一次；全新環境同步一次約 60 次）
  *   groups     重建轉乘群組、連結紀錄與里程：/txapi/admin_transfer/build_groups（內容沒變不重寫）；
  *              摘要的 changedFiles 列出這次有變動的產生檔（custom/libs/txapi/transfer/data/，舊版在 history/）。
@@ -24,13 +25,13 @@
  *   --max-minutes=N   整個流程最多跑幾分鐘（預設 180）
  *   --dir=PATH        mirror：本機資料根目錄（預設 libs/env_path.php 的 appEnvPath()，也就是 server/ 或 env_path.php 指定的位置）
  *   --prune           mirror：刪掉本機 download/tdx/ 裡主機清單沒有的檔案（主機已不再下載的舊檔）
- *   --build           mirror：同步完立刻重建本機 sqlite/finder.sqlite（不加時第一次查詢自動重建）
+ *   --build           mirror：同步完立刻重建本機 sqlite/finder.sqlite 與轉乘群組（不加時第一次查詢自動重建）
  *   --dry-run         mirror：只列出要下載、要刪除的檔案，不寫入
  *
  * 例：
  *   php pipeline.php download            只下載（必要時重建資料庫）
  *   php pipeline.php groups              只重建轉乘群組與里程
- *   php pipeline.php download groups     先下載，完成後接著重建轉乘群組
+ *   php pipeline.php download groups     先下載，完成後再跑一次 build_groups（下載完成時網站已自動重建；groups 回報新偵測的轉乘連結）
  *   php pipeline.php mirror --build      本機新環境：同步線上的離線資料並重建本機資料庫（TDX_BASE 指向線上主機）
  *
  * 結束碼：0 成功、1 失敗、2 用法錯誤。最後一行 STDOUT 是整個流程的摘要（JSON）。
@@ -70,8 +71,13 @@ function pipelineDownload(TdxSite $site, $deadline)
                 throw new RuntimeException('下載完成，但資料庫重建失敗：' . ($sq['error'] ?? '') . (isset($sq['missing']) ? ' 缺 ' . json_encode($sq['missing']) : ''));
             }
             $rebuilt = !empty($sq['rebuilt']);
-            tdxLog('download：完成；資料庫' . ($rebuilt ? '已重建' : '沒有變動，不必重建'));
-            return ['calls' => $calls, 'fetched' => $fetched, 'dbRebuilt' => $rebuilt];
+            $gr = $j['groups'] ?? null;
+            if ($gr && empty($gr['ok'])) {
+                throw new RuntimeException('下載完成，但轉乘群組重建失敗：' . ($gr['error'] ?? ''));
+            }
+            tdxLog('download：完成；資料庫' . ($rebuilt ? '已重建' : '沒有變動，不必重建')
+                   . ($gr ? '；轉乘群組' . (!empty($gr['rebuilt']) ? '已重建' : '不必重建（' . ($gr['reason'] ?? '') . '）') : ''));
+            return ['calls' => $calls, 'fetched' => $fetched, 'dbRebuilt' => $rebuilt, 'groupsRebuilt' => !empty($gr['rebuilt'])];
         }
         sleep(max(1, (int) ($j['next_in'] ?? 5)));
     }
@@ -98,6 +104,13 @@ function pipelineMirror(TdxSite $site, $key, array $opt, $deadline)
     $got = 0;
     $same = 0;
     $bytes = 0;
+    // 同步進行中的標記（與網站 download.php 的 downloadSyncMarkFile 同一個檔）：標記存在時查詢不自動重建轉乘群組，
+    // 避免用新舊混雜的資料重建；同步完成才刪除（中途失敗就留著，超過 DOWNLOAD_SYNC_MARK_EXPIRE 秒沒更新視為放棄）
+    $mark = $root . '/download/tdx.syncing';
+    if (!$dry) {
+        @mkdir($root . '/download', 0755, true);
+        @touch($mark);
+    }
     foreach ($list['items'] as $it) {
         // 路徑只接受 download/tdx/ 底下、不含 ..（不信任回應內容寫到別處）
         $rel = (string) $it['file'];
@@ -132,6 +145,7 @@ function pipelineMirror(TdxSite $site, $key, array $opt, $deadline)
             throw new RuntimeException('下載內容的 sha1 不符（傳輸中斷或主機剛好在更新）：' . $it['path']);
         }
         touch($dest, (int) ($r['headers']['x-mirror-mtime'] ?? $it['mtime']));
+        @touch($mark);
         $got++;
         $bytes += filesize($dest);
         tdxLog(sprintf('mirror：已下載 %s（%.1f MB）', $it['path'], filesize($dest) / 1048576));
@@ -150,6 +164,9 @@ function pipelineMirror(TdxSite $site, $key, array $opt, $deadline)
         }
         tdxLog('mirror：' . ($dry ? '（dry-run）要刪除' : '刪除') . '主機清單沒有的本機檔案 ' . count($pruned) . ' 個');
     }
+    if (!$dry) {
+        @unlink($mark);
+    }
     tdxLog(sprintf('mirror：%s %d 個（%.1f MB），本機已相同 %d 個', $dry ? '（dry-run）要下載' : '下載', $got, $bytes / 1048576, $same));
     $res = ['root' => $root, 'stored' => $list['summary']['stored'], 'downloaded' => $got, 'unchanged' => $same, 'bytes' => $bytes,
             'pruned' => $pruned, 'hostMissing' => $list['missing'], 'hostSqlite' => $list['sqlite'] ?? null, 'dryRun' => $dry];
@@ -166,6 +183,14 @@ function pipelineMirror(TdxSite $site, $key, array $opt, $deadline)
         $e = finderDbEnsure();
         $res['localSqlite'] = ['rebuilt' => !empty($e['rebuilt']), 'seconds' => round(microtime(true) - $t, 1)];
         tdxLog('mirror：本機 finder 資料庫' . (!empty($e['rebuilt']) ? sprintf('已重建（%.1f 秒）', microtime(true) - $t) : '已是最新，不必重建'));
+        // 轉乘群組、連結與里程（資料沒變就不做；沒有 --build 時第一次查詢自動重建）
+        $t = microtime(true);
+        $g = transferEnsureGroups(true);
+        $res['localGroups'] = $g + ['seconds' => round(microtime(true) - $t, 1)];
+        if (!empty($g['error'])) {
+            throw new RuntimeException('本機轉乘群組重建失敗：' . $g['error']);
+        }
+        tdxLog('mirror：本機轉乘群組' . (!empty($g['rebuilt']) ? sprintf('已重建（%.1f 秒）', microtime(true) - $t) : '已是最新，不必重建'));
     }
     return $res;
 }

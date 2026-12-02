@@ -78,7 +78,7 @@ Authorization: Bearer <後臺 PAT>
 
 - 回應 `stopped: download budget reached (3 TDX calls per minute)` 時，等 `next_in` 秒後呼叫回應裡的 `continue` 網址
   （force 模式要帶同一個 `since`），直到 `done: true`
-- `done: true` 時會自動重建 SQLite（回應的 `sqlite.ok`）；也可手動 `/txapi/admin_download_to_sqlite/build`
+- `done: true` 時會自動重建 SQLite（回應的 `sqlite.ok`）與轉乘群組（回應的 `groups`）；也可手動 `/txapi/admin_download_to_sqlite/build`
 
 ### 5. 驗證
 

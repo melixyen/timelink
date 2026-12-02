@@ -27,11 +27,14 @@ define('TRANSFER_GROUPS_FILE', transferDataFile('Groups'));
 const TRANSFER_SCHEMA_VERSION = 1;
 const TRANSFER_GROUP_PREFIX = 'TRANSGRP_';
 
-/** 產生器用到的 download 檔案 */
+/**
+ * 產生轉乘群組、里程時直接讀的 download 檔案（transferBuildGroups、transferBuildDistance）。
+ * 查詢時的自動重建（transferGroupsDataSig）比對這些檔案與群組用到的 finder 資料表來源；產生器改讀別的檔案時要一起加在這裡
+ */
 function transferSourceFiles()
 {
     $files = ['/v3/Rail/TRA/LineTransfer', '/v3/Rail/TRA/StationTransfer', '/v2/Rail/TRA/Station', '/v2/Rail/THSR/Station',
-              '/v3/Rail/TRA/GeneralTrainTimetable'];
+              '/v3/Rail/TRA/GeneralTrainTimetable', '/v3/Rail/TRA/StationOfLine'];
     $src = transferSettings('GroupSources');
     foreach ($src['MetroLineTransfer'] as $s) {
         $files[] = '/v2/Rail/Metro/LineTransfer/' . $s;
@@ -44,6 +47,7 @@ function transferSourceFiles()
     }
     foreach (FINDERDB_METRO_SYSTEMS as $s) {
         $files[] = '/v2/Rail/Metro/Station/' . $s;
+        $files[] = '/v2/Rail/Metro/StationOfRoute/' . $s;   // 里程
     }
     return $files;
 }
@@ -55,7 +59,7 @@ function transferLoadGroups()
     if ($cache !== null) {
         return $cache;
     }
-    // transfer_seed.json 改過（佈署了新版）就先自動重建（transfer.php 的 transferEnsureGroups）
+    // transfer_seed.json 改過（佈署了新版）或離線資料更新了，就先自動重建（transfer.php 的 transferEnsureGroups）
     if (function_exists('transferEnsureGroups')) {
         transferEnsureGroups();
     }

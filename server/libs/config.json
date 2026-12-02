@@ -142,7 +142,7 @@
             "group": "查詢限制",
             "level": "admin",
             "default": 600,
-            "desc": "轉乘群組（離線資料更新後第一次查詢時）自動重建失敗後，同一份資料多少秒內不再重試（期間用舊群組）"
+            "desc": "轉乘群組（seed、離線資料更新後第一次查詢時）自動重建失敗後，同一份輸入多少秒內不再重試（期間用舊群組）"
         },
         "APP_ROUTE_CACHE_MAX": {
             "group": "查詢限制",
@@ -422,6 +422,12 @@
             "level": "public",
             "default": 1,
             "desc": "TDX 回報的每分鐘剩餘額度低於等於這個數時，離線資料下載先停，留給轉發（/api/）"
+        },
+        "DOWNLOAD_SYNC_MARK_EXPIRE": {
+            "group": "TDX 呼叫",
+            "level": "admin",
+            "default": 3600,
+            "desc": "離線資料同步進行中的標記（download/tdx.syncing）多久沒更新就視為同步已放棄（秒）。標記有效時查詢不自動重建轉乘群組，避免用新舊混雜的資料重建；同步完成時會自動重建"
         },
         "DOWNLOAD_MAX_AGE": {
             "group": "TDX 呼叫",

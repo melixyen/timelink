@@ -67,9 +67,31 @@ description: 本站 軌道轉乘的資料與演算法——轉乘群組 Transfer
 3. 人工移除：把兩站加到 seed `ExcludePairs`（下次 build_groups 會從 `transfer_links.json` 刪掉並不再加入）；人工群組直接從 seed 刪；
    只是「不建議在這裡轉乘」但要保留資料時，用 seed `Bypass` 排除記號
 4. 改 seed 後部署 seed（可再跑 `pipeline.php groups` 或 `func=build_groups`）
-   **自動重建（2026-11 使用者要求）**：部署 seed 後不必手動 build_groups——查詢讀群組時（transferLoadGroups → transferEnsureGroups）比對 seed 的 sha1 與
-   `custom/…/transfer_groups_stamp.json` 記錄的不同，就自動跑一次（transferRebuildGroups，與 func=build_groups 共用；檔案鎖同時只有一個請求重建，
-   有舊群組時其他請求不等；失敗用舊群組、同一份 seed 在 `TRANSFER_AUTO_REBUILD_RETRY` 秒內不重試（libs/config.json 的設定，例如 600 秒））
+   **自動重建（2026-11 使用者要求；2026-12 擴大到資料更新）**：部署 seed、下載或鏡像新資料後都不必手動 build_groups。
+   transferEnsureGroups 依 transferGroupsCheck 比對 `custom/…/transfer_groups_stamp.json` 記錄的兩個值，任一不同（或沒有群組檔）就重建
+   （transferRebuildGroups，與 func=build_groups 共用）：
+   - `SeedSha1`：transfer_seed.json 的 sha1
+   - `DataSig`（transferGroupsDataSig）：`Sources` 清單（重建時由 transferGroupsDataPaths 算出存下：transferSourceFiles 列的產生器直接讀的檔，
+     加上 TRANSFER_GROUP_TABLES 的 finder 來源檔）各檔的大小與修改時間、groups.php／distance.php／finderdb.php 的修改時間、
+     transfer_settings.json 的 Distance 與 GroupSources、TRANSFER_SCHEMA_VERSION 與 FINDERDB_SCHEMA_VERSION。
+     查詢時只 stat 存下的清單、不讀檔案內容，也不重組清單；改 Router 參數等其他設定不會觸發
+   - 產生器改讀別的 download 檔時要加進 transferSourceFiles（改了 groups.php 本身就會觸發一次重建，新的清單隨之存下）
+
+   誰會觸發、怎麼避免重複與寫壞（2026-12 檢查寫入風險後加上）：
+   - 三個入口共用寫入鎖 transferGroupsLock（`custom/…/transfer_groups.lock`），同時只有一個在寫：
+     查詢時（transferLoadGroups → transferEnsureGroups()：有舊群組時拿不到鎖就用舊的、不等；沒有群組檔才排隊）、
+     下載同步完成（admin_download/sync 在 done 時、mirror --build：transferEnsureGroups(true)，排隊並在這次做完）、
+     func=build_groups（排隊；preview 不寫檔不鎖）。拿到鎖後重新檢查（讀最新紀錄檔、重算簽章），別人剛建好就不再做。
+     同一個行程拿著鎖時不再檢查、也不能重入（避免產生器讀到 transferLoadGroups 時在鎖裡等同一把鎖）
+   - 下載同步進行中（`download/tdx.syncing`，downloadSyncRunning；分批 sync 與 mirror 都會建立）且有舊群組時，查詢不重建：
+     新舊資料混在一起時偵測到的轉乘連結會永久留在 transfer_links.json（只增不減），舊版紀錄（TRANSFER_HISTORY_KEEP 份）也會被中間版本擠掉。
+     同步完成時刪除標記並重建；中途放棄的標記超過 `DOWNLOAD_SYNC_MARK_EXPIRE` 秒沒更新就失效
+   - 寫入失敗（產生檔、紀錄檔）丟例外，不會被當成「內容沒變」而把紀錄檔記成最新；失敗時用舊群組、記 error_log，
+     查詢時同一份輸入在 `TRANSFER_AUTO_REBUILD_RETRY` 秒內不再重試（同步完成、mirror --build 不受限，修好後重跑就會重試）；
+     產生檔目錄不可寫時直接不重建
+   - 路由快取的版本戳（appRouteCacheStamp）不算 transfer_groups_stamp.json：重建但內容沒變、或只寫了失敗紀錄時，路由快取不失效
+   - 2026-12 量測（同一份資料，dev 與 branch 交錯各跑多輪）：重建完之後每個請求只多這次比對，journeys 的總耗時差距在同版本互比的雜訊內，
+     查詢結果逐字相同；多個請求同時遇到要重建時只有一個重建（其他用舊群組或等它做完後跳過）
 5. 驗證：`func=groups&station=<UID>`，再用 `app_trip/journeys` 查幾組代表路線
 
 ## 舊的 /txapi/transfer 查詢（2026-11 移除）
