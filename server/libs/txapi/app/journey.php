@@ -1212,7 +1212,7 @@ function appJourneyRepCmp($back, $trunk = true)
  * 到達也不受「出發後 Router.HorizonSeconds 內」限制（找到營運日結束：清晨出發、只搭區間車的長途要十幾個小時）；
  * 抵達時刻模式對稱：比已找到的更晚出發、仍在查詢時刻前抵達的都要找到 → RAPTOR 的搜尋下限不受「時段開始前 6 小時」限制（以已找到的最晚出發剪枝）
  */
-function appJourneyRaptorSupplement(array &$d, array &$all, $from, $to, $week, $back, $start, $end, $extra, $unbounded = false)
+function appJourneyRaptorSupplement(array &$d, array &$all, $from, $to, $week, $back, $start, $end, $extra, $unbounded = false, $maxTransfers = null)
 {
     $rStart = $unbounded && $back ? APP_SERVICE_DAY_START : $start;
     $rEnd = $unbounded && !$back ? APP_SERVICE_DAY_END : $end;
@@ -1232,7 +1232,12 @@ function appJourneyRaptorSupplement(array &$d, array &$all, $from, $to, $week, $
         return $b;
     };
     // RAPTOR 只跑使用者目前的模式一次（沒排除＝全部最快、排除高鐵＝不含高鐵最快、排除對號＝不含對號最快、都排除＝都不含最快）
-    $raptor = [$extra => appJourneyRaptor($d, $from, $to, $week, $back, $rStart, $rEnd, $extra, $boundOf($extra), $horizon)];
+    // 最多轉乘次數（max_transfers）在找路時套用；RAPTOR 不經過路由，找到的班次轉乘超過上限時不用
+    $raptorFit = function ($mx) use (&$d, $from, $to, $week, $back, $rStart, $rEnd, $horizon, $boundOf, $maxTransfers) {
+        $j = appJourneyRaptor($d, $from, $to, $week, $back, $rStart, $rEnd, $mx, $boundOf($mx), $horizon);
+        return $j !== null && $maxTransfers !== null && $j['TransferCount'] > $maxTransfers ? null : $j;
+    };
+    $raptor = [$extra => $raptorFit($extra)];
     $diversity = [];
     foreach (APP_JOURNEY_DIVERSITY as $tag => $bits) {
         $mx = $extra | $bits;
@@ -1263,7 +1268,7 @@ function appJourneyRaptorSupplement(array &$d, array &$all, $from, $to, $week, $
                 continue 2;
             }
         }
-        $raptor[$mx] = appJourneyRaptor($d, $from, $to, $week, $back, $rStart, $rEnd, $mx, $boundOf($mx), $horizon);
+        $raptor[$mx] = $raptorFit($mx);
         $b = $bestAllowed($mx);
         $proven[$mx] = $raptor[$mx] !== null && ($b === null || $repCmp0($raptor[$mx], $b) < 0) ? $raptor[$mx] : $b;
     }
@@ -1589,7 +1594,9 @@ function appJourneysCompute(array $q)
     }
     // 串接時依條件分開做互不支配：使用者的條件再加上不搭對號、不搭高鐵、都不搭（保底與旅客模式各條件的候選）
     $modes = array_values(array_unique([$extra, $extra | 1, $extra | 2, $extra | 3]));
-    $raptorOn = $fixed === null && appRoutesIntercity($routes);
+    // RAPTOR 直接在時刻上搜尋、不經過路由，套不上「經由某站」（via）：指定 via 時不跑（與路網主幹相同），只用符合條件的路由
+    $ropt = $q['opt'] ?? [];
+    $raptorOn = $fixed === null && empty($ropt['via']) && appRoutesIntercity($routes);
     // 時段跨營運日（appServicePieces，例如 03:00～06:00＝前一天營運日的 27:00～27:59＋當天 04:00～06:00）：每個營運日各查一段，
     // 換到同一條時間軸（$q['pieces'] 的位移分鐘）後合併，接著的篩選、排序、標籤一起做。沒給 pieces＝只查 $week 這一天
     $pieces = $q['pieces'] ?? [[$week, $start, $end, 0]];
@@ -1604,7 +1611,7 @@ function appJourneysCompute(array $q)
         // 2. 補充演算法 RAPTOR（只在路由經過臺鐵或高鐵時；3. 去重複在加入時做）
         $tr0 = microtime(true);
         // search_time 的 RAPTOR 不受時段限制（deadline 校驗）：出發時刻模式比第一班車更早到的、抵達時刻模式比已找到的更晚出發的組合一律要找到
-        list($praptor, $diversity) = $raptorOn ? appJourneyRaptorSupplement($d, $pall, $from, $to, $pw, $back, $ps, $pe, $extra, !empty($q['pickAt'])) : [[], []];
+        list($praptor, $diversity) = $raptorOn ? appJourneyRaptorSupplement($d, $pall, $from, $to, $pw, $back, $ps, $pe, $extra, !empty($q['pickAt']), $ropt['max_transfers'] ?? null) : [[], []];
         $raptorSec += microtime(true) - $tr0;
         unset($d);
         if (count($pieces) > 1) {

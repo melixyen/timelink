@@ -104,7 +104,7 @@ function actionPublicStation()
         'list'   => ['appPublicStationList', '車站清單：StationUID、中英站名、系統、所屬路線、座標、轉乘群組；帶 line 時依站序並附 Sequence',
                      ['system' => '系統代碼，可多個（TRA,TRTC）', 'line' => '路線代碼 LineUID（依站序）'],
                      txapiUrl('public_station', 'list', ['line' => 'TRTC-BL'])],
-        'search' => ['appPublicStationSearch', '站名搜尋：台／臺、簡繁、英文、拼音、拼音首字母、站碼的模糊比對',
+        'search' => ['appPublicStationSearch', '站名搜尋（網站搜尋框用）：台／臺、簡繁、英文、拼音、拼音首字母、站碼的模糊比對；只比對字串，不解析「高鐵」「火車站」等語意。AI agent 請用代碼表 ' . TXAPI_PREFIX . '/readme/stations 自己判斷站碼',
                      ['q' => '關鍵字（必填）', 'system' => '系統代碼，可多個', 'limit' => '筆數 1～' . APP_STATION_SEARCH_LIMIT_MAX . '（預設 ' . APP_STATION_SEARCH_LIMIT_DEFAULT . '）'],
                      txapiUrl('public_station', 'search', ['q' => 'taibei'])],
         'detail' => ['appPublicStationDetail', '單一車站：所屬路線與前後站、同站換車、快慢車換車站、轉乘群組（可轉乘的車站、步行分鐘、轉乘影片）',

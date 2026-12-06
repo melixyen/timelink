@@ -237,6 +237,10 @@ description: 本站 軌道轉乘的資料與演算法——轉乘群組 Transfer
 - **2026-11 改用 RAPTOR 補充**（使用者規則）：路由會經過臺鐵或高鐵時，journeys 用 RAPTOR（transfer/router.php 的 transferRaptor）找三種模式各一班：
   使用者的排除條件本身、再加「不搭高鐵」（FastestNoHSR）、再加「只搭區間車」（不搭高鐵也不搭臺鐵對號，FastestLocal，取代原本的「不搭臺鐵對號最快」FastestNoExpress）。
   原本為了保底另外用各位元呼叫 appCoreRoutes 的做法拿掉。
+  - **RAPTOR 要遵守使用者的找路條件**（2026-12 修正）：RAPTOR 直接在時刻上搜尋、不經過路由，原本補進來的班次不受 `via`、`max_transfers` 限制
+    （臺北→新竹 via 臺鐵桃園卻補了高鐵方案；臺北→臺東 max_transfers=0 卻補了轉一次的高鐵＋臺鐵並標最早到達）。現在指定 `via` 時不跑 RAPTOR
+    （與路網主幹相同，只用符合條件的路由）；指定 `max_transfers` 時 RAPTOR 找到的班次轉乘超過上限就不用（appJourneyRaptorSupplement 的 $maxTransfers）。
+    沒帶這兩個參數的查詢結果不變（路由回歸測試與改前逐字相同）
   - **2026-11 改為 RAPTOR 只跑使用者目前的模式一次**（使用者規則）：沒排除＝全部最快、排除高鐵＝不含高鐵最快、排除對號＝不含對號最快、都排除＝都不含最快；
     兩種保底模式只從原本的演算法串出的方案挑（不另外找路由、不跑 RAPTOR）。用戶主動勾選該模式時 RAPTOR 就會找出該模式最快的一班。
     本機 20 組起訖 × 4 種排除條件：計算時間 −12%（RAPTOR −39%），方案數與列車數不變；333 個標籤 27 個變晚（18 個晚 1 分，
@@ -456,6 +460,7 @@ description: 本站 軌道轉乘的資料與演算法——轉乘群組 Transfer
   - 營運業者保底（appRouteCoverPick）：展開前取前 NetworkLimit 個、輸出前取前 limit 條（journeys 取基本路由）時，候選中出現過、選中的卻沒有的業者鍵（appRouteCoverKeys：每段的系統 `op:`、主幹＝行駛分鐘最多的系統 `main:`、臺鐵主幹再分 `main:TRA.express` 可搭對號（含不限車種直達）／`main:TRA.local` 全程區間車）各補一條轉乘最少、估計最短的；輸出階段擠掉排在最後、拿掉也不會讓任何鍵消失的。捷運夾在兩段臺鐵／高鐵中間的路由（appRouteCoverEligible）不拿來補，它的鍵也不算應有。案例：新店→小港原本前 40 個基本路由全是高鐵走法，臺鐵直達（轉乘 2 次）在展開前就被截掉；保底後排第 1，區間車接力也補進來。核心 B 環狀線繞遠方向的直達照列（LongWay，排在後面）；journeys 各標籤代表方案不在前 limit 個也附上。
   - railtime 比對（tratrtc.html 的 getRoute_allRouteByFromTo，node 載入 ttlib，站碼以站名對應）：北北基桃 406 組起訖，railtime 的路由我們沒有的 75 條中 65 條是重複經過車站（railtime 沒有這條通則，例如汐止→板橋→板南線→忠孝復興），其餘是轉乘多又繞遠、排在 NetworkLimit 之後的，或站名資料缺漏；最佳抵達 200 組比對新版不比舊版差（支線修正後 2 組變好）。
 - **系統直達段**（使用者 2026-10 設計）：臺鐵、高鐵的連續搭乘在 appNetworkRoute 組好後由 appCollapseSystemLegs 合成一段，LineUID＝業者代碼（`TRA`），點對點查站到站直達（八堵不停的 402 次也查得到，不必再合併 Through 單元）；經過的路線串放 `Path`（[{LineUID, From, To}...]），同代碼的路由去重時聯集成 `Paths`，主要的（`Path`）取里程最短（appPathKm）。DFS 剪枝仍用合併前逐路線的段落（RouteBans、DirectPairs、重複經過都照舊）。appLegMinutes 對業者代碼用系統站到站最短；沒有直達車時估計用 Path 各段加總。核心 B 對 TRA／THSR 不分路線（line＝null）。前端顯示用 `Paths`（appRouteDescribe 帶 OperatorName、Direct）。
+  - **鐵路直達保底**（使用者規則 2026-12：臺鐵直達是保底的查詢）：appRailDirectRoutes 從時刻表找出起訖站之間所有直達車（停靠兩站的列車），依列車的 TripLine 與路線清單推算各自走的路線串（appTrainPath，與 StopTimes 的通過站相同），每種一條系統直達段併進基本路由的 Paths；照樣逐段檢查排除規則（appPrefixExtend、appRoutePatternHit）。起因：中長途分解（appTrunkBaseRoutes）與指數搜尋只產生它們找到的那一條路線串，新竹→彰化的海線、臺東→臺北的北迴、花蓮→高雄的南迴直達從路由清單消失（班次本身依起訖站配對取得，所以 journeys 仍有那些車，但 routes 與 Paths 少了走法）。每組起訖多 2～6 毫秒（只在找路時，之後讀路由快取）；journeys 回應不變。已有的路由只把保底的路線串補進 Paths 當參考，不參與選主要路線串（Path：補充資料與里程依它）：保底的南迴路線串里程較短，曾經搶走花蓮→高雄直達的主要路線串，八堵交會站換車、經北部的區間車接力兩條補充路由因此消失（只搭區間車、不搭對號的代表方案跟著不見），改成只當參考後與 dev 逐字相同（bench、高雄、北北基桃 905 組起訖三個標籤，與 31 組起訖 × 6 種條件的完整 journeys）
 - **補充資料**（`libs/txapi/transfer/data/transfer_route_supplements.json`，人工維護、受版控；`app/supplement.php`）：自動找完、估計排序後，對取出的每條基本路由逐一比對 `Supplements` 陣列，條件百分之百符合的各多一條路由（一條補充只多一條；同一路由裡所有符合的搭乘段一起改寫）。條件都是陣列：`Operators`（必填，["TRA"]，跨業者 ["TRA","TRTC"]）、`Classes`（會用到的等級，extra 排除其中任何一種就不套用）、`From`／`To`（車站代碼或 [{Line, StationRange?}] 範圍，可混寫）、`ViaLines`／`ViaStations`。`Logic` 指定處理函式（APP_SUPPLEMENT_LOGIC），業者前綴的只讀自己的 `Meta`：
   - `TRA.LocalRelay`：全程區間車，在 Meta.RelayStations 分切，每小段能直達就一段，不能就在其他同站換車站再切
   - `TRA.HubTransfer`（2026-11 使用者規則）：中長途（搭乘段起訖的生活圈不相鄰，appTraHubLeg）的臺鐵段，除了起訖站直達，也經由生活圈大站轉對號（transfer_regions.json 的 `TraHubs`，參考 railtime tra.station_ary 的 big，南港另外加 e、新左營另外加 w；`TraTrunks` 定義 e 東部幹線樹林—臺東、w 西部幹線基隆—潮州含海線、s 南迴新左營—臺東，共用區段兩條都算）。
@@ -614,7 +619,22 @@ description: 本站 軌道轉乘的資料與演算法——轉乘群組 Transfer
 
 ### 路由回歸測試（改路由演算法或找路規則後一定要跑）
 
-- `php agent/skills/rail-transfer/scripts/route_regression.php`：跑 `agent/skills/rail-transfer/tests/route_cases.json` 的已知最佳化案例（使用者要求 50 條，之後補到 53 條），全部要通過；`--case=ID` 只跑一條。
-- 每條比對 journeys 三個標籤（Fastest／ShortestTime／FewestTransfers）的出發、抵達、轉乘、行車分鐘（與 API 同一個 appJourneysCompute，帶 variants），以及 routes 的 routes_include（一定要有）、paths_include（系統直達段的路線串「站.路線.站…」至少一條路由有）、routes_exclude（路由代碼與路線串都不能含有）。路由代碼不同但時刻相同只提示。
-- 結果改變時先判斷是改善（更早到、更少轉乘、更短）還是退步；退步就要修演算法或規則，不能直接改期望值。確認是改善或資料更新造成的，才用 `--update` 重寫 expect（會記錄資料版本 DataUpdatedAt）。
-- 案例涵蓋：汐止→樹林只走臺鐵、汐止→忠孝復興不經板橋、直達一定列出（大坪林→松山、南港展覽館→動物園）、海線保留、環島不回頭、支線換車、文湖線→板南線捷徑、別名站、機捷與高鐵快慢車換車、輕軌兩方向班次不對稱、arrive／first／last 模式、extra 排除。新增情境時加案例（id 不重複）。
+- `php agent/skills/rail-transfer/scripts/route_regression.php`：跑 `agent/skills/rail-transfer/tests/route_cases.json` 的案例，全部要通過；`--case=ID` 只跑一條。
+- 案例檔不存班次時刻（使用者規則 2026-12：存時刻的話時刻表一改就失敗）。每次執行都用目前的時刻表當場判斷：
+  - 最佳值對照 RAPTOR：同一份時刻表、同一個排除條件，RAPTOR 直接在班次上搜尋（不經過路由）算出時段內的最早到達（抵達時刻模式：最晚出發）與最少轉乘；journeys（與 API 同一個 appJourneysCompute，帶 variants）的代表方案、最少轉乘比它差就是路由不見或被篩掉，算失敗。比它好只提示（RAPTOR 的模型差異）。案例不用特例站碼（例如臺北-環島 TRA-1001，資料上的別名站），起訖用一般車站。
+  - 結構：routes 的 routes_include（一定要有）、routes_exclude（路由代碼不能含有）、routes_via／journeys_via（路由清單／journeys 方案至少一條途中經過「站|站|…」其中一站）。
+  - 查詢條件：每個方案都要遵守 extra（不搭高鐵就沒有高鐵、不搭對號就沒有臺鐵對號車）、max_transfers、via（途中停靠站有那一站）、抵達時刻模式不晚於時段迄。
+    有 via 或 max_transfers 的案例不和 RAPTOR 比最佳值（RAPTOR 找的是不限條件的最佳）。查詢結果對不對都在這裡測，自然語言查詢測試只看參數
+- 改程式前後比對（同一份時刻表）：改之前 `--save=快照檔`，改之後 `--compare=快照檔`，比代表方案與三個標籤（Fastest／ShortestTime／FewestTransfers），變差（較晚到或較早出發、行車較久、轉乘較多、方案不見）算失敗，變好、一樣好但方案不同只提示；也列出前後的計算耗時。快照記資料版本，時刻表更新過就不比對（重新存一份）；快照是暫存檔，放 scratchpad，不進版控。
+- 臺鐵、高鐵不分線（不像捷運、輕軌）：只要時刻表有班車同時停兩站，系統直達段「站.TRA.站」就算找到，走哪一條線不是判斷依據。系統直達段的 Paths（「站.路線.站…」）是參考資料，留著看可能的走線：paths_include 只檢查路線串頭尾兩站的系統直達段在路由裡（不在才算失敗），路線串本身沒列出只提示；routes_exclude 的字串只出現在 Paths 時也只提示。
+- 繞島兩邊的路由要都列出：例如南迴的大武往返臺北、松山、樹林，直通車少，經臺東（北迴、花東）或經高雄、新左營（西部幹線、高鐵）轉車都要在路由清單與 journeys 裡（用 routes_via、journeys_via 檢查）。
+- 比 RAPTOR 差或比改之前差都是退步，要修演算法或規則，不能改案例遷就結果。時刻表更新後不必改案例檔；結構欄位（routes_include 等）因為路網或車站真的改了而不成立時，才人工改。
+- 案例涵蓋：汐止→樹林只走臺鐵、汐止→忠孝復興不經板橋、直達一定列出（大坪林→松山、南港展覽館→動物園）、海線保留、環島不回頭、支線換車、文湖線→板南線捷徑、機捷與高鐵快慢車換車、輕軌兩方向班次不對稱、南迴往北部繞島兩邊、arrive／first／last 模式、extra 排除、max_transfers、via。新增情境時加案例（id 不重複）。
+
+
+### 自然語言查詢測試（改指引、代碼表或查詢 API 後跑）
+
+- `scripts/nl_query_test/`（Node.js，開發中的測試工具）：`tests/nl_cases.json` 的 100 句多國語言的自然語言查詢。**只看組出的參數，不呼叫查詢 API、不看查詢結果**
+  （使用者規則 2026-12：自然語言查詢的關鍵是能不能正確組合出查詢參數）：參數要符合語意（功能、站碼、日期時刻、排除條件…）而且合法（API 收得下）。
+  `run.js` 檢查代碼表能不能照指引規則對到站碼、每句的正確參數合法；`blind.js` 盲測沒看過答案的 agent 只讀指引組出的網址。
+  查詢結果對不對（不搭高鐵就沒有高鐵、幾點前到、不轉乘、經由某站…）是上面路由回歸測試的事。用法見該目錄的 README.md

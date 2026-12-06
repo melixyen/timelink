@@ -46,7 +46,7 @@ Claude（AI 代理）自己的比對工具、基準資料與重建指引。內�
 ## 改找路演算法或規則時
 
 ```
-php agent/skills/rail-transfer/scripts/route_regression.php          # 已知最佳化案例（目前 53 條），全部要過
+php agent/skills/rail-transfer/scripts/route_regression.php --compare=<改之前 --save 的快照>   # 全部要過、不能比改之前差
 php agent/claude/compare/best.php --set=bench                        # 25 組代表起訖＋計算秒數
 php agent/claude/compare/best.php --set=kh                           # 高雄 480 組
 php agent/claude/compare/best.php --set=nnkt                         # 北北基桃 400 組

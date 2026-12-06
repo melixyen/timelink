@@ -1,6 +1,6 @@
 # Claude 工作交接
 
-最後更新：2026-10-25。給下一個接手的 Claude 對話：前一個對話做到哪裡、接手後先做什麼、還沒做完的事、操作上踩過的坑。
+最後更新：2026-12-06。給下一個接手的 Claude 對話：前一個對話做到哪裡、接手後先做什麼、還沒做完的事、操作上踩過的坑。
 
 協作規則與已定案的設計決策寫在 repo 根目錄 `README.md` 的「開發接續」一節，這裡不重複。這個檔案進版控、公開，**不寫站址、主機操作方式、密碼與 PAT**；那些在主機上的 `custom/agent/README.md`。交接的事做完就更新這份（完成的項目刪掉）。
 
@@ -10,7 +10,7 @@
 2. 重建工作環境：照 `custom/agent/README.md`「Git 與新對話接續」取回 `dev_sync.php`、`pull`。之後 `git status` 應該沒有變更；有變更代表線上與 `dev` 不一致，先查清楚是哪邊比較新，不要直接覆蓋
 3. 確認環境正常：
    ```
-   php agent/skills/rail-transfer/scripts/route_regression.php        # 53 條全過
+   php agent/skills/rail-transfer/scripts/route_regression.php        # 全部通過
    php custom/agent/scripts/dev_sync.php serve &                       # 本機伺服器 127.0.0.1:8099
    TDX_BASE=<線上站址> php agent/claude/compare/livecmp.php            # 本機與線上輸出全部一致
    ```
@@ -20,6 +20,8 @@
 
 - 線上、本機工作副本、GitHub `dev` 三邊一致（2026-10-25，含根目錄 `README.md`、本檔、`agent/claude/compare/livecmp.php`）；根目錄 `index.php` 已由 Melix 用 FTP 更新
 - Melix 的兩份規劃文件（Claude 文件，連結在 `custom/agent/README.md`）已更新到 2026-10-25 的決定，只留未解決的項目
+- 2026-12-06：AI agent 查詢指引、自然語言查詢測試與路由回歸測試的一批改動（見第五節）已 squash 合併到 GitHub `dev`，**還沒佈署到線上**；
+  佈署時照第四節先備份，部署後跑回歸測試與 `livecmp.php`
 
 ## 三、待辦
 
@@ -50,6 +52,15 @@
 - 改找路演算法或規則：回歸測試全過、`agent/claude/README.md` 的比對沒有退步，才能部署；不能直接改基準
 
 ## 五、最近完成的工作（供參考，細節在各文件）
+
+- 2026-12 AI agent 查詢指引（`libs/txapi/agentguide.php`）：站名一律由 LLM 讀代碼表判斷（不用站名搜尋）；補清楚轉乘群組選站、只說城市、
+  日期（時刻已過＝明天、這週／下週）、早上下午晚上的時段、`start` 與 `search_time` 由 LLM 決定；別名加駁二
+- 自然語言查詢測試（`agent/skills/rail-transfer/scripts/nl_query_test/`，Node.js，案例在 `tests/nl_cases.json`）：**只看組出的參數是否合法、
+  是否符合語意，不呼叫查詢 API**；盲測（沒看過答案的 agent 只讀指引）四輪，最後一輪 100 句全對
+- 路由回歸測試（`route_regression.php`）：不存班次時刻，最佳值每次對照 RAPTOR，改程式前後用 `--save`／`--compare` 快照；
+  臺鐵、高鐵不分線（Paths 只當參考）；每個方案都要遵守 extra、max_transfers、via、抵達時刻；不用特例站碼（TRA-1001）
+- 鐵路直達保底：路由的 Paths 補齊時刻表上每一種直達車的路線串（只當參考，不參與選主要路線串），大範圍比對與 dev 逐字相同
+- 腳本語言規則：新寫的腳本線上直接執行的用 PHP、開發測試驗證用 Node.js；既有的 PHP 開發工具不改寫
 
 - 找路：核心 A 加反向 0-1 BFS 下界剪枝（結果不變、約快 25%）；變體（variants）修正；系統直達段與補充資料；DirectPairs 產生器修正
 - RouteBans 轉乘走法排除（起訖條件＋轉乘站序列），併入 railtime 52 條（11 條停用，原因寫在規則檔）

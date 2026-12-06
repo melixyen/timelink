@@ -1,0 +1,2787 @@
+{
+    "Description": "自然語言查詢測試的 100 句多國語言案例：只評組出的參數是否合法、是否符合語意，不呼叫查詢 API、不看查詢結果（結果對不對是路由回歸測試 route_cases.json 的事）。工具在 scripts/nl_query_test/（Node.js）",
+    "Fields": {
+        "id": "編號（盲測 sentences.txt 與答案用）",
+        "lang": "語言",
+        "text": "使用者的原文",
+        "funcs": "可接受的 API 功能；第一個用來組正確答案，其他也算對（這時只比站碼與日期；用 journeys 查直達要帶 max_transfers=0）",
+        "mentions": "{參數名: {say 原文說法, kind 種類, accept [可接受的 StationUID，第一個是人工判斷的最佳選擇]}}；種類 name 站名、city 只說城市、nick 俗稱、land 地標景點、trans 外文音譯、train 車次。city、land 由 LLM 自己判斷用哪一站，評分只看站碼合法；地標判斷沒有合適的車站（答案 url 為 null）也算對",
+        "params": "意圖參數；date 寫 D0 今天、D1 明天、SAT／SUN／MON 下一個星期幾（沒說日期就不寫，評分照指引換算：說的時刻已過＝明天）"
+    },
+    "cases": [
+        {
+            "id": 1,
+            "lang": "zh-TW",
+            "text": "明天早上八點從台北到高雄，搭高鐵最快的是哪班？",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "台北",
+                    "kind": "city",
+                    "accept": [
+                        "THSR-1000"
+                    ]
+                },
+                "to": {
+                    "say": "高雄",
+                    "kind": "city",
+                    "accept": [
+                        "THSR-1070"
+                    ]
+                }
+            },
+            "params": {
+                "date": "D1",
+                "search_time": "08:00"
+            }
+        },
+        {
+            "id": 2,
+            "lang": "zh-TW",
+            "text": "我要在晚上七點前到台中火車站，從新竹出發，不搭高鐵",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "新竹",
+                    "kind": "city",
+                    "accept": [
+                        "TRA-1210"
+                    ]
+                },
+                "to": {
+                    "say": "台中火車站",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-3300"
+                    ]
+                }
+            },
+            "params": {
+                "search_time": "19:00",
+                "by": "arr",
+                "extra": 2
+            }
+        },
+        {
+            "id": 3,
+            "lang": "zh-TW",
+            "text": "板橋到淡水現在怎麼去",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "板橋",
+                    "kind": "name",
+                    "accept": [
+                        "TRTC-BL07",
+                        "TRA-1020",
+                        "THSR-1010",
+                        "NTMC-Y16"
+                    ]
+                },
+                "to": {
+                    "say": "淡水",
+                    "kind": "name",
+                    "accept": [
+                        "TRTC-R28"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 4,
+            "lang": "zh-TW",
+            "text": "北車到松山機場",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "北車",
+                    "kind": "nick",
+                    "accept": [
+                        "TRTC-BL12",
+                        "TRA-1000",
+                        "THSR-1000",
+                        "TRTC-R10",
+                        "TYMC-A1"
+                    ]
+                },
+                "to": {
+                    "say": "松山機場",
+                    "kind": "name",
+                    "accept": [
+                        "TRTC-BR13"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 5,
+            "lang": "zh-TW",
+            "text": "從台北101去桃園機場第二航廈",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "台北101",
+                    "kind": "name",
+                    "accept": [
+                        "TRTC-R03"
+                    ]
+                },
+                "to": {
+                    "say": "桃園機場第二航廈",
+                    "kind": "nick",
+                    "accept": [
+                        "TYMC-A13"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 6,
+            "lang": "zh-TW",
+            "text": "今天台北到花蓮的末班車是幾點？",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "台北",
+                    "kind": "city",
+                    "accept": [
+                        "TRA-1000",
+                        "THSR-1000",
+                        "TRTC-BL12",
+                        "TRTC-R10",
+                        "TYMC-A1"
+                    ]
+                },
+                "to": {
+                    "say": "花蓮",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-7000"
+                    ]
+                }
+            },
+            "params": {
+                "date": "D0",
+                "last": 1
+            }
+        },
+        {
+            "id": 7,
+            "lang": "zh-TW",
+            "text": "明天高雄到台東第一班火車",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "高雄",
+                    "kind": "city",
+                    "accept": [
+                        "TRA-4400"
+                    ]
+                },
+                "to": {
+                    "say": "台東",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-6000"
+                    ]
+                }
+            },
+            "params": {
+                "date": "D1",
+                "first": 1
+            }
+        },
+        {
+            "id": 8,
+            "lang": "zh-TW",
+            "text": "宜蘭到礁溪只想搭區間車，下午三點左右",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "宜蘭",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-7190"
+                    ]
+                },
+                "to": {
+                    "say": "礁溪",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-7210"
+                    ]
+                }
+            },
+            "params": {
+                "search_time": "15:00",
+                "extra": 3
+            }
+        },
+        {
+            "id": 9,
+            "lang": "zh-TW",
+            "text": "台南高鐵站到台南火車站怎麼轉",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "台南高鐵站",
+                    "kind": "name",
+                    "accept": [
+                        "THSR-1060"
+                    ]
+                },
+                "to": {
+                    "say": "台南火車站",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-4220"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 10,
+            "lang": "zh-TW",
+            "text": "嘉義高鐵站要去阿里山，先搭到哪？",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "嘉義高鐵站",
+                    "kind": "name",
+                    "accept": [
+                        "THSR-1050"
+                    ]
+                },
+                "to": {
+                    "say": "阿里山",
+                    "kind": "land",
+                    "accept": [
+                        "TRA-4080"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 11,
+            "lang": "zh-TW",
+            "text": "去九份要坐到哪一站？從台北出發，明天早上十點",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "台北",
+                    "kind": "city",
+                    "accept": [
+                        "TRA-1000",
+                        "THSR-1000",
+                        "TRTC-BL12",
+                        "TRTC-R10",
+                        "TYMC-A1"
+                    ]
+                },
+                "to": {
+                    "say": "九份",
+                    "kind": "land",
+                    "accept": [
+                        "TRA-7360"
+                    ]
+                }
+            },
+            "params": {
+                "date": "D1",
+                "search_time": "10:00"
+            }
+        },
+        {
+            "id": 12,
+            "lang": "zh-TW",
+            "text": "士林夜市到西門町",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "士林夜市",
+                    "kind": "land",
+                    "accept": [
+                        "TRTC-R15",
+                        "TRTC-R16"
+                    ]
+                },
+                "to": {
+                    "say": "西門町",
+                    "kind": "land",
+                    "accept": [
+                        "TRTC-BL11",
+                        "TRTC-G12"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 13,
+            "lang": "zh-TW",
+            "text": "新左營到美麗島",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "新左營",
+                    "kind": "name",
+                    "accept": [
+                        "KRTC-R16",
+                        "THSR-1070",
+                        "TRA-4340"
+                    ]
+                },
+                "to": {
+                    "say": "美麗島",
+                    "kind": "name",
+                    "accept": [
+                        "KRTC-R10",
+                        "KRTC-O5"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 14,
+            "lang": "zh-TW",
+            "text": "高鐵左營站到駁二",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "高鐵左營站",
+                    "kind": "name",
+                    "accept": [
+                        "THSR-1070",
+                        "TRA-4340",
+                        "KRTC-R16"
+                    ]
+                },
+                "to": {
+                    "say": "駁二",
+                    "kind": "name",
+                    "accept": [
+                        "KLRT-C12",
+                        "KLRT-C13",
+                        "KRTC-O2"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 15,
+            "lang": "zh-TW",
+            "text": "台中高鐵站到逢甲夜市",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "台中高鐵站",
+                    "kind": "name",
+                    "accept": [
+                        "THSR-1040",
+                        "TRA-3340",
+                        "TMRT-G17"
+                    ]
+                },
+                "to": {
+                    "say": "逢甲夜市",
+                    "kind": "land",
+                    "accept": [
+                        "TMRT-G8",
+                        "TMRT-G8a",
+                        "TMRT-G7"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 16,
+            "lang": "zh-TW",
+            "text": "下週一早上 7:30 從中壢到台北車站，最少轉乘",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "中壢",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-1100",
+                        "TYMC-A22"
+                    ]
+                },
+                "to": {
+                    "say": "台北車站",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-1000",
+                        "THSR-1000",
+                        "TRTC-BL12",
+                        "TRTC-R10",
+                        "TYMC-A1"
+                    ]
+                }
+            },
+            "params": {
+                "date": "MON",
+                "search_time": "07:30",
+                "sort": "transfers"
+            }
+        },
+        {
+            "id": 17,
+            "lang": "zh-TW",
+            "text": "新竹到內灣有哪些直達車？早上八點到中午",
+            "funcs": [
+                "app_trip/direct",
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "新竹",
+                    "kind": "city",
+                    "accept": [
+                        "TRA-1210"
+                    ]
+                },
+                "to": {
+                    "say": "內灣",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-1208"
+                    ]
+                }
+            },
+            "params": {
+                "start": "08:00",
+                "end": "12:00"
+            }
+        },
+        {
+            "id": 18,
+            "lang": "zh-TW",
+            "text": "自強號 152 次停哪些站？",
+            "funcs": [
+                "app_train/stops"
+            ],
+            "mentions": {
+                "train": {
+                    "say": "152",
+                    "kind": "train",
+                    "accept": [
+                        "TRA-152"
+                    ]
+                }
+            },
+            "params": {
+                "date": "D0"
+            }
+        },
+        {
+            "id": 19,
+            "lang": "zh-TW",
+            "text": "台北車站往南港方向的板南線下一班車",
+            "funcs": [
+                "app_station/departures"
+            ],
+            "mentions": {
+                "station": {
+                    "say": "台北車站",
+                    "kind": "name",
+                    "accept": [
+                        "TRTC-BL12"
+                    ]
+                }
+            },
+            "params": {
+                "line": "TRTC-BL"
+            }
+        },
+        {
+            "id": 20,
+            "lang": "zh-TW",
+            "text": "給我台鐵板橋站下午五點到六點的時刻表",
+            "funcs": [
+                "app_station/timetable"
+            ],
+            "mentions": {
+                "station": {
+                    "say": "台鐵板橋站",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-1020"
+                    ]
+                }
+            },
+            "params": {
+                "start": "17:00",
+                "end": "18:00"
+            }
+        },
+        {
+            "id": 21,
+            "lang": "zh-TW",
+            "text": "台北到台中有哪些路線可以走？",
+            "funcs": [
+                "app_trip/routes"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "台北",
+                    "kind": "city",
+                    "accept": [
+                        "TRA-1000",
+                        "THSR-1000",
+                        "TRTC-BL12",
+                        "TRTC-R10",
+                        "TYMC-A1"
+                    ]
+                },
+                "to": {
+                    "say": "台中",
+                    "kind": "city",
+                    "accept": [
+                        "TRA-3300",
+                        "THSR-1040"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 22,
+            "lang": "zh-TW",
+            "text": "捷運頂埔到南港展覽館要轉幾次？",
+            "funcs": [
+                "app_trip/routes",
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "捷運頂埔",
+                    "kind": "name",
+                    "accept": [
+                        "TRTC-BL01"
+                    ]
+                },
+                "to": {
+                    "say": "南港展覽館",
+                    "kind": "name",
+                    "accept": [
+                        "TRTC-BL23",
+                        "TRTC-BR24"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 23,
+            "lang": "zh-TW",
+            "text": "我在小港機場，要去高雄車站",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "小港機場",
+                    "kind": "nick",
+                    "accept": [
+                        "KRTC-R4"
+                    ]
+                },
+                "to": {
+                    "say": "高雄車站",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-4400",
+                        "KRTC-R11"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 24,
+            "lang": "zh-TW",
+            "text": "桃機到台北",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "桃機",
+                    "kind": "nick",
+                    "accept": [
+                        "TYMC-A12",
+                        "TYMC-A13"
+                    ]
+                },
+                "to": {
+                    "say": "台北",
+                    "kind": "city",
+                    "accept": [
+                        "TRA-1000",
+                        "THSR-1000",
+                        "TRTC-BL12",
+                        "TRTC-R10",
+                        "TYMC-A1"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 25,
+            "lang": "zh-TW",
+            "text": "這週六早上九點後，平溪線瑞芳到十分",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "瑞芳",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-7360"
+                    ]
+                },
+                "to": {
+                    "say": "十分",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-7332"
+                    ]
+                }
+            },
+            "params": {
+                "date": "SAT",
+                "search_time": "09:00"
+            }
+        },
+        {
+            "id": 26,
+            "lang": "zh-TW",
+            "text": "晚上十點從象山到淡水還有車嗎",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "象山",
+                    "kind": "name",
+                    "accept": [
+                        "TRTC-R02"
+                    ]
+                },
+                "to": {
+                    "say": "淡水",
+                    "kind": "name",
+                    "accept": [
+                        "TRTC-R28"
+                    ]
+                }
+            },
+            "params": {
+                "search_time": "22:00"
+            }
+        },
+        {
+            "id": 27,
+            "lang": "zh-TW",
+            "text": "鶯歌到三峽可以搭三鶯線嗎",
+            "funcs": [
+                "app_trip/journeys",
+                "app_trip/routes"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "鶯歌",
+                    "kind": "name",
+                    "accept": [
+                        "NTMC-LB08",
+                        "TRA-1070"
+                    ]
+                },
+                "to": {
+                    "say": "三峽",
+                    "kind": "name",
+                    "accept": [
+                        "NTMC-LB06"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 28,
+            "lang": "zh-TW",
+            "text": "台北到花蓮，想經過宜蘭",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "台北",
+                    "kind": "city",
+                    "accept": [
+                        "TRA-1000",
+                        "THSR-1000",
+                        "TRTC-BL12",
+                        "TRTC-R10",
+                        "TYMC-A1"
+                    ]
+                },
+                "to": {
+                    "say": "花蓮",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-7000"
+                    ]
+                },
+                "via": {
+                    "say": "宜蘭",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-7190"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 29,
+            "lang": "zh-TW",
+            "text": "台中捷運北屯總站到高鐵台中站",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "北屯總站",
+                    "kind": "name",
+                    "accept": [
+                        "TMRT-G0"
+                    ]
+                },
+                "to": {
+                    "say": "高鐵台中站",
+                    "kind": "name",
+                    "accept": [
+                        "TMRT-G17",
+                        "THSR-1040",
+                        "TRA-3340"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 30,
+            "lang": "zh-TW",
+            "text": "明天從台北出發，最晚幾點的高鐵還能到左營",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "台北",
+                    "kind": "city",
+                    "accept": [
+                        "THSR-1000"
+                    ]
+                },
+                "to": {
+                    "say": "左營",
+                    "kind": "name",
+                    "accept": [
+                        "THSR-1070"
+                    ]
+                }
+            },
+            "params": {
+                "date": "D1",
+                "last": 1
+            }
+        },
+        {
+            "id": 31,
+            "lang": "zh-CN",
+            "text": "明天上午9点从台北站坐高铁去台中",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "台北站",
+                    "kind": "name",
+                    "accept": [
+                        "THSR-1000"
+                    ]
+                },
+                "to": {
+                    "say": "台中",
+                    "kind": "city",
+                    "accept": [
+                        "THSR-1040"
+                    ]
+                }
+            },
+            "params": {
+                "date": "D1",
+                "search_time": "09:00"
+            }
+        },
+        {
+            "id": 32,
+            "lang": "zh-CN",
+            "text": "台北车站到淡水怎么坐地铁",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "台北车站",
+                    "kind": "name",
+                    "accept": [
+                        "TRTC-R10",
+                        "TRTC-BL12"
+                    ]
+                },
+                "to": {
+                    "say": "淡水",
+                    "kind": "name",
+                    "accept": [
+                        "TRTC-R28"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 33,
+            "lang": "zh-CN",
+            "text": "西门町到中正纪念堂",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "西门町",
+                    "kind": "land",
+                    "accept": [
+                        "TRTC-BL11",
+                        "TRTC-G12"
+                    ]
+                },
+                "to": {
+                    "say": "中正纪念堂",
+                    "kind": "name",
+                    "accept": [
+                        "TRTC-G10",
+                        "TRTC-R08"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 34,
+            "lang": "zh-CN",
+            "text": "高雄火车站到左营高铁站",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "高雄火车站",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-4400"
+                    ]
+                },
+                "to": {
+                    "say": "左营高铁站",
+                    "kind": "name",
+                    "accept": [
+                        "THSR-1070",
+                        "TRA-4340",
+                        "KRTC-R16"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 35,
+            "lang": "zh-CN",
+            "text": "花莲到台东的普悠玛号有哪些",
+            "funcs": [
+                "app_trip/direct"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "花莲",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-7000"
+                    ]
+                },
+                "to": {
+                    "say": "台东",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-6000"
+                    ]
+                }
+            },
+            "params": {
+                "class": "express"
+            }
+        },
+        {
+            "id": 36,
+            "lang": "zh-CN",
+            "text": "桃园机场到台北101",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "桃园机场",
+                    "kind": "nick",
+                    "accept": [
+                        "TYMC-A12",
+                        "TYMC-A13"
+                    ]
+                },
+                "to": {
+                    "say": "台北101",
+                    "kind": "name",
+                    "accept": [
+                        "TRTC-R03"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 37,
+            "lang": "zh-CN",
+            "text": "台中火车站到彰化，下午两点出发",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "台中火车站",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-3300"
+                    ]
+                },
+                "to": {
+                    "say": "彰化",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-3360"
+                    ]
+                }
+            },
+            "params": {
+                "search_time": "14:00"
+            }
+        },
+        {
+            "id": 38,
+            "lang": "zh-CN",
+            "text": "新北投到北投",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "新北投",
+                    "kind": "name",
+                    "accept": [
+                        "TRTC-R22A"
+                    ]
+                },
+                "to": {
+                    "say": "北投",
+                    "kind": "name",
+                    "accept": [
+                        "TRTC-R22"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 39,
+            "lang": "zh-CN",
+            "text": "九份老街附近的火车站回台北的末班车",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "九份老街",
+                    "kind": "land",
+                    "accept": [
+                        "TRA-7360"
+                    ]
+                },
+                "to": {
+                    "say": "台北",
+                    "kind": "city",
+                    "accept": [
+                        "TRA-1000"
+                    ]
+                }
+            },
+            "params": {
+                "last": 1
+            }
+        },
+        {
+            "id": 40,
+            "lang": "zh-CN",
+            "text": "晚上8点以后从高雄坐火车去屏东",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "高雄",
+                    "kind": "city",
+                    "accept": [
+                        "TRA-4400"
+                    ]
+                },
+                "to": {
+                    "say": "屏东",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-5000"
+                    ]
+                }
+            },
+            "params": {
+                "search_time": "20:00"
+            }
+        },
+        {
+            "id": 41,
+            "lang": "zh-CN",
+            "text": "南港到桃园高铁站",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "南港",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-0980",
+                        "THSR-0990",
+                        "TRTC-BL22"
+                    ]
+                },
+                "to": {
+                    "say": "桃园高铁站",
+                    "kind": "name",
+                    "accept": [
+                        "THSR-1020",
+                        "TYMC-A18"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 42,
+            "lang": "zh-CN",
+            "text": "地铁市政府站到台北101",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "市政府",
+                    "kind": "name",
+                    "accept": [
+                        "TRTC-BL18"
+                    ]
+                },
+                "to": {
+                    "say": "台北101",
+                    "kind": "name",
+                    "accept": [
+                        "TRTC-R03"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 43,
+            "lang": "en",
+            "text": "How do I get from Taipei Main Station to Taoyuan Airport Terminal 1 tomorrow at 7am?",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "Taipei Main Station",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-1000",
+                        "THSR-1000",
+                        "TRTC-BL12",
+                        "TRTC-R10",
+                        "TYMC-A1"
+                    ]
+                },
+                "to": {
+                    "say": "Taoyuan Airport Terminal 1",
+                    "kind": "nick",
+                    "accept": [
+                        "TYMC-A12"
+                    ]
+                }
+            },
+            "params": {
+                "date": "D1",
+                "search_time": "07:00"
+            }
+        },
+        {
+            "id": 44,
+            "lang": "en",
+            "text": "Fastest train from Taipei to Kaohsiung leaving around 9 am",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "Taipei",
+                    "kind": "city",
+                    "accept": [
+                        "TRA-1000",
+                        "THSR-1000",
+                        "TRTC-BL12",
+                        "TRTC-R10",
+                        "TYMC-A1"
+                    ]
+                },
+                "to": {
+                    "say": "Kaohsiung",
+                    "kind": "city",
+                    "accept": [
+                        "TRA-4400",
+                        "KRTC-R11",
+                        "THSR-1070"
+                    ]
+                }
+            },
+            "params": {
+                "search_time": "09:00"
+            }
+        },
+        {
+            "id": 45,
+            "lang": "en",
+            "text": "I need to be in Hualien by 2pm on Saturday, leaving from Taipei.",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "Taipei",
+                    "kind": "city",
+                    "accept": [
+                        "TRA-1000",
+                        "THSR-1000",
+                        "TRTC-BL12",
+                        "TRTC-R10",
+                        "TYMC-A1"
+                    ]
+                },
+                "to": {
+                    "say": "Hualien",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-7000"
+                    ]
+                }
+            },
+            "params": {
+                "date": "SAT",
+                "search_time": "14:00",
+                "by": "arr"
+            }
+        },
+        {
+            "id": 46,
+            "lang": "en",
+            "text": "Last MRT from Ximen to Tamsui tonight",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "Ximen",
+                    "kind": "name",
+                    "accept": [
+                        "TRTC-BL11",
+                        "TRTC-G12"
+                    ]
+                },
+                "to": {
+                    "say": "Tamsui",
+                    "kind": "name",
+                    "accept": [
+                        "TRTC-R28"
+                    ]
+                }
+            },
+            "params": {
+                "last": 1
+            }
+        },
+        {
+            "id": 47,
+            "lang": "en",
+            "text": "First HSR from Zuoying to Taipei",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "Zuoying",
+                    "kind": "name",
+                    "accept": [
+                        "THSR-1070"
+                    ]
+                },
+                "to": {
+                    "say": "Taipei",
+                    "kind": "city",
+                    "accept": [
+                        "THSR-1000"
+                    ]
+                }
+            },
+            "params": {
+                "first": 1
+            }
+        },
+        {
+            "id": 48,
+            "lang": "en",
+            "text": "Taichung to Changhua without the high speed rail",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "Taichung",
+                    "kind": "city",
+                    "accept": [
+                        "TRA-3300"
+                    ]
+                },
+                "to": {
+                    "say": "Changhua",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-3360"
+                    ]
+                }
+            },
+            "params": {
+                "extra": 2
+            }
+        },
+        {
+            "id": 49,
+            "lang": "en",
+            "text": "Which stations does THSR train 1305 stop at?",
+            "funcs": [
+                "app_train/stops"
+            ],
+            "mentions": {
+                "train": {
+                    "say": "1305",
+                    "kind": "train",
+                    "accept": [
+                        "THSR-1305"
+                    ]
+                }
+            },
+            "params": {
+                "date": "D1"
+            }
+        },
+        {
+            "id": 50,
+            "lang": "en",
+            "text": "Next trains at Banqiao station",
+            "funcs": [
+                "app_station/departures"
+            ],
+            "mentions": {
+                "station": {
+                    "say": "Banqiao",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-1020",
+                        "THSR-1010",
+                        "TRTC-BL07",
+                        "NTMC-Y16"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 51,
+            "lang": "en",
+            "text": "Taipei Zoo to Songshan Airport",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "Taipei Zoo",
+                    "kind": "name",
+                    "accept": [
+                        "TRTC-BR01"
+                    ]
+                },
+                "to": {
+                    "say": "Songshan Airport",
+                    "kind": "name",
+                    "accept": [
+                        "TRTC-BR13"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 52,
+            "lang": "en",
+            "text": "From Jiufen back to Taipei",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "Jiufen",
+                    "kind": "land",
+                    "accept": [
+                        "TRA-7360"
+                    ]
+                },
+                "to": {
+                    "say": "Taipei",
+                    "kind": "city",
+                    "accept": [
+                        "TRA-1000",
+                        "THSR-1000",
+                        "TRTC-BL12",
+                        "TRTC-R10",
+                        "TYMC-A1"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 53,
+            "lang": "en",
+            "text": "Train from Taichung to Jiji on Sunday morning",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "Taichung",
+                    "kind": "city",
+                    "accept": [
+                        "TRA-3300"
+                    ]
+                },
+                "to": {
+                    "say": "Jiji",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-3434"
+                    ]
+                }
+            },
+            "params": {
+                "date": "SUN",
+                "start": "06:00"
+            }
+        },
+        {
+            "id": 54,
+            "lang": "en",
+            "text": "Can I go from Keelung to Fulong only on local trains?",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "Keelung",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-0900"
+                    ]
+                },
+                "to": {
+                    "say": "Fulong",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-7290"
+                    ]
+                }
+            },
+            "params": {
+                "extra": 3
+            }
+        },
+        {
+            "id": 55,
+            "lang": "en",
+            "text": "What routes are there between Hsinchu and Tainan?",
+            "funcs": [
+                "app_trip/routes"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "Hsinchu",
+                    "kind": "city",
+                    "accept": [
+                        "TRA-1210",
+                        "THSR-1030"
+                    ]
+                },
+                "to": {
+                    "say": "Tainan",
+                    "kind": "city",
+                    "accept": [
+                        "TRA-4220",
+                        "THSR-1060"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 56,
+            "lang": "en",
+            "text": "Kaohsiung Airport to Formosa Boulevard",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "Kaohsiung Airport",
+                    "kind": "nick",
+                    "accept": [
+                        "KRTC-R4"
+                    ]
+                },
+                "to": {
+                    "say": "Formosa Boulevard",
+                    "kind": "name",
+                    "accept": [
+                        "KRTC-R10",
+                        "KRTC-O5"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 57,
+            "lang": "en",
+            "text": "Taipei to Yilan, arriving before 10am on Monday",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "Taipei",
+                    "kind": "city",
+                    "accept": [
+                        "TRA-1000",
+                        "THSR-1000",
+                        "TRTC-BL12",
+                        "TRTC-R10",
+                        "TYMC-A1"
+                    ]
+                },
+                "to": {
+                    "say": "Yilan",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-7190"
+                    ]
+                }
+            },
+            "params": {
+                "date": "MON",
+                "search_time": "10:00",
+                "by": "arr"
+            }
+        },
+        {
+            "id": 58,
+            "lang": "en",
+            "text": "Banqiao to Taipei 101 with the fewest transfers",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "Banqiao",
+                    "kind": "name",
+                    "accept": [
+                        "TRTC-BL07",
+                        "TRA-1020",
+                        "THSR-1010",
+                        "NTMC-Y16"
+                    ]
+                },
+                "to": {
+                    "say": "Taipei 101",
+                    "kind": "name",
+                    "accept": [
+                        "TRTC-R03"
+                    ]
+                }
+            },
+            "params": {
+                "sort": "transfers"
+            }
+        },
+        {
+            "id": 59,
+            "lang": "en",
+            "text": "Is there a direct train from Taipei to Taitung in the morning?",
+            "funcs": [
+                "app_trip/direct",
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "Taipei",
+                    "kind": "city",
+                    "accept": [
+                        "TRA-1000"
+                    ]
+                },
+                "to": {
+                    "say": "Taitung",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-6000"
+                    ]
+                }
+            },
+            "params": {
+                "start": "06:00",
+                "end": "12:00"
+            }
+        },
+        {
+            "id": 60,
+            "lang": "en",
+            "text": "Show me the Bannan line timetable at Taipei Main Station from 8 to 9 am",
+            "funcs": [
+                "app_station/timetable"
+            ],
+            "mentions": {
+                "station": {
+                    "say": "Taipei Main Station",
+                    "kind": "name",
+                    "accept": [
+                        "TRTC-BL12"
+                    ]
+                }
+            },
+            "params": {
+                "line": "TRTC-BL",
+                "start": "08:00",
+                "end": "09:00"
+            }
+        },
+        {
+            "id": 61,
+            "lang": "en",
+            "text": "Danshui Fisherman's Wharf to Hongshulin on the light rail",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "Danshui Fisherman's Wharf",
+                    "kind": "name",
+                    "accept": [
+                        "NTDLRT-V26"
+                    ]
+                },
+                "to": {
+                    "say": "Hongshulin",
+                    "kind": "name",
+                    "accept": [
+                        "NTDLRT-V01"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 62,
+            "lang": "en",
+            "text": "Tainan HSR station to Tainan train station",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "Tainan HSR station",
+                    "kind": "name",
+                    "accept": [
+                        "THSR-1060"
+                    ]
+                },
+                "to": {
+                    "say": "Tainan train station",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-4220"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 63,
+            "lang": "en",
+            "text": "From Taoyuan HSR station to Zhongli train station",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "Taoyuan HSR station",
+                    "kind": "name",
+                    "accept": [
+                        "THSR-1020",
+                        "TYMC-A18"
+                    ]
+                },
+                "to": {
+                    "say": "Zhongli train station",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-1100"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 64,
+            "lang": "en",
+            "text": "Taipei to Hsinchu via Taoyuan by train",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "Taipei",
+                    "kind": "city",
+                    "accept": [
+                        "TRA-1000"
+                    ]
+                },
+                "to": {
+                    "say": "Hsinchu",
+                    "kind": "city",
+                    "accept": [
+                        "TRA-1210"
+                    ]
+                },
+                "via": {
+                    "say": "Taoyuan",
+                    "kind": "city",
+                    "accept": [
+                        "TRA-1080"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 65,
+            "lang": "en",
+            "text": "Nangang Exhibition Center to Dingpu, leaving at 6pm",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "Nangang Exhibition Center",
+                    "kind": "name",
+                    "accept": [
+                        "TRTC-BL23",
+                        "TRTC-BR24"
+                    ]
+                },
+                "to": {
+                    "say": "Dingpu",
+                    "kind": "name",
+                    "accept": [
+                        "TRTC-BL01",
+                        "NTMC-LB01"
+                    ]
+                }
+            },
+            "params": {
+                "search_time": "18:00"
+            }
+        },
+        {
+            "id": 66,
+            "lang": "en",
+            "text": "What time is the last train from Taichung to Taipei tonight?",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "Taichung",
+                    "kind": "city",
+                    "accept": [
+                        "TRA-3300",
+                        "THSR-1040"
+                    ]
+                },
+                "to": {
+                    "say": "Taipei",
+                    "kind": "city",
+                    "accept": [
+                        "TRA-1000",
+                        "THSR-1000",
+                        "TRTC-BL12",
+                        "TRTC-R10",
+                        "TYMC-A1"
+                    ]
+                }
+            },
+            "params": {
+                "last": 1
+            }
+        },
+        {
+            "id": 67,
+            "lang": "en",
+            "text": "I must reach Taoyuan Airport by 6:30 tomorrow morning from Taipei",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "Taipei",
+                    "kind": "city",
+                    "accept": [
+                        "TRA-1000",
+                        "THSR-1000",
+                        "TRTC-BL12",
+                        "TRTC-R10",
+                        "TYMC-A1"
+                    ]
+                },
+                "to": {
+                    "say": "Taoyuan Airport",
+                    "kind": "nick",
+                    "accept": [
+                        "TYMC-A12",
+                        "TYMC-A13"
+                    ]
+                }
+            },
+            "params": {
+                "date": "D1",
+                "search_time": "06:30",
+                "by": "arr"
+            }
+        },
+        {
+            "id": 68,
+            "lang": "en",
+            "text": "Yingge to Sanxia on the new metro line",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "Yingge",
+                    "kind": "name",
+                    "accept": [
+                        "NTMC-LB08"
+                    ]
+                },
+                "to": {
+                    "say": "Sanxia",
+                    "kind": "name",
+                    "accept": [
+                        "NTMC-LB06"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 69,
+            "lang": "ja",
+            "text": "明日の朝9時に台北から台中まで新幹線で行きたい",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "台北",
+                    "kind": "city",
+                    "accept": [
+                        "THSR-1000"
+                    ]
+                },
+                "to": {
+                    "say": "台中",
+                    "kind": "city",
+                    "accept": [
+                        "THSR-1040"
+                    ]
+                }
+            },
+            "params": {
+                "date": "D1",
+                "search_time": "09:00"
+            }
+        },
+        {
+            "id": 70,
+            "lang": "ja",
+            "text": "台北駅から九份へ行くには？",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "台北駅",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-1000",
+                        "THSR-1000",
+                        "TRTC-BL12",
+                        "TRTC-R10",
+                        "TYMC-A1"
+                    ]
+                },
+                "to": {
+                    "say": "九份",
+                    "kind": "land",
+                    "accept": [
+                        "TRA-7360"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 71,
+            "lang": "ja",
+            "text": "桃園空港から台北駅まで",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "桃園空港",
+                    "kind": "nick",
+                    "accept": [
+                        "TYMC-A12",
+                        "TYMC-A13"
+                    ]
+                },
+                "to": {
+                    "say": "台北駅",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-1000",
+                        "THSR-1000",
+                        "TRTC-BL12",
+                        "TRTC-R10",
+                        "TYMC-A1"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 72,
+            "lang": "ja",
+            "text": "高雄駅から左營の新幹線駅へ",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "高雄駅",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-4400",
+                        "KRTC-R11"
+                    ]
+                },
+                "to": {
+                    "say": "左營の新幹線駅",
+                    "kind": "name",
+                    "accept": [
+                        "THSR-1070",
+                        "TRA-4340",
+                        "KRTC-R16"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 73,
+            "lang": "ja",
+            "text": "十分から台北に戻る最終列車",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "十分",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-7332"
+                    ]
+                },
+                "to": {
+                    "say": "台北",
+                    "kind": "city",
+                    "accept": [
+                        "TRA-1000",
+                        "THSR-1000",
+                        "TRTC-BL12",
+                        "TRTC-R10",
+                        "TYMC-A1"
+                    ]
+                }
+            },
+            "params": {
+                "last": 1
+            }
+        },
+        {
+            "id": 74,
+            "lang": "ja",
+            "text": "西門から淡水まで、MRTで",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "西門",
+                    "kind": "name",
+                    "accept": [
+                        "TRTC-BL11",
+                        "TRTC-G12"
+                    ]
+                },
+                "to": {
+                    "say": "淡水",
+                    "kind": "name",
+                    "accept": [
+                        "TRTC-R28"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 75,
+            "lang": "ja",
+            "text": "台中駅から彰化駅まで在来線で",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "台中駅",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-3300"
+                    ]
+                },
+                "to": {
+                    "say": "彰化駅",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-3360"
+                    ]
+                }
+            },
+            "params": {
+                "extra": 2
+            }
+        },
+        {
+            "id": 76,
+            "lang": "ja",
+            "text": "花蓮から台北へ、土曜日の午後5時までに着きたい",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "花蓮",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-7000"
+                    ]
+                },
+                "to": {
+                    "say": "台北",
+                    "kind": "city",
+                    "accept": [
+                        "TRA-1000",
+                        "THSR-1000",
+                        "TRTC-BL12",
+                        "TRTC-R10",
+                        "TYMC-A1"
+                    ]
+                }
+            },
+            "params": {
+                "date": "SAT",
+                "search_time": "17:00",
+                "by": "arr"
+            }
+        },
+        {
+            "id": 77,
+            "lang": "ja",
+            "text": "松山空港から台北101まで",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "松山空港",
+                    "kind": "nick",
+                    "accept": [
+                        "TRTC-BR13"
+                    ]
+                },
+                "to": {
+                    "say": "台北101",
+                    "kind": "name",
+                    "accept": [
+                        "TRTC-R03"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 78,
+            "lang": "ja",
+            "text": "台北から台東まで乗り換えなしで、朝8時ごろ",
+            "funcs": [
+                "app_trip/journeys",
+                "app_trip/direct"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "台北",
+                    "kind": "city",
+                    "accept": [
+                        "TRA-1000",
+                        "THSR-1000",
+                        "TRTC-BL12",
+                        "TRTC-R10",
+                        "TYMC-A1"
+                    ]
+                },
+                "to": {
+                    "say": "台東",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-6000"
+                    ]
+                }
+            },
+            "params": {
+                "max_transfers": 0,
+                "search_time": "08:00"
+            }
+        },
+        {
+            "id": 79,
+            "lang": "ja",
+            "text": "台南駅から台南の新幹線駅へ",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "台南駅",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-4220"
+                    ]
+                },
+                "to": {
+                    "say": "台南の新幹線駅",
+                    "kind": "name",
+                    "accept": [
+                        "THSR-1060"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 80,
+            "lang": "ja",
+            "text": "自強号152号の停車駅を教えて",
+            "funcs": [
+                "app_train/stops"
+            ],
+            "mentions": {
+                "train": {
+                    "say": "152",
+                    "kind": "train",
+                    "accept": [
+                        "TRA-152"
+                    ]
+                }
+            },
+            "params": {
+                "date": "D0"
+            }
+        },
+        {
+            "id": 81,
+            "lang": "ja",
+            "text": "象山駅から台北駅方面の次の電車",
+            "funcs": [
+                "app_trip/journeys",
+                "app_station/departures"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "象山駅",
+                    "kind": "name",
+                    "accept": [
+                        "TRTC-R02"
+                    ]
+                },
+                "to": {
+                    "say": "台北駅",
+                    "kind": "name",
+                    "accept": [
+                        "TRTC-R10",
+                        "TRA-1000",
+                        "THSR-1000",
+                        "TRTC-BL12",
+                        "TYMC-A1"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 82,
+            "lang": "ja",
+            "text": "美麗島駅の夜8時から9時の時刻表",
+            "funcs": [
+                "app_station/timetable"
+            ],
+            "mentions": {
+                "station": {
+                    "say": "美麗島駅",
+                    "kind": "name",
+                    "accept": [
+                        "KRTC-R10",
+                        "KRTC-O5"
+                    ]
+                }
+            },
+            "params": {
+                "start": "20:00",
+                "end": "21:00"
+            }
+        },
+        {
+            "id": 83,
+            "lang": "ko",
+            "text": "내일 아침 8시에 타이베이에서 가오슝까지 고속철도로 가고 싶어요",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "타이베이",
+                    "kind": "city",
+                    "accept": [
+                        "THSR-1000"
+                    ]
+                },
+                "to": {
+                    "say": "가오슝",
+                    "kind": "city",
+                    "accept": [
+                        "THSR-1070"
+                    ]
+                }
+            },
+            "params": {
+                "date": "D1",
+                "search_time": "08:00"
+            }
+        },
+        {
+            "id": 84,
+            "lang": "ko",
+            "text": "타이베이 메인역에서 단수이까지 지하철로",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "타이베이 메인역",
+                    "kind": "trans",
+                    "accept": [
+                        "TRTC-R10",
+                        "TRTC-BL12"
+                    ]
+                },
+                "to": {
+                    "say": "단수이",
+                    "kind": "trans",
+                    "accept": [
+                        "TRTC-R28"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 85,
+            "lang": "ko",
+            "text": "타오위안 공항에서 타이베이역까지",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "타오위안 공항",
+                    "kind": "trans",
+                    "accept": [
+                        "TYMC-A12",
+                        "TYMC-A13"
+                    ]
+                },
+                "to": {
+                    "say": "타이베이역",
+                    "kind": "trans",
+                    "accept": [
+                        "TRA-1000",
+                        "THSR-1000",
+                        "TRTC-BL12",
+                        "TRTC-R10",
+                        "TYMC-A1"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 86,
+            "lang": "ko",
+            "text": "시먼딩에서 타이베이 101까지",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "시먼딩",
+                    "kind": "trans",
+                    "accept": [
+                        "TRTC-BL11",
+                        "TRTC-G12"
+                    ]
+                },
+                "to": {
+                    "say": "타이베이 101",
+                    "kind": "trans",
+                    "accept": [
+                        "TRTC-R03"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 87,
+            "lang": "ko",
+            "text": "지우펀에 가려면 어느 역에서 내려요? 타이베이에서 출발해요",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "타이베이",
+                    "kind": "city",
+                    "accept": [
+                        "TRA-1000",
+                        "THSR-1000",
+                        "TRTC-BL12",
+                        "TRTC-R10",
+                        "TYMC-A1"
+                    ]
+                },
+                "to": {
+                    "say": "지우펀",
+                    "kind": "trans",
+                    "accept": [
+                        "TRA-7360"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 88,
+            "lang": "ko",
+            "text": "타이중 고속철도역에서 타이중 기차역까지",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "타이중 고속철도역",
+                    "kind": "trans",
+                    "accept": [
+                        "THSR-1040",
+                        "TRA-3340",
+                        "TMRT-G17"
+                    ]
+                },
+                "to": {
+                    "say": "타이중 기차역",
+                    "kind": "trans",
+                    "accept": [
+                        "TRA-3300"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 89,
+            "lang": "ko",
+            "text": "화롄에서 타이베이로 가는 막차",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "화롄",
+                    "kind": "trans",
+                    "accept": [
+                        "TRA-7000"
+                    ]
+                },
+                "to": {
+                    "say": "타이베이",
+                    "kind": "city",
+                    "accept": [
+                        "TRA-1000",
+                        "THSR-1000",
+                        "TRTC-BL12",
+                        "TRTC-R10",
+                        "TYMC-A1"
+                    ]
+                }
+            },
+            "params": {
+                "last": 1
+            }
+        },
+        {
+            "id": 90,
+            "lang": "ko",
+            "text": "스펀에서 루이팡 가는 첫차",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "스펀",
+                    "kind": "trans",
+                    "accept": [
+                        "TRA-7332"
+                    ]
+                },
+                "to": {
+                    "say": "루이팡",
+                    "kind": "trans",
+                    "accept": [
+                        "TRA-7360"
+                    ]
+                }
+            },
+            "params": {
+                "first": 1
+            }
+        },
+        {
+            "id": 91,
+            "lang": "ko",
+            "text": "송산공항에서 난강 전시관까지",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "송산공항",
+                    "kind": "trans",
+                    "accept": [
+                        "TRTC-BR13"
+                    ]
+                },
+                "to": {
+                    "say": "난강 전시관",
+                    "kind": "trans",
+                    "accept": [
+                        "TRTC-BL23",
+                        "TRTC-BR24"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 92,
+            "lang": "ko",
+            "text": "가오슝 국제공항에서 보얼 예술특구까지",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "가오슝 국제공항",
+                    "kind": "trans",
+                    "accept": [
+                        "KRTC-R4"
+                    ]
+                },
+                "to": {
+                    "say": "보얼 예술특구",
+                    "kind": "trans",
+                    "accept": [
+                        "KLRT-C12",
+                        "KLRT-C13",
+                        "KRTC-O2"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 93,
+            "lang": "vi",
+            "text": "Từ ga Đài Bắc đến sân bay Đào Viên, khởi hành 6 giờ sáng mai",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "ga Đài Bắc",
+                    "kind": "trans",
+                    "accept": [
+                        "TRA-1000",
+                        "THSR-1000",
+                        "TRTC-BL12",
+                        "TRTC-R10",
+                        "TYMC-A1"
+                    ]
+                },
+                "to": {
+                    "say": "sân bay Đào Viên",
+                    "kind": "trans",
+                    "accept": [
+                        "TYMC-A12",
+                        "TYMC-A13"
+                    ]
+                }
+            },
+            "params": {
+                "date": "D1",
+                "search_time": "06:00"
+            }
+        },
+        {
+            "id": 94,
+            "lang": "vi",
+            "text": "Tàu cao tốc từ Đài Trung đến Tả Doanh (Cao Hùng)",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "Đài Trung",
+                    "kind": "city",
+                    "accept": [
+                        "THSR-1040"
+                    ]
+                },
+                "to": {
+                    "say": "Tả Doanh",
+                    "kind": "trans",
+                    "accept": [
+                        "THSR-1070"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 95,
+            "lang": "th",
+            "text": "จากสถานีไทเปไปจิ่วเฟิ่น",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "สถานีไทเป",
+                    "kind": "trans",
+                    "accept": [
+                        "TRA-1000",
+                        "THSR-1000",
+                        "TRTC-BL12",
+                        "TRTC-R10",
+                        "TYMC-A1"
+                    ]
+                },
+                "to": {
+                    "say": "จิ่วเฟิ่น",
+                    "kind": "trans",
+                    "accept": [
+                        "TRA-7360"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 96,
+            "lang": "th",
+            "text": "รถไฟฟ้า MRT จากซีเหมินไปตั้นสุ่ย เที่ยวสุดท้าย",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "ซีเหมิน",
+                    "kind": "trans",
+                    "accept": [
+                        "TRTC-BL11",
+                        "TRTC-G12"
+                    ]
+                },
+                "to": {
+                    "say": "ตั้นสุ่ย",
+                    "kind": "trans",
+                    "accept": [
+                        "TRTC-R28"
+                    ]
+                }
+            },
+            "params": {
+                "last": 1
+            }
+        },
+        {
+            "id": 97,
+            "lang": "id",
+            "text": "Dari Stasiun Taipei ke Hualien besok pagi jam 7",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "Stasiun Taipei",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-1000",
+                        "THSR-1000",
+                        "TRTC-BL12",
+                        "TRTC-R10",
+                        "TYMC-A1"
+                    ]
+                },
+                "to": {
+                    "say": "Hualien",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-7000"
+                    ]
+                }
+            },
+            "params": {
+                "date": "D1",
+                "search_time": "07:00"
+            }
+        },
+        {
+            "id": 98,
+            "lang": "es",
+            "text": "¿Cómo voy del aeropuerto de Taoyuan a Taipei 101?",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "aeropuerto de Taoyuan",
+                    "kind": "nick",
+                    "accept": [
+                        "TYMC-A12",
+                        "TYMC-A13"
+                    ]
+                },
+                "to": {
+                    "say": "Taipei 101",
+                    "kind": "name",
+                    "accept": [
+                        "TRTC-R03"
+                    ]
+                }
+            },
+            "params": {}
+        },
+        {
+            "id": 99,
+            "lang": "fr",
+            "text": "Train de Kaohsiung à Taitung, premier départ demain",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "Kaohsiung",
+                    "kind": "city",
+                    "accept": [
+                        "TRA-4400"
+                    ]
+                },
+                "to": {
+                    "say": "Taitung",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-6000"
+                    ]
+                }
+            },
+            "params": {
+                "date": "D1",
+                "first": 1
+            }
+        },
+        {
+            "id": 100,
+            "lang": "de",
+            "text": "Letzter Zug von Keelung nach Taipei heute",
+            "funcs": [
+                "app_trip/journeys"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "Keelung",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-0900"
+                    ]
+                },
+                "to": {
+                    "say": "Taipei",
+                    "kind": "city",
+                    "accept": [
+                        "TRA-1000",
+                        "THSR-1000",
+                        "TRTC-BL12",
+                        "TRTC-R10",
+                        "TYMC-A1"
+                    ]
+                }
+            },
+            "params": {
+                "date": "D0",
+                "last": 1
+            }
+        }
+    ]
+}

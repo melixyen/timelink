@@ -127,7 +127,8 @@ SPDX-License-Identifier: Unicode-3.0
 - 改線上一律：先備份 → 佈署 → 線上驗證（同樣的查詢本機與線上輸出一致）
 - 程式推到 `dev` 分支
 - 私密資訊（金鑰、密碼、PAT、站址、自訂開放網域、主機商）只放 `custom/` 或環境變數，不進 repo、不寫進任何進版控的檔案
-- 腳本一律用 PHP（與網站同語言）；只有讀 railtime 的比對工具用 node
+- 腳本：線上要能直接執行的用 PHP（與網站同語言）；開發中的測試驗證、或存取資料後要 commit 進 repo 的用 Node.js（不用套件）。
+  這條規則只管**新寫的**腳本；在這之前寫好的 PHP 開發工具（`route_regression.php`、`agent/claude/compare/`、`build_hanzi.php` 等）維持原樣，不改寫
 - railtime、rocptx 兩個專案只讀、不修改
 - 網站自己呼叫 TDX 每分鐘最多 3 次
 - 票價只用官方公式文件或 TDX API，不做反推的公式

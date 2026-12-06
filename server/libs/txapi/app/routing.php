@@ -1861,6 +1861,77 @@ function appRouteCoverPick(array $items, $limit, callable $legsOf, callable $bet
 }
 
 /**
+ * 鐵路直達保底（使用者規則 2026-12：臺鐵直達是保底的查詢）：起訖站同屬臺鐵（或高鐵），時刻表上有直達車停靠兩站時，
+ * 每一種直達車實際走的路線串（臺鐵山線／海線、北迴／南迴，依列車的 TripLine 與路線清單推算，與 StopTimes 的通過站相同）各組成一條
+ * 系統直達段（appCollapseSystemLegs 的格式），併進基本路由的 Paths。中長途分解與指數搜尋各只產生它們找到的那一條路線串，
+ * 其他路線串的直達車（新竹→彰化的海線、臺東→臺北的北迴）會從路由清單消失。
+ * 照樣逐段檢查排除規則（appPrefixExtend、appRoutePatternHit：例如高雄→臺東不經北部），被擋的不加。回傳 [段落清單, ...]
+ */
+function appRailDirectRoutes(array $m, $from, $to, $extra)
+{
+    $sys = explode('-', $from, 2)[0];
+    if ($sys !== explode('-', $to, 2)[0] || !in_array($sys, FINDER_TRAIN_SYSTEMS, true) || !appSystemAllowed($extra, $sys)) {
+        return [];
+    }
+    $db = appDb();
+    $span = [];   // train_key => [上車 seq, 下車 seq]
+    foreach ($db->all('SELECT a.train_key, a.seq AS sa, b.seq AS sb FROM train_stop a JOIN train_stop b ON b.train_key = a.train_key AND b.seq > a.seq '
+                      . 'WHERE a.station_uid = ? AND b.station_uid = ?', [$from, $to]) as $r) {
+        $span[$r['train_key']] = [(int) $r['sa'], (int) $r['sb']];
+    }
+    if (!$span) {
+        return [];
+    }
+    $stops = [];
+    foreach (array_chunk(array_keys($span), 400) as $chunk) {
+        $in = implode(',', array_fill(0, count($chunk), '?'));
+        foreach ($db->all("SELECT train_key, seq, station_uid FROM train_stop WHERE train_key IN ($in) ORDER BY train_key, seq", $chunk) as $r) {
+            list($sa, $sb) = $span[$r['train_key']];
+            if ($r['seq'] >= $sa && $r['seq'] <= $sb) {
+                $stops[$r['train_key']][] = $r['station_uid'];
+            }
+        }
+    }
+    $info = appTrainRows(array_keys($stops));
+    $st0 = appIndexState0($from, $to);
+    $patterns = appRoutePatternsFor($m, $from, $to);
+    $seen = [];
+    $out = [];
+    foreach ($stops as $key => $list) {
+        $i = $info[$key]['info'] ?? [];
+        $lineIds = array_map(function ($l) use ($sys) { return $sys . '-' . $l; }, $i['LineIDs'] ?? []);
+        $tripLine = (int) ($i['TripLine'] ?? 0);
+        $sig = implode(',', $list) . '|' . implode(',', $lineIds) . '|' . $tripLine;
+        if (isset($seen[$sig])) {
+            continue;
+        }
+        $seen[$sig] = true;
+        $legs = [];
+        foreach (appTrainPath($m, $list, $lineIds, $tripLine) as $p) {
+            if ($p['LineUID'] === null) {
+                continue 2;
+            }
+            $legs[] = ['Type' => 'ride', 'From' => $p['From']['StationUID'], 'To' => $p['To']['StationUID'], 'LineUID' => $p['LineUID'],
+                       'Class' => null, 'System' => $sys, 'Through' => false];
+        }
+        $r = appCollapseSystemLegs($legs);
+        $rsig = json_encode($r);
+        if (count($r) !== 1 || isset($out[$rsig]) || appRoutePatternHit($m, $r, $patterns)) {
+            continue;
+        }
+        $st = $st0;
+        foreach ($legs as $l) {
+            $st = appPrefixExtend($m, $st, $l);
+            if ($st === null) {
+                continue 2;
+            }
+        }
+        $out[$rsig] = $r;
+    }
+    return array_values($out);
+}
+
+/**
  * 核心 A。$opt：extra、max_transfers（null 不限）、via（StationUID）、limit。
  * 回傳路由清單：[['legs' => 段落, 'route' => 代碼, 'TransferCount', 'EstimatedMinutes'], ...]，依轉乘次數、估計分鐘排序
  */
@@ -1886,7 +1957,11 @@ function appCoreRoutes(array $m, $from, $to, array $opt)
     // 短程（同生活圈、相鄰生活圈）與中長途的生活圈端：綜合指數最小的前 K 條（app/indexroute.php 的 appIndexRoutes；使用者規則 2026-11）。
     // 不依轉乘次數截斷：轉乘多但實際比較快的走法（捷運平行轉乘、班距短的轉乘）不會先被丟掉
     $baseRoutes = $trunkMode ? $trunk['routes'] : appIndexRoutes($m, $from, $to, $extra, null, null, !empty($opt['_pool']));
-    foreach ($baseRoutes as $legs) {
+    // 鐵路直達保底：時刻表上每一種直達車的路線串都要在（排在找到的路由之後，只補 Paths 或補上整條直達）。
+    // 已有的路由只把路線串補進 Paths 當參考，不參與選主要路線串（Path：補充資料與里程用），找路結果不因保底改變
+    $railDirect = appRailDirectRoutes($m, $from, $to, $extra);
+    $refOnly = [];   // 路由代碼 => 段 => 只當參考的路線串
+    foreach (array_merge($baseRoutes, $railDirect) as $bi => $legs) {
         $code = appRouteFormat(['Legs' => $legs]);
         if (!isset($byCode[$code])) {
             foreach ($legs as &$l) {
@@ -1901,15 +1976,23 @@ function appCoreRoutes(array $m, $from, $to, array $opt)
         foreach ($legs as $i => $l) {
             if (isset($l['Path']) && !in_array($l['Path'], $byCode[$code][$i]['Paths'], true)) {
                 $byCode[$code][$i]['Paths'][] = $l['Path'];
+                if ($bi >= count($baseRoutes)) {
+                    $refOnly[$code][$i][] = $l['Path'];
+                }
             }
         }
     }
-    // 有好幾種路線串時，主要的（Path，補充資料與里程用）取里程最短的，排在 Paths 第一個
-    foreach ($byCode as &$legs) {
-        foreach ($legs as &$l) {
+    // 有好幾種路線串時，主要的（Path）取里程最短的（只當參考的不算），排在 Paths 第一個，其他依里程
+    foreach ($byCode as $code => &$legs) {
+        foreach ($legs as $i => &$l) {
             if (count($l['Paths'] ?? []) > 1) {
-                usort($l['Paths'], function ($a, $b) use ($m) { return appPathKm($m, $a) <=> appPathKm($m, $b); });
-                $l['Path'] = $l['Paths'][0];
+                $km = function ($a, $b) use ($m) { return appPathKm($m, $a) <=> appPathKm($m, $b); };
+                $ref = $refOnly[$code][$i] ?? [];
+                $main = array_values(array_filter($l['Paths'], function ($p) use ($ref) { return !in_array($p, $ref, true); }));
+                usort($main, $km);
+                usort($l['Paths'], $km);
+                $l['Path'] = $main[0];
+                $l['Paths'] = array_merge([$main[0]], array_values(array_filter($l['Paths'], function ($p) use ($main) { return $p !== $main[0]; })));
             }
         }
         unset($l);

@@ -23,7 +23,7 @@ function docsAgentGuide()
     $q = queryLimitSettings();
     $perMin = $q['minute'] > 0 ? $q['minute'] . ' 次' : '不限';
     $perHour = $q['hour'] > 0 ? $q['hour'] . ' 次' : '不限';
-    $range = queryLimitText($q['range'], '分鐘');
+    $range = queryLimitText($q['range'], 'minutes');
     $jDef = (int) APP_JOURNEYS_LIMIT_DEFAULT;
     $jMax = (int) APP_JOURNEYS_LIMIT_MAX;
     $depDef = (int) APP_DEPARTURES_COUNT_DEFAULT;
@@ -34,21 +34,23 @@ function docsAgentGuide()
 # TimeLink 查詢指引（給 AI agent）
 
 > For AI agents: this site answers Taiwan rail trip questions (TRA, THSR, metro, light rail) — routes, transfers and timetables.
-> All query APIs below are public JSON over HTTPS GET, no key needed. Resolve station names to `StationUID` with the station code list
+> All query APIs below are public JSON over HTTPS GET, no key needed. Resolve station names to `StationUID` yourself from the station code list
 > (`https://{$host}/llms-full.txt` = this guide + the list; list only: `{$b}/readme/stations`), then call the trip APIs.
+> Do not use the station search API to interpret station names: it is plain string matching for the website's search box.
 > Read this whole page before your first query. Full reference: `{$b}/readme`.
 
 這份是給「用自然語言幫使用者查臺灣軌道路線、班次」的 AI agent 看的操作指引：臺鐵、高鐵、各地捷運與輕軌的轉乘路線、
 時刻與班次。所有查詢都是公開的 `GET`，回 JSON，**不需要金鑰或登入**。完整參數說明在 `{$b}/readme`，
 每個 action 不帶 func 時（例如 `{$b}/app_trip`）回功能清單、參數與範例，不計入查詢次數。
 
-**車站與路線代碼表**：`https://{$host}/llms-full.txt`＝本指引＋代碼表（建議整份放進 prompt）；只要代碼表用 `{$b}/readme/stations`
+**車站與路線代碼表（必讀）**：`https://{$host}/llms-full.txt`＝本指引＋代碼表（建議整份放進 prompt）；只要代碼表用 `{$b}/readme/stations`
 （`lang=zh`、`en`、`both`（預設）；`system=TRA,THSR` 只列部分系統以節省篇幅）。代碼表依目前的離線資料即時產生，
 列出每條路線依站序的 StationUID 與站名、跨系統的轉乘群組、別名；回應有 `ETag`，可以快取，帶 `If-None-Match` 沒變時回 304。
+如果你讀到的是只有指引的版本（`/llms.txt`、`{$b}/readme/agent`），第一次查詢前先取得代碼表。
 
 ## 一、標準流程
 
-1. **把地名換成車站代碼**：從代碼表找 `StationUID`（例如 `TRA-1000`）；表裡沒有的地名（地標、地址）才用 `public_station/search`。
+1. **把地名換成車站代碼**：由你讀代碼表、依使用者的語意判斷 `StationUID`（例如 `TRA-1000`），規則見第二節。
    查詢 API 只收代碼，直接給站名會回 40420「找不到車站」
 2. **依使用者的意圖選 API 與參數**（第三節的對照表）；日期、時間換成台灣時間的 `date`、`start`、`end` 或 `search_time`
 3. **讀結果、轉述**：先看每個方案的 `RouteText`、出發與到達時間、`Tags`，再依使用者需要補細節（第五節）
@@ -58,34 +60,30 @@ function docsAgentGuide()
 
 ## 二、站名解析
 
-先查代碼表：
+站名一律由你讀代碼表判斷，**不要呼叫站名搜尋 API（`public_station/search`）來解析使用者說的站名**：
+它是網站搜尋框用的字串比對，不懂「高鐵」「火車站」「捷運」這類語意（例如搜「高鐵台中」可能比對到名稱含這幾個字的台中捷運站，
+「台中高鐵」「板橋車站」這類說法可能搜不到），用它判斷站名只會比你自己讀表更容易選錯。
 
 - 每條路線一行，依站序列出「StationUID 中文站名 英文站名」；StationUID 的前綴是系統（TRA 臺鐵、THSR 高鐵、TRTC 台北捷運…，見表頭的系統代碼）
 - **同名的站分屬不同系統**（例如「台中」有臺鐵臺中 TRA-3300、高鐵台中 THSR-1040、台中捷運的高鐵臺中站 TMRT-G17），依使用者的說法挑：
   - 說「高鐵○○」：選 THSR 的站
   - 說「○○火車站」「搭火車」：優先 TRA
   - 說「捷運○○站」：選該地捷運系統
+  - 其他語言：日文「新幹線」指高鐵、「在来線」指臺鐵、「駅」＝站、「空港」＝機場；韓文、泰文、越南文等音譯的地名，先換成中文或英文站名再查表
   - 判斷不出來、而且選哪個會影響結果時，反問使用者；不影響時（例如同一轉乘群組、步行可達）選最符合語意的一個並說明
-- 「轉乘群組」列出同一地點可步行轉乘的不同車站（例如臺北的臺鐵、高鐵、捷運、機捷）：用其中任何一站查都可以，API 會自動加上步行轉乘；
-  使用者明說要搭哪個系統時選那一站
-- 「別名」列出俗稱（例如「北車」）與資料上的別名站
+- 「轉乘群組」列出同一地點可步行轉乘的不同車站（例如臺北的臺鐵、高鐵、捷運、機捷）：查路線（journeys、routes、direct）時用其中任何一站都可以，
+  API 會自動加上步行轉乘；使用者明說要搭哪個系統時選那一站。查單一車站的班次（departures、timetable）只查給的那一站，
+  依使用者說的路線、系統選站（問火車用臺鐵站、問捷運用捷運站）；看不出系統時自己判斷查哪一站，或群組裡每一站各查一次
+- 只說城市（台北、台中、高雄…）沒說系統時：城際移動用臺鐵站（API 會一併列出轉高鐵的走法），使用者說要搭高鐵就用那個城市的高鐵站
+  （名稱不同的見「同名、不同地點的車站」，例如高雄的高鐵站是左營 THSR-1070）；同一城市裡的移動用捷運站
+- 「同名、不同地點的車站」列出名稱相同、但不在同一處的車站（彼此不能步行轉乘）：例如臺鐵左營 TRA-4350（舊城）與高鐵左營 THSR-1070
+  （在臺鐵新左營旁）；高鐵新竹、台中、台南不在臺鐵同名站，而在六家、新烏日、沙崙。依使用者要搭的系統、要去的地方或另一端的城市選
+  （「頂埔到南港展覽館」是板南線的頂埔，「市政府」看是台北還是台中）
+- 「別名」列出俗稱（例如「北車」「桃園機場」）與資料上的別名站
 - 俗稱、英文、拼音、錯別字：先依常識對到表裡的正式站名
-- **地標、景點、地址、機場俗稱**：本站只有車站，不做地址或地標定位。請依常識換成最近的車站（例如桃園機場→機場第一航廈、機場第二航廈），
-  並告訴使用者你用了哪一站
-
-沒有代碼表、或表裡真的找不到時，用站名搜尋：
-
-```
-GET {$b}/public_station/search?q=台中&limit=10
-GET {$b}/public_station/search?q=台中&system=THSR          只找高鐵
-```
-
-- 回應 `data.stations[]`：`StationUID`、`System`（TRA 臺鐵、THSR 高鐵、TRTC 台北捷運、NTMC 新北捷運、TYMC 桃園機場捷運、KRTC 高雄捷運、
-  TMRT 台中捷運、輕軌 NTDLRT／NTALRT／KLRT…，清單見 `{$b}/public_info/systems`）、`StationName`、`Lines`、`TransferGroups`（同一個轉乘群組＝可步行轉乘的車站）、`Position`
-- 台／臺、簡繁、英文、拼音、站碼都能搜；網址參數要 URL 編碼
-- 說「高鐵○○」時用 `system=THSR` 搜「○○」（直接搜「高鐵台中」會找到名稱含這幾個字的捷運站，不是高鐵站）
-- 「台北車站」這類名稱可能只搜到捷運站：要搭臺鐵、高鐵時改搜「臺北」並挑 TRA、THSR
-- 地標、景點搜不到（回 0 筆）：同上，換成最近的車站名再搜
+- **地標、景點、地址**：本站只有車站，不做地址或地標定位。請依常識換成最近的車站（例如九份→臺鐵瑞芳、西門町→西門、士林夜市→劍潭），
+  並告訴使用者你用了哪一站；離車站還有一段距離時（要轉公車、步行超過十幾分鐘）一併說明。離軌道站很遠的地方，自己判斷最合適的車站
+- 表裡真的找不到使用者說的地名，或判斷沒有合適的車站時，告訴使用者（可以請他給附近的車站），不要猜一個站碼去查
 - 單一車站的路線、前後站、可步行轉乘的車站與步行分鐘：`{$b}/public_station/detail?station=TRA-1000`
 
 ## 三、意圖與 API 對照
@@ -94,18 +92,22 @@ GET {$b}/public_station/search?q=台中&system=THSR          只找高鐵
 | --- | --- |
 | 「X 到 Y 怎麼去」「最快的走法」（給一個出發時刻） | `app_trip/journeys?from=X&to=Y&search_time=HH:MM&stops=0`：各種走法（高鐵、臺鐵對號、只搭區間車…）各列最快一班，回應最精簡 |
 | 「幾點前要到 Y」 | `app_trip/journeys?from=X&to=Y&search_time=HH:MM&by=arr&stops=0`（HH:MM 是要到達的時刻） |
-| 「X 點到 Y 點之間出發的班次」 | `app_trip/journeys?from=X&to=Y&start=HH:MM&end=HH:MM&stops=0`；時段最長 {$range} |
+| 「X 點到 Y 點之間出發的班次」「X 點以後有哪些班次」 | `app_trip/journeys?from=X&to=Y&start=HH:MM&end=HH:MM&stops=0`（只給 `start`＝往後 {$range}）；時段最長 {$range}（只有 journeys 有這個限制，direct、timetable 不限）。`search_time` 與 `start` 的差別：`search_time` 列各種走法的最快一班（回應最精簡）；`start`（＋`end`）列時段內出發的各個班次。「X 點以後」「X 點左右」兩種都可以，依使用者要最快一班還是班次清單自己決定 |
 | 「X 點到 Y 點之間抵達」 | 同上再加 `by=arr` |
-| 「首班車」「最早幾點能到」 | `app_trip/journeys?from=X&to=Y&first=1&stops=0` |
+| 「首班車」「最早幾點能到」 | `app_trip/journeys?from=X&to=Y&first=1&stops=0`；沒說日期、現在已過今天的首班車時，指的是明天的首班車，帶明天的 `date` |
 | 「末班車」「最晚幾點出發還到得了」 | `app_trip/journeys?from=X&to=Y&last=1&stops=0` |
-| 「不要搭高鐵」「不搭對號車／只搭區間車」 | 加 `extra=2`（不搭高鐵）、`extra=1`（不搭臺鐵莒光、自強、普悠瑪、太魯閣）、`extra=3`（兩者都不搭） |
-| 「不要轉車」「轉最少次」 | `max_transfers=0`，或 `sort=transfers` |
+| 「不要搭高鐵」 | 加 `extra=2` |
+| 「不搭對號車」 | 加 `extra=1`（不搭臺鐵莒光、自強、普悠瑪、太魯閣；高鐵照搭） |
+| 「只搭區間車」 | 加 `extra=3`（高鐵、臺鐵對號都不搭；結果的 `FastestLocal` 標籤也是這個條件） |
+| 「不要轉車」 | `max_transfers=0`（只列不轉乘的方案）；只要直達車的班次清單時用下面的 `direct` |
+| 「轉最少次」 | `sort=transfers`（轉乘少的排前面，其他方案照列） |
 | 「要經過某站」 | `via=<StationUID>` |
-| 「X 到 Y 有哪些直達車」（同一班車、不轉乘的時刻表） | `app_trip/direct?from=X&to=Y&start=HH:MM&end=HH:MM`（`class=local`／`express` 只看慢車或快車） |
-| 「這班車停哪些站、幾點到」 | `app_train/stops?train=<Train 或 RunCode>&date=YYYY-MM-DD`（從查詢結果的 `Legs[]` 拿 `RunCode`，臺鐵、高鐵也可以直接用車次 `TRA-1132`、`THSR-1305`） |
-| 「某站下一班車」「現在還有車嗎」 | `app_station/departures?station=X`（各方向的前 {$depDef} 班，`count` 最多 {$depMax}；`destination=Y` 只看往 Y 的車） |
-| 「某站的時刻表」 | `app_station/timetable?station=X&start=HH:MM&end=HH:MM`（可加 `line`、`direction`、`destination`） |
-| 「有哪些路線可以走」（不看時刻） | `app_trip/routes?from=X&to=Y` |
+| 「X 到 Y 有哪些直達車」（同一班車、不轉乘的時刻表） | `app_trip/direct?from=X&to=Y&start=HH:MM&end=HH:MM`（`class=local`／`express` 只看慢車或快車；不能指定單一車種，要普悠瑪、太魯閣等從結果的車種挑）；時段內 0 筆時不帶 `start`、`end` 再查一次，告訴使用者全天的直達班次 |
+| 「這班車停哪些站、幾點到」 | `app_train/stops?train=<Train 或 RunCode>&date=YYYY-MM-DD`（從查詢結果的 `Legs[]` 拿 `RunCode`，臺鐵、高鐵也可以直接用車次 `TRA-1132`、`THSR-1305`；`date` 選填，給了會在 `RunsOnWeek` 告訴你那天有沒有行駛；不給時 `RunsOnWeek` 是 null，看 `Weekdays`（行駛的星期）與 `Note`） |
+| 「某站下一班車」「某站某線往某方向的下一班」「現在還有車嗎」 | `app_station/departures?station=X`（各方向的前 {$depDef} 班，`count` 最多 {$depMax}；說了路線就加 `line`；結果依方向分組，從中挑使用者說的方向；`destination` 是**列車的終點站**，填中途站會查不到；`date` 選填，不給＝今天） |
+| 「從 X 到 Y 的下一班」（要去 Y、沒指定路線） | `app_trip/journeys?from=X&to=Y&stops=0`（不給時間＝現在），不要用 departures 的 `destination` |
+| 「某站的時刻表」 | `app_station/timetable?station=X&start=HH:MM&end=HH:MM`（可加 `line`、`direction`、`destination`、`date`） |
+| 「有哪些路線可以走」「要轉幾次」（不看時刻） | `app_trip/routes?from=X&to=Y`（要搭的時間或班次就用 journeys） |
 
 - `journeys` 回傳的方案數：`limit` 預設 {$jDef}、最多 {$jMax}
 - **一定加 `stops=0`**，除非要列出途中每一站的時刻：預設會附途中各站時刻，回應可達上百 KB
@@ -114,6 +116,13 @@ GET {$b}/public_station/search?q=台中&system=THSR          只找高鐵
 ## 四、日期與時間
 
 - 一律用**台灣時間**（UTC+8）。「今天」「明天」「下週一」請自己換算成 `date=YYYY-MM-DD`；都不給時用現在的營運日
+- 使用者只說時刻、沒說日期，而那個時刻今天已經過了（例如晚上問「早上八點」「下午三點左右」）：多半指明天，帶明天的 `date` 並告訴使用者；
+  首班車同理。剛過不久（一小時內）今天、明天都說得通，照你的判斷選一天並告訴使用者。時刻表（`timetable`、`direct`）查今天或明天都可以，自己判斷
+  「今晚」「末班車」「還有車嗎」是今天
+- 只說「早上」「下午」「晚上」沒說幾點：早上（上午、morning）＝06:00～12:00、下午（afternoon）＝12:00～18:00、晚上（evening）＝18:00～24:00。
+  `direct`、`timetable` 給 `start`、`end`；`journeys` 時段最長 {$range}，只給 `start`（06:00、12:00、18:00）
+- 一週從星期一算到星期日：「這週X」＝這一週的星期X，已經過了就用下一個星期X並告訴使用者；「下週X」＝下一週的星期X（今天是星期日時，下週一就是明天）；
+  只說「星期X」＝下一個星期X（今天就是星期X、但說的時段已經過了時用下週）
 - 時刻參數 `HH:MM` 是一般的時鐘時間，照使用者說的給即可：星期三凌晨 `00:20` 就給星期三的 `date` 與 `00:20`，API 會自動換算到前一天營運日的末班車段
 - 營運日是 04:00 到隔天 03:59；回應的 `*Time` 是 00～23 時，`*Minute` 是營運日的分鐘數（深夜超過 1440）方便排序
 - 只給 `start` 不給 `end` 時，時段是 start 起算 {$range}；`search_time` 不能和 `start`、`end`、`first`、`last` 同時用
@@ -143,7 +152,7 @@ GET {$b}/public_station/search?q=台中&system=THSR          只找高鐵
 
 ## 七、查詢次數與身分
 
-- 同一 IP 每分鐘 {$perMin}、每小時 {$perHour}（站名搜尋與各查詢都算；不帶 func 的功能清單、本指引不算）。超過回 HTTP 429（42901、42902），
+- 同一 IP 每分鐘 {$perMin}、每小時 {$perHour}（各查詢都算；不帶 func 的功能清單、本指引不算）。超過回 HTTP 429（42901、42902），
   照回應的 `Retry-After` 秒數等待；不要迴圈重試、不要同一問題重複查
 - 不需要任何身分。若你拿到本站後臺的 PAT（`Authorization: Bearer <PAT>`），查詢就不受上述次數限制；PAT 只放在 header、不要放進網址或對話，
   只做查詢時請用只有讀取權限的帳號
@@ -172,7 +181,7 @@ GET {$b}/app_trip/journeys?from=TRTC-BL07&to=TRTC-R28&stops=0   （不給時間�
 
 **「從台北101到桃園機場」**（地標）
 
-代碼表：台北101/世貿 TRTC-R03；桃園機場不是站名，換成機場捷運的機場第一航廈 TYMC-A12（第二航廈 TYMC-A13），回答時說明用了哪一站
+代碼表：台北101/世貿 TRTC-R03；別名「桃園機場」→ 機場第一航廈 TYMC-A12、機場第二航廈 TYMC-A13，使用者沒說航廈時選第一航廈並說明
 
 ```
 GET {$b}/app_trip/journeys?from=TRTC-R03&to=TYMC-A12&stops=0
@@ -237,7 +246,7 @@ function docsStationCatalog(array $systems = [], $lang = 'both')
     $o[] = '';
     $o[] = '資料更新：' . ($updated ?: '未知') . '；' . count($stations) . ' 個車站、' . count($lines) . ' 條路線。'
          . '查詢 API 的 `from`、`to`、`via`、`station` 填 StationUID（每個站名前面的代碼，例如 `TRA-1000`），`line` 填 LineUID。'
-         . '同名的站分屬不同系統時看「轉乘群組」；表裡找不到的地名（地標、地址）才用 `public_station/search`。';
+         . '同名的站分屬不同系統時看「轉乘群組」；地標、地址依常識換成表裡最近的車站。站名由你讀本表判斷，不要用站名搜尋 API 解析。';
     $o[] = '';
     $o[] = '系統代碼（營運單位）：' . implode('、', array_map(function ($id) {
         $op = appSystemOperator($id);
@@ -259,18 +268,61 @@ function docsStationCatalog(array $systems = [], $lang = 'both')
             $o[] = '- ' . $nm($g['GroupName']) . '：' . implode('、', $mem);
         }
     }
+    // 同名、不同地點：站名相同（台／臺視為同字、不計「車站」「站」）卻不在同一個轉乘群組的車站，例如臺鐵左營（舊城）與高鐵左營
+    $place = [];
+    foreach ($groups['TransferGroups'] ?? [] as $g) {
+        if ($g['Type'] === 'multi') {
+            foreach ($g['Stations'] as $x) {
+                $place[$x['StationUID']] = $g['TransferGroupID'];
+            }
+        }
+    }
+    $byName = [];
+    foreach (array_keys($stations) as $u) {
+        if (is_string($alias[$u] ?? null)) {
+            continue;
+        }
+        $k = str_replace('臺', '台', (string) ($m['names'][$u]['Zh_tw'] ?? ''));
+        $k = preg_replace('/(?<=.)(車站|站)$/u', '', $k);
+        $byName[$k][$place[$u] ?? $u][] = $u;
+    }
+    $same = [];
+    foreach ($byName as $k => $places) {
+        if (count($places) < 2) {
+            continue;
+        }
+        $parts = [];
+        foreach ($places as $pid => $us) {
+            $t = implode('、', array_map($stName, $us));
+            if (isset($place[$us[0]])) {
+                $others = array_values(array_filter(array_map(function ($x) { return $x['StationUID']; }, $groups['TransferGroups'][array_search($pid, array_column($groups['TransferGroups'], 'TransferGroupID'))]['Stations'] ?? []),
+                    function ($x) use ($us, $stations) { return !in_array($x, $us, true) && isset($stations[$x]); }));
+                if ($others) {
+                    $t .= '（與 ' . implode('、', array_map($stName, $others)) . ' 同一地點）';
+                }
+            }
+            $parts[] = $t;
+        }
+        $same[] = '- ' . $k . '：' . implode(' ／ ', $parts);
+    }
+    if ($same) {
+        $o[] = '';
+        $o[] = '## 同名、不同地點的車站（彼此不能步行轉乘；依使用者要去的地方、要搭的系統或另一端的城市選）';
+        array_push($o, ...$same);
+    }
     $al = [];
     $groupName = [];
     foreach ($groups['TransferGroups'] ?? [] as $g) {
         $groupName[$g['TransferGroupID']] = $nm($g['GroupName']);
     }
     foreach (transferSettings('Search.Aliases') as $a) {
+        $an = $a['Name'] . ($lang !== 'zh' && !empty($a['En']) ? ' ' . $a['En'] : '');   // En：英文說法（只列在代碼表，站名搜尋不比對）
         if (isset($a['TransferGroupID'])) {
-            $al[] = '- ' . $a['Name'] . ' → ' . ($groupName[$a['TransferGroupID']] ?? $a['TransferGroupID']) . '（轉乘群組）';
+            $al[] = '- ' . $an . ' → ' . ($groupName[$a['TransferGroupID']] ?? $a['TransferGroupID']) . '（轉乘群組）';
         } else {
             $us = array_values(array_filter((array) ($a['StationUIDs'] ?? []), function ($u) use ($stations) { return isset($stations[$u]); }));
             if ($us) {
-                $al[] = '- ' . $a['Name'] . ' → ' . implode('、', array_map($stName, $us));
+                $al[] = '- ' . $an . ' → ' . implode('、', array_map($stName, $us));
             }
         }
     }

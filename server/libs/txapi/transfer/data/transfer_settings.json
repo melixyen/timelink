@@ -10,9 +10,9 @@
         }
     },
     "Stops": {
-        "PassMaxStations": 40,
+        "PassMaxStations": 50,
         "Notes": {
-            "PassMaxStations": "搭乘段相鄰兩個停靠站之間最多補幾個通過站（StopTimes 的 Pass）；超過的視為資料對不上（例如環狀線繞回首站），不補"
+            "PassMaxStations": "搭乘段相鄰兩個停靠站之間最多補幾個通過站（StopTimes 的 Pass）；超過的視為資料對不上（例如繞錯環島方向），不補；要大於實際最長的不停站區段（臺鐵松山—花蓮直達）"
         }
     },
     "Runs": {
@@ -105,6 +105,29 @@
                 "Name": "北車",
                 "TransferGroupID": "TRANSGRP_taipei",
                 "Note": "臺北車站的俗稱"
+            },
+            {
+                "Name": "桃園機場",
+                "En": "Taoyuan Airport",
+                "StationUIDs": ["TYMC-A12", "TYMC-A13"],
+                "Note": "桃園國際機場：第一航廈、第二航廈各一站（資料上的站名是「機場第一航廈站」「機場第二航廈站」）"
+            },
+            {
+                "Name": "桃機",
+                "StationUIDs": ["TYMC-A12", "TYMC-A13"],
+                "Note": "桃園國際機場的簡稱"
+            },
+            {
+                "Name": "駁二",
+                "En": "Pier-2",
+                "StationUIDs": ["KLRT-C12", "KLRT-C13"],
+                "Note": "駁二藝術特區：輕軌駁二大義、駁二蓬萊兩站都在園區旁"
+            },
+            {
+                "Name": "小港機場",
+                "En": "Kaohsiung Airport",
+                "StationUIDs": ["KRTC-R4"],
+                "Note": "高雄國際機場的俗稱（資料上的站名是「高雄國際機場」）"
             }
         ],
         "MaxPinyinCombos": 64,
@@ -125,7 +148,7 @@
             "Pinyin": 2,
             "Initials": 5
         },
-        "Notes": "車站搜尋（func=stations）：站名與輸入先把異體字、簡繁字歸一（hanzi_pinyin.json 的 Fold，再加 ExtraFold），比對中文站名（也比對去掉 StripSuffixes 的站名）、TDX 英文站名（只留英數、去掉 EnStripWords）、漢語拼音（多音字全部組合，最多 MaxPinyinCombos 種）與拼音首字母、站碼與 StationUID、別名 Aliases（指向轉乘群組或 StationUID）。分數＝比對方式（完全相同 Exact＜開頭 Prefix＜包含 Contains＜依序包含 Subsequence＜英文拼錯 Fuzzy：長度 ≥ MinLength、編輯距離 ≤ MaxDistance）＋欄位權重，越小越前面；同分依系統優先順序（transfer_seed.json 的 SystemPriority）"
+        "Notes": "車站搜尋（func=stations）：站名與輸入先把異體字、簡繁字歸一（hanzi_pinyin.json 的 Fold，再加 ExtraFold），比對中文站名（也比對去掉 StripSuffixes 的站名）、TDX 英文站名（只留英數、去掉 EnStripWords）、漢語拼音（多音字全部組合，最多 MaxPinyinCombos 種）與拼音首字母、站碼與 StationUID、別名 Aliases（指向轉乘群組或 StationUID；En 是英文說法，只列在給 AI agent 的代碼表、站名搜尋不比對）。分數＝比對方式（完全相同 Exact＜開頭 Prefix＜包含 Contains＜依序包含 Subsequence＜英文拼錯 Fuzzy：長度 ≥ MinLength、編輯距離 ≤ MaxDistance）＋欄位權重，越小越前面；同分依系統優先順序（transfer_seed.json 的 SystemPriority）"
     },
     "Media": {
         "YouTube": {
