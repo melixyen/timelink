@@ -1,10 +1,11 @@
 # TimeLink 監控面板（標題用設定的 PRODUCT_NAME）
 
-網址：`https://<本站>/panel/`（hash 路由：`#/`、`#/cache`、`#/list`、`#/download`、`#/sqlite`）
+網址：`https://<本站>/panel/`（hash 路由：`#/`、`#/cache`、`#/list`、`#/download`）
 
 不需要 build 的 Vue 3 單頁應用：
 Vue 與 Vue Router 由 CDN 經 importmap 載入，每頁一支元件（template ＋ style ＋ 邏輯）。
-面板只有公開頁，資料來自公開唯讀的 `/txapi/monitor`（`#/sqlite` 另外讀 `/txapi/sqlite`），面板本身不含任何機密。
+面板只有公開頁，資料來自公開唯讀的 `/txapi/monitor`，面板本身不含任何機密。
+資料庫瀏覽（SQLite）要後臺權限，在後臺 `/admin_panel/#/sqlite`（`/txapi/admin_sqlite`）。
 面板沒有登入功能。`ui/` 的元件、主題、`ui/auth.js`（後臺登入）與車站快查選單也給其他頁面共用，改動時要一併測試。
 頁尾除了 `site.js` 的連結，還顯示 `/txapi/monitor` 的 `site`：TDX 資料來源聲明、所屬單位、開發者（設定的 `SITE_NOTICE_HTML` 等）。
 
@@ -26,8 +27,7 @@ libs/html/panel/
     ├── index.js      總覽：服務狀態、TDX 流量、快取用量
     ├── cache.js      快取統計：各模式容量與命中、快取時間設定
     ├── list.js       快取清單：搜尋、篩選、排序
-    ├── download.js   下載狀態：/txapi/download 各檔案的存檔、需要更新、適用期間，以及轉入 SQLite 的狀態
-    └── sqlite.js     資料庫：唯讀瀏覽 SQLite（資料表清單、結構、篩選、排序、後端分頁、關聯跳轉、單筆明細）
+    └── download.js   下載狀態：/txapi/download 各檔案的存檔、需要更新、適用期間，以及轉入 SQLite 的狀態
 ```
 
 ## 新增一頁
@@ -39,14 +39,6 @@ libs/html/panel/
 
 根目錄 `.htaccess` 把 `/panel/` 對應到本目錄的 `index.html`，`/panel/<檔案>` 對應到本目錄同名檔案；
 `libs/html/.htaccess` 只開放靜態檔，PHP 一律拒絕。
-
-## 資料庫頁（`#/sqlite`）
-
-- 狀態全部在網址：`#/sqlite?db=finder&t=train_stop&f=train_key:eq:TRA-123&q=&sort=seq&dir=desc&page=2&per=50`，
-  可分享、上一頁返回
-- 關聯欄位（例如 `train_stop.station_uid`）點了跳到目標表並帶 `欄位:eq:值`；被參照的主鍵旁有 `↳表名` 反向連結；
-  JSON 欄位內的站碼（`info.StartingStationUID` 等）在單筆明細中可跳轉。關聯登記在 `libs/txapi/finderdb.php` 的 `finderDbBrowseDocs()`
-- 只讀：後端 `libs/txapi/sqlitebrowse.php` 只接受 GET、以唯讀旗標開檔，識別字白名單、值參數綁定
 
 ## 車站快查選單（後臺查詢測試頁使用）
 

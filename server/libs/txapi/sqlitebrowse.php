@@ -1,6 +1,7 @@
 <?php
 /**
- * /txapi/sqlite：SQLite 資料庫唯讀瀏覽（給監控面板 /panel/#/sqlite）。
+ * /txapi/admin_sqlite：SQLite 資料庫唯讀瀏覽（給後臺 /admin_panel/#/sqlite）。
+ * 要後臺身分（後臺登入或 Authorization: Bearer <PAT>），角色要有 admin_sqlite 的讀取權限；說明也一樣。
  *
  *   func=help（省略時）   Markdown 說明
  *   func=tables           資料庫與資料表清單（筆數、說明）；帶 db 只列該資料庫
@@ -44,9 +45,10 @@ class SqliteBrowseError extends RuntimeException
 {
 }
 
-function actionSqlite()
+function actionAdminSqlite()
 {
     header('Cache-Control: no-store');
+    adminRequire('admin_sqlite', 'read');
     if (strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
         sendJson(405, ['ok' => false, 'error' => 'Read-only: only GET is allowed']);
     }
@@ -56,7 +58,7 @@ function actionSqlite()
     }
     if (!in_array($func, ['tables', 'schema', 'rows'], true)) {
         sendJson(400, ['ok' => false, 'error' => 'Unknown func: ' . $func,
-                       'funcs' => ['help', 'tables', 'schema', 'rows'], 'help' => '/txapi/sqlite']);
+                       'funcs' => ['help', 'tables', 'schema', 'rows'], 'help' => '/txapi/admin_sqlite']);
     }
     @set_time_limit(TIME_LIMIT_SQLITE_BROWSE);
     try {
@@ -66,7 +68,7 @@ function actionSqlite()
             foreach ($names as $name) {
                 $dbs[] = sqliteBrowseDbInfo($name);
             }
-            sendJson(200, ['ok' => true, 'action' => 'sqlite', 'func' => 'tables', 'dbs' => $dbs]);
+            sendJson(200, ['ok' => true, 'action' => 'admin_sqlite', 'func' => 'tables', 'dbs' => $dbs]);
         }
         $name = sqliteBrowseDbName($_GET['db'] ?? '');
         $db = sqliteBrowseOpen($name);
@@ -74,11 +76,11 @@ function actionSqlite()
         $docs = sqliteBrowseDocs($name);
         $schema = sqliteBrowseSchema($db, $table, $docs);
         if ($func === 'schema') {
-            sendJson(200, ['ok' => true, 'action' => 'sqlite', 'func' => 'schema', 'db' => $name] + $schema);
+            sendJson(200, ['ok' => true, 'action' => 'admin_sqlite', 'func' => 'schema', 'db' => $name] + $schema);
         }
         $out = sqliteBrowseRows($db, $table, $schema, $_GET);
         $db->close();
-        sendJson(200, ['ok' => true, 'action' => 'sqlite', 'func' => 'rows', 'db' => $name] + $out + ['schema' => $schema]);
+        sendJson(200, ['ok' => true, 'action' => 'admin_sqlite', 'func' => 'rows', 'db' => $name] + $out + ['schema' => $schema]);
     } catch (SqliteBrowseError $e) {
         sendJson(400, ['ok' => false, 'error' => $e->getMessage()]);
     } catch (SqliteDaoException $e) {
@@ -439,9 +441,10 @@ function sqliteBrowseHelp()
     $maxF = SQLITEBROWSE_MAX_FILTERS;
     $maxV = SQLITEBROWSE_MAX_VALUE;
     $md = <<<MD
-# /txapi/sqlite：SQLite 資料庫唯讀瀏覽
+# /txapi/admin_sqlite：SQLite 資料庫唯讀瀏覽
 
-監控面板 `/panel/#/sqlite` 的資料來源。只能讀取 `sqlite/` 內的資料庫，不能寫入，也不接受 SQL 語法。
+後臺 `/admin_panel/#/sqlite` 的資料來源。要後臺身分（後臺登入或 `Authorization: Bearer <PAT>`），
+角色要有 `admin_sqlite` 的讀取權限。只能讀取 `sqlite/` 內的資料庫，不能寫入，也不接受 SQL 語法。
 
 | func | 說明 |
 | --- | --- |
@@ -451,9 +454,9 @@ function sqliteBrowseHelp()
 | `rows` | `db`、`table`：篩選、排序、分頁後的資料（`columns` ＋ `rows` 二維陣列），連同 `schema` |
 
 ```
-GET https://{$host}/txapi/sqlite/tables
-GET https://{$host}/txapi/sqlite/rows?db=finder&table=station&f[]=system:eq:TRA&sort=station_id&per=50
-GET https://{$host}/txapi/sqlite/rows?db=finder&table=train_stop&f[]=train_key:eq:TRA-123
+GET https://{$host}/txapi/admin_sqlite/tables
+GET https://{$host}/txapi/admin_sqlite/rows?db=finder&table=station&f[]=system:eq:TRA&sort=station_id&per=50
+GET https://{$host}/txapi/admin_sqlite/rows?db=finder&table=train_stop&f[]=train_key:eq:TRA-123
 ```
 
 ## func=rows 參數

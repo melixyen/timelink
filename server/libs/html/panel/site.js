@@ -7,13 +7,12 @@ export default {
   refreshSeconds: 60,            // 自動更新間隔
   footer: '資料來源 <a href="/txapi/monitor">/txapi/monitor</a>．'
         + '說明文件 <a href="/txapi/readme">/txapi/readme</a>．'
-        + '<a href="/txapi/download">下載</a>．<a href="/txapi/finder">查詢</a>．<a href="/txapi/sqlite">資料庫</a>'
+        + '<a href="/txapi/download">下載</a>．<a href="/txapi/finder">查詢</a>'
 };
 
 export const routes = [
   { path: 'index', label: '總覽',     en: 'OVERVIEW' },
   { path: 'cache', label: '快取統計', en: 'CACHE' },
   { path: 'list',  label: '快取清單', en: 'ENTRIES' },
-  { path: 'download', label: '下載狀態', en: 'DOWNLOAD' },
-  { path: 'sqlite', label: '資料庫', en: 'SQLITE', keepScroll: true }
+  { path: 'download', label: '下載狀態', en: 'DOWNLOAD' }
 ];

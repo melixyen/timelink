@@ -192,7 +192,7 @@ function finderDbTables()
 }
 
 /**
- * 資料庫瀏覽（/txapi/sqlite）用的說明：表格說明、欄位說明、關聯。
+ * 資料庫瀏覽（/txapi/admin_sqlite）用的說明：表格說明、欄位說明、關聯。
  *   relations：欄位 → [目標表, 目標欄位]；目標欄位為 null 表示欄位值本身是資料表名稱
  *   json：JSON 欄位內的鍵 → [目標表, 目標欄位]
  */

@@ -4,7 +4,7 @@
  * 上限在 custom/libs/config.json（沒寫的用 libs/config.json 預設值；QUERY_RATE_LIMIT_PER_MINUTE、QUERY_RATE_LIMIT_PER_HOUR；0＝不限制），超過回 429（errors.php 的 42901、42902）。
  *
  * - IP 用 REMOTE_ADDR（主機前面若有 CDN，要確認它已把 REMOTE_ADDR 換成使用者的真實 IP）
- * - 計數存在 download/tdx_proxy_files/cache/querylimit.sqlite（禁止網址存取；IP 只存雜湊，不在 /txapi/sqlite 的清單內）
+ * - 計數存在 download/tdx_proxy_files/cache/querylimit.sqlite（禁止網址存取；IP 只存雜湊，不在 /txapi/admin_sqlite 的清單內）
  * - 說明文件類（func=help、finder func=list）與有後臺身分（面板登入或 PAT）的請求不計
  * - 計數要即時才擋得準，所以不像流量紀錄那樣累積後再寫；每次查詢一個交易（synchronous=NORMAL）
  * - 每個回應帶 X-Query-Limit-Minute／X-Query-Remaining-Minute／X-Query-Limit-Hour／X-Query-Remaining-Hour

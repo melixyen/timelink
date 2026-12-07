@@ -48,6 +48,7 @@ const ADMIN_ROUTES = [
     'admin_finder'             => ['查詢功能', 'finder 各功能、資料表是否最新與來源檔（面板「查詢功能」）', '—'],
     'admin_finder_try'         => ['查詢測試', '在面板輸入參數測試 finder 查詢（面板「查詢測試」）', '—'],
     'admin_traffic'            => ['流量管理', '各 IP 的請求頻率與總量、封鎖清單', '封鎖、解鎖 IP'],
+    'admin_sqlite'             => ['資料庫瀏覽', 'SQLite 資料庫唯讀瀏覽：資料表、結構、篩選、分頁（面板「資料庫」）', '—'],
 ];
 
 class AdminSecretMissing extends RuntimeException

@@ -230,8 +230,7 @@ https://{$host}/panel/
 
 手機優先的 Vue 3 單頁面板（CDN 載入、不需 build），讀 `/txapi/monitor` 顯示服務狀態、TDX 流量、
 快取容量、快取時間設定與快取清單，可搜尋、篩選，每 60 秒自動更新。
-分頁：`#/` 總覽、`#/cache` 快取統計、`#/list` 快取清單、`#/download` 下載狀態、
-`#/sqlite` 資料庫（唯讀瀏覽 SQLite：資料表清單、結構、篩選、排序、分頁、關聯跳轉，資料來自 `/txapi/sqlite`）。
+分頁：`#/` 總覽、`#/cache` 快取統計、`#/list` 快取清單、`#/download` 下載狀態。
 只顯示公開資訊，沒有登入功能。頁尾顯示 TDX 資料來源聲明與所屬單位（設定的 `SITE_NOTICE_HTML`、`ORG_NAME_HTML`）。
 檔案在 `libs/html/panel/`（架構說明見其中的 `README.md`），由 `.htaccess` 對應。
 
@@ -296,16 +295,16 @@ POST https://{$host}/txapi/admin_download_to_sqlite/build      重建（寫入�
 下載清單任何一項缺檔或不是合法 JSON 就回 409 與缺少的 `missing[].path`，不寫入。
 `admin_download` 的 `func=sync` 全部完成時也會自動更新（資料沒變就不重建）。狀態見 `/txapi/finder/list`。
 
-### `/txapi/sqlite` — SQLite 資料庫唯讀瀏覽
+### `/txapi/admin_sqlite` — SQLite 資料庫唯讀瀏覽（後臺）
 
 ```
-GET https://{$host}/txapi/sqlite                                            說明（Markdown）
-GET https://{$host}/txapi/sqlite/tables                                資料庫與資料表清單、筆數
-GET https://{$host}/txapi/sqlite/schema?db=finder&table=train          欄位、索引、關聯
-GET https://{$host}/txapi/sqlite/rows?db=finder&table=train_stop&f[]=train_key:eq:TRA-123&per=50&page=1
+GET https://{$host}/txapi/admin_sqlite                                      說明（Markdown）
+GET https://{$host}/txapi/admin_sqlite/tables                          資料庫與資料表清單、筆數
+GET https://{$host}/txapi/admin_sqlite/schema?db=finder&table=train    欄位、索引、關聯
+GET https://{$host}/txapi/admin_sqlite/rows?db=finder&table=train_stop&f[]=train_key:eq:TRA-123&per=50&page=1
 ```
 
-監控面板 `/panel/#/sqlite` 的資料來源。只接受 GET，資料庫以唯讀方式開啟，不接受 SQL 語法：
+後臺 `/admin_panel/#/sqlite` 的資料來源，要讀取權限（後臺登入或 PAT），說明也一樣。只接受 GET，資料庫以唯讀方式開啟，不接受 SQL 語法：
 資料庫、資料表、欄位、運算子、排序方向都以白名單驗證，篩選值一律參數綁定。
 後端分頁，每頁 10、50、100、500 筆（預設 100）。瀏覽不會觸發重建。
 
@@ -462,6 +461,7 @@ TRA-0950.TRA.local.TRA-1000.TRA.express.TRA-3300                                
 | `admin_transfer` | `build_groups`、`history`、`restore` | 轉乘群組產生、產生檔舊版與換回。`transfer_seed.json` 改過（雜湊與上次重建不同）、或下載／同步了新的離線資料時，第一次查詢會自動重建轉乘群組與里程（不必手動 `build_groups`） |
 | `admin_finder` | `status`；其餘同 `/txapi/finder` 的查詢 | 面板「查詢功能」（`admin_finder`）、「查詢測試」（`admin_finder_try`） |
 | `admin_traffic` | `list`、`ip`、`blocks`；`block`、`unblock`（POST） | 各 IP 的請求頻率與總量（保留 {$trafficDays} 天）、封鎖與解鎖；被封鎖的 IP 回 403（40303），已登入或帶 PAT 的請求除外 |
+| `admin_sqlite` | `help`、`tables`、`schema`、`rows`（只接受 GET） | 見上方：SQLite 資料庫唯讀瀏覽（後臺「資料庫」） |
 
 
 ## 靜態資料快取

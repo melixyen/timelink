@@ -1,9 +1,10 @@
-/* 資料庫：唯讀瀏覽 sqlite/ 內的資料庫。資料表清單 → 表格檢視（結構、篩選、排序、後端分頁、關聯跳轉）。
-   資料來自 /txapi/sqlite（只接受 GET、不接受 SQL；表格、欄位、運算子由後端白名單驗證，值一律參數綁定）。
+/* 資料庫（admin_sqlite）：唯讀瀏覽 sqlite/ 內的資料庫。資料表清單 → 表格檢視（結構、篩選、排序、後端分頁、關聯跳轉）。
+   資料來自 /txapi/admin_sqlite（要登入或 PAT、角色有 admin_sqlite 讀取權限；只接受 GET、不接受 SQL；
+   表格、欄位、運算子由後端白名單驗證，值一律參數綁定）。
    狀態全部放在網址 #/sqlite?db=&t=&f=欄位:運算子:值&q=&sort=&dir=&page=&per=，可直接分享或上一頁返回。 */
-import { bytes, txapiUrl } from '../ui/index.js';
+import { auth, can, api, bytes, txapiUrl } from '../../panel/ui/index.js';
 
-const ACTION = 'sqlite';   // /txapi/sqlite/<func>
+const ACTION = 'admin_sqlite';   // /txapi/admin_sqlite/<func>
 const PER = [10, 50, 100, 500];
 const DEF_PER = 100;
 
@@ -14,21 +15,19 @@ function parseFilter(s) {
   return { column: a[0] || '', op: a[1] || 'eq', value: a.slice(2).join(':') };
 }
 
-async function getJson(params) {
+/** GET /txapi/admin_sqlite/<func>（帶登入 cookie；未登入、沒權限時 api() 丟出錯誤） */
+function getJson(params) {
   const u = new URLSearchParams();
   Object.entries(params).forEach(([k, v]) => asList(v).forEach(x => u.append(k, x)));
   const func = u.get('func') || '';
   u.delete('func');
-  const res = await fetch(txapiUrl(ACTION, func, u), { cache: 'no-store' });
-  let data = null;
-  try { data = await res.json(); } catch (e) { /* 不是 JSON */ }
-  if (!res.ok || !data || !data.ok) throw new Error((data && data.error) || ('HTTP ' + res.status));
-  return data;
+  return api(ACTION, func, undefined, u);
 }
 
 export default {
   name: 'PageSqlite',
   data: () => ({
+    auth,
     dbs: null, dbErr: '',
     res: null, err: '', loading: false, seq: 0,
     draft: [], kw: '',
@@ -36,6 +35,7 @@ export default {
   }),
   style: `
 .sq-db + .sq-db { margin-top: 12px; }
+.sq-data { min-width: 0; }   /* .stack 是 grid：子項預設 min-width:auto，寬表格會撐開整頁 */
 .sq-tables { display: grid; gap: 8px; }
 .sq-tbl { display: block; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; color: var(--text); text-decoration: none; }
 .sq-tbl:hover { border-color: var(--accent); }
@@ -99,6 +99,7 @@ button.sq-link { background: none; border: 0; padding: 2px 0; color: var(--accen
 .sq-field .links { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 4px; font-size: 12.5px; }
 `,
   computed: {
+    canRead() { return can('admin_sqlite', 'read'); },
     q() { return this.$route.query; },
     db() { return typeof this.q.db === 'string' ? this.q.db : ''; },
     table() { return typeof this.q.t === 'string' ? this.q.t : ''; },
@@ -122,11 +123,10 @@ button.sq-link { background: none; border: 0; padding: 2px 0; color: var(--accen
     }
   },
   watch: {
-    '$route.query': { handler() { this.sync(); }, deep: true }
+    '$route.query': { handler() { if (this.canRead) this.sync(); }, deep: true },
+    'auth.checked': { immediate: true, handler(v) { if (v && this.canRead) { this.loadDbs(); this.sync(); } } }
   },
   created() {
-    this.loadDbs();
-    this.sync();
     this._esc = e => { if (e.key === 'Escape') this.detail = null; };
     window.addEventListener('keydown', this._esc);
   },
@@ -178,7 +178,7 @@ button.sq-link { background: none; border: 0; padding: 2px 0; color: var(--accen
       if (wrap) wrap.scrollTop = 0;
       const card = this.$refs.data;
       if (!card) return;
-      const nav = document.querySelector('.appnav');
+      const nav = document.querySelector('.adm-head');
       const offset = (nav ? nav.offsetHeight : 0) + 8;
       const y = card.getBoundingClientRect().top + window.scrollY - offset;
       if (window.scrollY > y) window.scrollTo({ top: y });
@@ -271,7 +271,11 @@ button.sq-link { background: none; border: 0; padding: 2px 0; color: var(--accen
     }
   },
   template: `
-<div class="stack">
+<div>
+<div v-if="!auth.checked" class="pageloading">載入中⋯</div>
+<div v-else-if="!auth.user" class="pageloading">請先登入</div>
+<div v-else-if="!canRead" class="pageloading">沒有資料庫瀏覽（admin_sqlite）的讀取權限</div>
+<div v-else class="stack">
   <!-- 資料表清單 -->
   <template v-if="!table">
     <div v-if="dbErr" class="err">無法取得資料庫清單：{{ dbErr }}</div>
@@ -364,7 +368,7 @@ button.sq-link { background: none; border: 0; padding: 2px 0; color: var(--accen
       </form>
     </Card>
 
-    <div ref="data"><Card title="資料">
+    <div ref="data" class="sq-data"><Card title="資料">
       <template #side><a class="small" :href="apiUrl" target="_blank" rel="noopener">JSON</a></template>
       <div v-if="err" class="err">{{ err }}</div>
       <div v-else-if="!res" class="pageloading" style="padding:30px 0">載入中⋯</div>
@@ -438,5 +442,6 @@ button.sq-link { background: none; border: 0; padding: 2px 0; color: var(--accen
       </div>
     </div>
   </div>
+</div>
 </div>`
 };

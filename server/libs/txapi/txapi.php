@@ -24,7 +24,7 @@ require_once __DIR__ . '/monitor.php';        // monitor（面板公開資料）
 require_once __DIR__ . '/download.php';       // download、admin_download
 require_once __DIR__ . '/finderdb.php';       // download → SQLite、admin_download_to_sqlite
 require_once __DIR__ . '/finder.php';         // finder
-require_once __DIR__ . '/sqlitebrowse.php';   // sqlite（唯讀瀏覽）
+require_once __DIR__ . '/sqlitebrowse.php';   // admin_sqlite（唯讀瀏覽）
 require_once __DIR__ . '/transfer/transfer.php';   // transfer、admin_transfer
 require_once __DIR__ . '/admin/actions.php';  // admin_auth、admin_accounts、admin_settings、admin_finder、admin_traffic、admin_cache
 require_once __DIR__ . '/app/app.php';        // 客端 API：public_（不分身分的基礎資料）、app_（Guest／Member）
@@ -38,7 +38,6 @@ const APP_ACTIONS = [
     'monitor'   => 'actionMonitor',     // 監控面板用的公開資訊（服務狀態、流量、快取容量／設定／清單）
     'download'  => 'actionDownload',    // 靜態資料下載：清單、檔案下載、同步（說明見 /txapi/download）
     'finder'    => 'actionFinder',      // 從 SQLite 查詢已下載的靜態資料：車站時刻、列車時刻（說明見 /txapi/finder）
-    'sqlite'    => 'actionSqlite',      // SQLite 資料庫唯讀瀏覽：資料表、結構、篩選與分頁（說明見 /txapi/sqlite）
     'transfer'  => 'actionTransfer',    // 軌道轉乘：轉乘群組、路網結構搜尋、時刻表轉乘查詢（說明見 /txapi/transfer）
     'errors'    => 'actionErrors',      // 錯誤代碼表（errorCode → errorMsg）
 
@@ -61,6 +60,7 @@ const APP_ACTIONS = [
     'admin_transfer'           => 'actionAdminTransfer',         // 轉乘群組產生、產生檔舊版與換回
     'admin_finder'             => 'actionAdminFinder',           // 面板「查詢功能」「查詢測試」
     'admin_traffic'            => 'actionAdminTraffic',          // 各 IP 流量、封鎖與解鎖
+    'admin_sqlite'             => 'actionAdminSqlite',           // SQLite 資料庫唯讀瀏覽：資料表、結構、篩選與分頁
 ];
 
 /** txapi 網址：txapiUrl('app_trip', 'journeys', ['from' => …]) → /txapi/app_trip/journeys?from=… */
