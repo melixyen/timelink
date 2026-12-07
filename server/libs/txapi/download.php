@@ -9,7 +9,8 @@
  *
  *   /txapi/download                                   說明文件（Markdown），同 func=help
  *   /txapi/download/list?service=tdx             可下載清單、檔案狀態、時刻表週次（JSON）
- *   /txapi/download/download?service=tdx&path=…  下載檔案（沒有存檔時先向 TDX 取得並存檔）
+ *   /txapi/download/download?service=tdx&path=…  下載檔案（沒有存檔時先向 TDX 取得並存檔）；
+ *                                                同一 IP QUERY_DOWNLOAD_IP_SECONDS 秒內最多下載 QUERY_DOWNLOAD_IP_TIMES 次（比照 mirror）
  * 管理動作在 /txapi/admin_download（後臺身分，見 libs/txapi/admin/）：
  *   /txapi/admin_download/sync?service=tdx             分批向 TDX 取得並存檔（寫入權限，重複呼叫直到 done）
  *   /txapi/admin_download/prune?service=tdx            列出（讀取）／刪除（confirm=1，寫入）不在清單內的舊存檔
@@ -441,6 +442,9 @@ function actionDownload()
         case 'list':
             downloadList($service);
         case 'download':
+            // 避免被頻繁 dump（使用者規則 2026-12，比照 mirror）：同一 IP QUERY_DOWNLOAD_IP_SECONDS 秒內最多下載 QUERY_DOWNLOAD_IP_TIMES 次
+            // （每個檔案各算一次；後臺身分也受限；QUERY_LIMIT_MARKS）
+            queryLimitMark('REQUEST_DOWNLOAD__DOWNLOAD_LIMIT_IP');
             downloadSend($service, false);
         default:
             sendJson(400, ['ok' => false, 'error' => 'Unknown func: ' . $func, 'funcs' => ['help', 'list', 'download'],
@@ -853,6 +857,8 @@ function downloadSendHelp()
     $host = $_SERVER['HTTP_HOST'] ?? SITE_HOST;
     $mirrorSec = (int) QUERY_MIRROR_IP_SECONDS;
     $mirrorTimes = (int) QUERY_MIRROR_IP_TIMES;
+    $dlSec = (int) QUERY_DOWNLOAD_IP_SECONDS;
+    $dlTimes = (int) QUERY_DOWNLOAD_IP_TIMES;
     $groupRows = '';
     $counts = [];
     $total = ['n' => 0, 'd' => 0, 'b' => 0];
@@ -960,6 +966,8 @@ GET https://{$host}/txapi/download/download?service=tdx&path=/v2/Rail/Metro/Stat
   （TDX 額度快用完時回 503 與 `Retry-After`）
 - header `X-Download-Source`：`stored`（既有存檔）、`fetched`（剛取得）、`stale`（重新取得失敗，提供舊檔）
 - 錯誤時才回 JSON（例如 path 不在清單：404）
+- 避免被頻繁 dump：同一 IP {$dlSec} 秒內最多下載 {$dlTimes} 次（每個檔案各算一次，`help`、`list` 不算；後臺身分也受限），
+  超過回 429（錯誤代碼 42904）與 `Retry-After`。設定 `QUERY_DOWNLOAD_IP_SECONDS`、`QUERY_DOWNLOAD_IP_TIMES`，執行標記 `REQUEST_DOWNLOAD__DOWNLOAD_LIMIT_IP`
 
 ### `func=sync` — 分批同步（`/txapi/admin_download`，寫入權限）
 

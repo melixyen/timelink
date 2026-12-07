@@ -114,6 +114,18 @@
             "default": 200,
             "desc": "admin_download/mirror 同一 IP 在 QUERY_MIRROR_IP_SECONDS 秒的時間窗內最多呼叫幾次（清單 1 次＋每個檔案 1 次；全新環境同步一次約 60 次）。0＝不限制"
         },
+        "QUERY_DOWNLOAD_IP_SECONDS": {
+            "group": "查詢限制",
+            "level": "public",
+            "default": 7200,
+            "desc": "download/download（公開的離線資料檔案下載）同一 IP 的時間窗秒數：時間窗內最多下載 QUERY_DOWNLOAD_IP_TIMES 次（每個檔案各算一次；help、list 不算），超過回 HTTP 429（錯誤代碼 42904）；執行標記 REQUEST_DOWNLOAD__DOWNLOAD_LIMIT_IP，比照 mirror，後臺身分（PAT）也受限。0＝不限制"
+        },
+        "QUERY_DOWNLOAD_IP_TIMES": {
+            "group": "查詢限制",
+            "level": "public",
+            "default": 200,
+            "desc": "download/download 同一 IP 在 QUERY_DOWNLOAD_IP_SECONDS 秒的時間窗內最多下載幾次（每個檔案 1 次；整批下載一次約 60 次）。0＝不限制"
+        },
         "QUERY_MAX_RANGE_MINUTES": {
             "group": "查詢限制",
             "level": "public",
