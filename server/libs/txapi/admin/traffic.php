@@ -4,7 +4,8 @@
  *
  *   紀錄  download/tdx_proxy_files/cache/traffic.sqlite（快取類，丟了只會少掉歷史；禁止網址存取）
  *         每個請求只追加到 traffic.buffer，滿 TRAFFIC_FLUSH_BYTES 或 TRAFFIC_FLUSH_SECONDS 秒才合併寫入（見 trafficRecord）
- *         traffic_minute  ip × 分鐘 × 種類（api＝TDX 轉發，其餘為 action 名稱）的次數，保留 TRAFFIC_LOG_RETENTION_DAYS 天
+ *         traffic_minute  ip × 分鐘 × 種類（api＝TDX 轉發，其餘為 action 名稱）× PAT 的次數，保留 TRAFFIC_LOG_RETENTION_DAYS 天；
+ *                         token_id＝帶有效 PAT 時該 PAT 的 id（admin_tokens.id，從 1 起），沒帶 PAT（含後臺登入 cookie）為 0
  *         traffic_ip      每個 IP 的第一次、最後一次請求時間、保留期內總量、最後的路徑與 User-Agent
  *   封鎖  custom/libs/txapi/admin/admin.sqlite 的 admin_ip_blocks（要備份的設定）；每次變更同時寫出
  *         custom/libs/txapi/admin/ip_blocks.php（ip => 到期時間，0＝永久），每個請求只 include 這個小檔，不開資料庫
@@ -31,13 +32,53 @@ function trafficDb()
             $pdo->exec('PRAGMA journal_mode = WAL');
         }
         $pdo->exec('PRAGMA synchronous = NORMAL');   // WAL 模式下不必每次交易都強制寫進磁碟
-        $pdo->exec('CREATE TABLE IF NOT EXISTS traffic_minute (ip TEXT NOT NULL, minute INTEGER NOT NULL, kind TEXT NOT NULL,
-                    n INTEGER NOT NULL, PRIMARY KEY (ip, minute, kind)) WITHOUT ROWID');
+        trafficMigrateTokenId($pdo);
+        // token_id 用 0 表示沒帶 PAT（不用 NULL）：才能放進主鍵、維持 WITHOUT ROWID，不必另建唯一索引（空間約一半）
+        $pdo->exec('CREATE TABLE IF NOT EXISTS ' . TRAFFIC_MINUTE_DDL);
         $pdo->exec('CREATE INDEX IF NOT EXISTS traffic_minute_time ON traffic_minute (minute)');
+        $pdo->exec('CREATE INDEX IF NOT EXISTS traffic_minute_token ON traffic_minute (token_id, minute) WHERE token_id <> 0');
         $pdo->exec('CREATE TABLE IF NOT EXISTS traffic_ip (ip TEXT PRIMARY KEY, first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL,
                     total INTEGER NOT NULL, last_path TEXT, last_ua TEXT) WITHOUT ROWID');
     }
     return $pdo;
+}
+
+const TRAFFIC_MINUTE_DDL = 'traffic_minute (ip TEXT NOT NULL, minute INTEGER NOT NULL, kind TEXT NOT NULL,
+    token_id INTEGER NOT NULL DEFAULT 0, n INTEGER NOT NULL, PRIMARY KEY (ip, minute, kind, token_id)) WITHOUT ROWID';
+
+/** 舊版 traffic_minute（沒有 token_id，主鍵 ip、minute、kind）轉成新版：保留既有次數，token_id 填 0 */
+function trafficMigrateTokenId(PDO $pdo)
+{
+    $has = function () use ($pdo) {
+        $sql = $pdo->query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'traffic_minute'")->fetchColumn();
+        return $sql === false || stripos((string) $sql, 'token_id INTEGER NOT NULL') !== false;   // 還沒建表或已是新版
+    };
+    if ($has()) {
+        return;
+    }
+    $pdo->exec('BEGIN IMMEDIATE');
+    try {
+        if (!$has()) {   // 同時有別的請求在轉換時，拿到鎖後再確認一次
+            $pdo->exec('ALTER TABLE traffic_minute RENAME TO traffic_minute_v1');
+            $pdo->exec('CREATE TABLE ' . TRAFFIC_MINUTE_DDL);
+            $pdo->exec('INSERT INTO traffic_minute (ip, minute, kind, token_id, n) SELECT ip, minute, kind, 0, n FROM traffic_minute_v1');
+            $pdo->exec('DROP TABLE traffic_minute_v1');   // 舊的 traffic_minute_time 索引跟著刪掉，之後重建在新表上
+        }
+        $pdo->exec('COMMIT');
+    } catch (Throwable $e) {
+        $pdo->exec('ROLLBACK');
+        throw $e;
+    }
+}
+
+/** 這次請求帶的有效 PAT 的 id（admin_tokens.id，從 1 起）；沒帶、無效或用後臺登入 cookie 時回 0 */
+function trafficTokenId()
+{
+    if (!function_exists('adminRequestPat') || adminRequestPat() === null) {
+        return 0;
+    }
+    $u = adminCurrent();
+    return ($u && ($u['via'] ?? '') === 'pat' && !empty($u['token_id'])) ? (int) $u['token_id'] : 0;
 }
 
 /**
@@ -58,7 +99,7 @@ function trafficRecord($kind, $path)
         return;
     }
     $line = implode("\t", [time(), $ip, trafficClean(mb_substr((string) $kind, 0, 40)), trafficClean(mb_substr((string) $path, 0, 200)),
-                            trafficClean(mb_substr(adminUserAgent(), 0, 300))]) . "\n";
+                            trafficClean(mb_substr(adminUserAgent(), 0, 300)), trafficTokenId()]) . "\n";
     static $registered = false;
     static $lines = [];
     $lines[] = $line;
@@ -158,7 +199,8 @@ function trafficFlushNow()
     }
 }
 
-/** 暫存檔的多行 → 依 IP × 分鐘 × 種類合併，一個交易寫入 */
+/** 暫存檔的多行（時間、IP、種類、路徑、User-Agent、PAT id）→ 依 IP × 分鐘 × 種類 × PAT 合併，一個交易寫入。
+ *  舊版暫存檔沒有第 6 欄（PAT id）時當 0（沒帶 PAT） */
 function trafficWriteLines(array $lines)
 {
     $min = [];
@@ -169,8 +211,9 @@ function trafficWriteLines(array $lines)
             continue;
         }
         list($ts, $ip, $kind, $path, $ua) = $p;
+        $token = isset($p[5]) && ctype_digit($p[5]) ? (int) $p[5] : 0;
         $ts = (int) $ts;
-        $k = $ip . "\t" . intdiv($ts, 60) . "\t" . $kind;
+        $k = $ip . "\t" . intdiv($ts, 60) . "\t" . $kind . "\t" . $token;
         $min[$k] = ($min[$k] ?? 0) + 1;
         if (!isset($ips[$ip])) {
             $ips[$ip] = ['first' => $ts, 'last' => $ts, 'n' => 0, 'path' => $path, 'ua' => $ua];
@@ -189,11 +232,11 @@ function trafficWriteLines(array $lines)
     $db = trafficDb();
     $db->exec('BEGIN IMMEDIATE');
     try {
-        $st = $db->prepare('INSERT INTO traffic_minute (ip, minute, kind, n) VALUES (?, ?, ?, ?)
-                            ON CONFLICT (ip, minute, kind) DO UPDATE SET n = n + excluded.n');
+        $st = $db->prepare('INSERT INTO traffic_minute (ip, minute, kind, token_id, n) VALUES (?, ?, ?, ?, ?)
+                            ON CONFLICT (ip, minute, kind, token_id) DO UPDATE SET n = n + excluded.n');
         foreach ($min as $k => $c) {
-            list($ip, $m, $kind) = explode("\t", $k);
-            $st->execute([$ip, (int) $m, $kind, $c]);
+            list($ip, $m, $kind, $token) = explode("\t", $k);
+            $st->execute([$ip, (int) $m, $kind, (int) $token, $c]);
         }
         $st = $db->prepare('INSERT INTO traffic_ip (ip, first_seen, last_seen, total, last_path, last_ua) VALUES (?, ?, ?, ?, ?, ?)
                             ON CONFLICT (ip) DO UPDATE SET first_seen = MIN(first_seen, excluded.first_seen), total = total + excluded.total,
