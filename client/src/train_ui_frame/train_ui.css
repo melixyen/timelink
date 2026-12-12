@@ -1223,6 +1223,46 @@
   background: var(--train-ui-color-primary);
 }
 
+.train-tabs--box .train-tabs__nav {
+  gap: 6px;
+}
+
+.train-tabs--box .train-tabs__item {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 14px;
+  border: 1px solid var(--train-ui-border-color);
+  border-radius: var(--train-ui-radius-small);
+  background: var(--train-ui-bg-color);
+}
+
+.train-tabs--box .train-tabs__item:hover {
+  border-color: var(--train-ui-color-primary);
+}
+
+.train-tabs--box .train-tabs__item.is-active {
+  border-color: var(--train-ui-color-primary);
+  color: var(--train-ui-color-white);
+  background: var(--train-ui-color-primary);
+}
+
+/* 計數：名稱右邊的實心小圓圈＋反白數字（和名稱的顏色分開，看得出是數量） */
+.train-tabs__badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: var(--train-ui-radius-round);
+  background: var(--train-ui-text-color-secondary);
+  color: var(--train-ui-color-white);
+  font-size: var(--train-ui-font-size-xs);
+  font-weight: 600;
+  line-height: 1;
+}
+
 .train-tabs__item.is-disabled {
   color: var(--train-ui-text-color-disabled);
   cursor: not-allowed;

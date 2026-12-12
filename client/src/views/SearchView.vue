@@ -1,12 +1,11 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import StationSelect from '@/components/StationSelect.vue'
 import JourneyCard from '@/components/JourneyCard.vue'
-import RouteFilter from '@/components/RouteFilter.vue'
 import RoutePicker from '@/components/RoutePicker.vue'
-import QuickSort from '@/components/QuickSort.vue'
+import ResultOverview from '@/components/ResultOverview.vue'
 import HomeHero from '@/components/HomeHero.vue'
 import { usePublicStationStore } from '@/stores/publicStation'
 import { usePublicLineStore } from '@/stores/publicLine'
@@ -163,6 +162,25 @@ const baseNote = computed(() => {
 
 /** 查詢結果的時刻所在營運日比查詢那一天差幾天（各時刻再依 *Minute 判斷是否跨到前一天、隔天） */
 const dayBase = computed(() => serviceDays(search.meta))
+
+/**
+ * 路由圖表總覽點了某一欄：捲到下方同一個組合的詳細時刻，卡片短暫亮框提示。
+ * 圖表與卡片都用 search.visibleJourneys，索引一致
+ */
+const activeJourney = ref(-1)
+// 重新查詢、換排序或勾掉路徑後索引對不上，取消選中
+watch(() => search.visibleJourneys, () => (activeJourney.value = -1))
+let flashTimer = null
+function goJourney(i) {
+  activeJourney.value = i
+  const el = document.getElementById(`journey-${i}`)
+  if (!el) return
+  el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  document.querySelectorAll('.journey-card.is-flash').forEach((c) => c.classList.remove('is-flash'))
+  el.classList.add('is-flash')
+  clearTimeout(flashTimer)
+  flashTimer = setTimeout(() => el.classList.remove('is-flash'), 1800)
+}
 const resultCount = computed(() => search.visibleJourneys.length)
 const weekList = computed(() => weekNames())
 const weekOptions = computed(() => weekList.value.map((label, value) => ({ label, value })))
@@ -391,21 +409,8 @@ onMounted(async () => {
         </span>
       </train-alert>
 
-      <QuickSort
-        v-if="search.journeys.length"
-        v-model="search.quickSort"
-        class="quick-sort-bar"
-        :disabled="search.loading"
-        :by="search.meta?.by === 'arr' ? 'arr' : 'dep'"
-      />
-
-      <RouteFilter
-        v-if="search.routeGroups.length"
-        :groups="search.routeGroups"
-        :hidden="search.hiddenRoutes"
-        @toggle="search.toggleRoute"
-        @fastest="search.showFastestRoutes"
-      />
+      <!-- 路由圖表／路徑（頁籤切換）＋共用的快速排序 -->
+      <ResultOverview v-if="search.journeys.length" :day-base="dayBase" :active="activeJourney" @select="goJourney" />
 
       <train-spinner v-if="search.loading" block :text="t('search.loading')" />
       <!-- 查詢失敗（後端回錯誤、連不上）：錯誤提示「出現異常，請稍後再試」，下面是原因；不再同時出現「找不到這個時間內的列車」 -->
@@ -420,6 +425,7 @@ onMounted(async () => {
 
       <JourneyCard
         v-for="(journey, i) in search.visibleJourneys"
+        :id="`journey-${i}`"
         :key="journey.route + '-' + journey.DepartureMinute + '-' + i"
         :journey="journey"
         :index="i"

@@ -73,6 +73,8 @@ export const useSearchStore = defineStore('search', () => {
    * ''（不排序）／Fastest（最早到達）／ShortestTime（最短行車時間）／FewestTransfers（最少轉乘）
    */
   const quickSort = ref('')
+  /** 結果總覽（ResultOverview）目前的頁籤：diagram 路由圖表、routes 路徑；重新查詢不重設 */
+  const overviewTab = ref('diagram')
   /** 指定路由查詢：目前結果是只用這幾條路由查出來的（空陣列＝一般查詢） */
   const pickedRoutes = ref([])
   /** 路由清單快取：routeKey() → app_trip/routes 的 routes */
@@ -358,6 +360,7 @@ export const useSearchStore = defineStore('search', () => {
     hiddenRoutes,
     pickedRoutes,
     quickSort,
+    overviewTab,
     canSearch,
     routeGroups,
     visibleJourneys,

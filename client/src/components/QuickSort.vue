@@ -1,9 +1,10 @@
 <script setup>
 /**
- * 查詢結果的快速排序切換：只在本次查詢結果前端重新排序，不再打 API。
+ * 查詢結果的快速排序切換：只在本次查詢結果前端重新排序，不再打 API。放在 ResultOverview 底下，路由圖表與路徑共用。
  *
- * 依後端給的三個代表方案（Fastest／ShortestTime／FewestTransfers）切換；
- * 再按同一個按鈕取消排序，回到原本的順序。
+ * 排序小圖示代替標題；「預設」回到原本的順序，其餘依後端給的三個代表方案（Fastest／ShortestTime／FewestTransfers）切換，
+ * 再按同一個按鈕也會取消排序。按鈕用簡短輕鬆的字（diagram.sort.*，預設／最早到／時間短／懶得轉），避免多語系撐寬；
+ * 滑鼠移上去（title）顯示完整名稱。
  * 抵達時刻模式（by=arr）的 Fastest 是「最晚出發」（後端的代表方案也是最晚出發的那班）。
  */
 import { computed } from 'vue'
@@ -19,9 +20,13 @@ const emit = defineEmits(['update:modelValue'])
 const { t } = useI18n()
 
 const modes = computed(() => [
-  { value: 'Fastest', labelKey: props.by === 'arr' ? 'search.quickSort.latest' : 'journey.tag.Fastest' },
-  { value: 'ShortestTime', labelKey: 'journey.tag.ShortestTime' },
-  { value: 'FewestTransfers', labelKey: 'journey.tag.FewestTransfers' },
+  {
+    value: 'Fastest',
+    labelKey: props.by === 'arr' ? 'search.quickSort.latest' : 'journey.tag.Fastest',
+    shortKey: props.by === 'arr' ? 'diagram.sort.latest' : 'diagram.sort.Fastest',
+  },
+  { value: 'ShortestTime', labelKey: 'journey.tag.ShortestTime', shortKey: 'diagram.sort.ShortestTime' },
+  { value: 'FewestTransfers', labelKey: 'journey.tag.FewestTransfers', shortKey: 'diagram.sort.FewestTransfers' },
 ])
 
 function pick(value) {
@@ -30,13 +35,21 @@ function pick(value) {
 </script>
 
 <template>
-  <div class="quick-sort">
-    <div class="quick-sort-head">
-      <span class="quick-sort-title">{{ t('search.quickSort.title') }}</span>
-      <span class="quick-hint">{{ t('search.quickSort.hint') }}</span>
-    </div>
+  <div class="quick-sort" role="group" :aria-label="t('search.quickSort.title')">
+    <span class="quick-sort-icon" :title="t('search.quickSort.title')">
+      <train-icon name="sort" :size="16" />
+    </span>
     <div class="quick-sort-scroll">
       <train-button-group>
+        <train-button
+          size="small"
+          :type="!props.modelValue ? 'primary' : 'default'"
+          :active="!props.modelValue"
+          :disabled="props.disabled"
+          @click="emit('update:modelValue', '')"
+        >
+          {{ t('diagram.sort.default') }}
+        </train-button>
         <train-button
           v-for="m in modes"
           :key="m.value"
@@ -44,9 +57,10 @@ function pick(value) {
           :type="props.modelValue === m.value ? 'primary' : 'default'"
           :active="props.modelValue === m.value"
           :disabled="props.disabled"
+          :title="t(m.labelKey)"
           @click="pick(m.value)"
         >
-          {{ t(m.labelKey) }}
+          {{ t(m.shortKey) }}
         </train-button>
       </train-button-group>
     </div>

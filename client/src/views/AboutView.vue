@@ -29,7 +29,7 @@ const SECTIONS = [
   { id: 'start', icon: 'search', items: ['s1', 's2', 's3'], steps: true },
   { id: 'form', icon: 'route', items: ['station', 'time', 'week', 'by', 'extra'] },
   { id: 'mode', icon: 'clock', items: ['traveler', 'research'] },
-  { id: 'result', icon: 'check', items: ['card', 'stops', 'day', 'sort', 'filter', 'shift', 'base'] },
+  { id: 'result', icon: 'check', items: ['card', 'diagram', 'stops', 'day', 'sort', 'filter', 'shift', 'base'] },
   { id: 'advanced', icon: 'filter', items: ['picker', 'share', 'lang', 'pages'] },
   { id: 'data', icon: 'info', items: ['coverage', 'source', 'api'] },
 ]

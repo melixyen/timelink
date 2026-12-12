@@ -33,6 +33,8 @@ export default defineConfig(({ mode }) => {
     build: {
       outDir: 'dist',
       emptyOutDir: true,
+      // src/assets/icons/ 的小圖示一律內嵌成 base64（換圖時檔案變大也不會變成另外一個檔案）；其他資源照 Vite 預設
+      assetsInlineLimit: (file) => (/[\\/]src[\\/]assets[\\/]icons[\\/]/.test(file) ? true : undefined),
     },
   }
 })

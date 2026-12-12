@@ -1,4 +1,7 @@
 <script setup>
+/**
+ * 路徑勾選清單（放在 ResultOverview 的「路徑」頁籤，標題就是頁籤）：每條路徑可勾掉，路徑多時有只看最快 1～3 條的快速切換
+ */
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { formatMinute2HM } from '@/utils/format'
@@ -36,8 +39,7 @@ function formatDuration(minutes) {
 
 <template>
   <div class="route-filter">
-    <div class="route-filter-head">
-      <span class="title">{{ t('route.title') }}</span>
+    <div v-if="groups.length > 4 || $slots.extra" class="route-filter-head">
       <div v-if="groups.length > 4" class="quick">
         <train-button-group>
           <train-button v-for="n in 3" :key="n" size="small" @click="emit('fastest', n)">{{ n }}</train-button>

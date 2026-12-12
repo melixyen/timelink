@@ -598,25 +598,42 @@ code {
   flex-wrap: wrap;
 }
 
-/* 路徑清單 */
-.route-filter {
+/*
+ * 查詢結果總覽（ResultOverview.vue）：上方頁籤切換路由圖表／路徑，下方共用的快速排序
+ */
+.result-overview {
+  margin: 0 0 16px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  margin-bottom: 14px;
+  background: var(--train-ui-bg-color);
   overflow: hidden;
 }
 
+.result-overview__head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 10px 12px 8px;
+}
+
+/* 頁籤只當切換鈕用，內容不放在 train-tabs 裡 */
+.result-overview__head .train-tabs__content {
+  display: none;
+}
+
+.result-overview__foot {
+  padding: 6px 10px;
+  border-top: 1px dashed var(--train-ui-border-color-lighter);
+}
+
+/* 路徑清單（ResultOverview 的「路徑」頁籤） */
 .route-filter-head {
   display: flex;
   align-items: center;
   gap: 14px;
   flex-wrap: wrap;
-  background: var(--train-ui-color-primary-light-9);
-  padding: 8px 12px;
-}
-
-.route-filter-head .title {
-  font-weight: 600;
+  padding: 0 12px 8px;
 }
 
 .quick {
@@ -630,24 +647,12 @@ code {
   color: var(--muted);
 }
 
-/* 查詢結果的快速排序列 */
+/* 快速排序（ResultOverview 底下）：排序小圖示和按鈕同一行 */
 .quick-sort {
   display: flex;
-  flex-direction: column;
+  align-items: center;
   gap: 6px;
-  margin-bottom: 12px;
   min-width: 0;
-}
-
-.quick-sort-head {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.quick-sort-title {
-  font-weight: 600;
 }
 
 /* 按鈕組在容器內左右滑動，不會撐破畫面 */
@@ -662,6 +667,17 @@ code {
 .quick-sort-scroll .train-button-group {
   width: max-content;
   max-width: none;
+}
+
+.quick-sort-icon {
+  flex: none;
+  display: inline-flex;
+  color: var(--muted);
+}
+
+/* 字短，按鈕內距也收窄，小手機（320px）也排得下 */
+.quick-sort .train-button--small {
+  padding: 0 8px;
 }
 
 .route-list {
@@ -811,6 +827,160 @@ code {
   margin-bottom: 14px;
   overflow: hidden;
   background: var(--card);
+  /* 從路由圖表總覽跳過來時，卡片頂端留在固定頁首下方 */
+  scroll-margin-top: 76px;
+  transition: box-shadow 0.3s, border-color 0.3s;
+}
+
+/* 從路由圖表總覽跳過來：短暫亮框 */
+.journey-card.is-flash {
+  border-color: var(--train-ui-color-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--train-ui-color-primary) 30%, transparent);
+}
+
+/*
+ * 路由圖表（JourneyDiagram.vue，放在 ResultOverview 裡）：每個組合一欄直向路線圖，左右捲動；手機一屏約 4～5 欄。
+ * 路線色由元件以 SVG 屬性帶入，其餘顏色用 --train-ui-* 變數
+ */
+.journey-diagram__scroll {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 2px 12px 10px;
+  scroll-snap-type: x proximity;
+  /* 吸附時保留左右留白，第一欄不會被切到 */
+  scroll-padding-inline: 12px;
+}
+
+.journey-diagram__col {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 0 10px;
+  /* 無邊框（同 JR 東日本）：原本的邊框色直接當底色，欄裡的轉乘次數、步行膠囊用白底 */
+  border: 0;
+  /* 欄寬（JourneyDiagram 的 COL_W）的一半：上下兩端是半圓 */
+  border-radius: 32px;
+  background: var(--train-ui-border-color-light);
+  color: var(--fg);
+  font: inherit;
+  cursor: pointer;
+  scroll-snap-align: start;
+  transition: background-color var(--train-ui-transition-duration), box-shadow var(--train-ui-transition-duration);
+}
+
+.journey-diagram__col:hover {
+  background: var(--train-ui-border-color);
+}
+
+.journey-diagram__col:focus-visible {
+  outline: none;
+  box-shadow: var(--train-ui-focus-ring);
+}
+
+.journey-diagram__col.is-active {
+  box-shadow: 0 0 0 2px var(--train-ui-color-primary);
+}
+
+.journey-diagram__col svg {
+  display: block;
+  margin: 6px 0 4px;
+  overflow: visible;
+}
+
+.journey-diagram .jd-duration {
+  font-size: var(--train-ui-font-size-xs);
+  color: var(--muted);
+}
+
+.journey-diagram .jd-time {
+  font-family: var(--train-ui-font-family-mono);
+  font-size: var(--train-ui-font-size-md);
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.journey-diagram .jd-time small {
+  display: block;
+  font-family: var(--train-ui-font-family);
+  font-size: var(--train-ui-font-size-xs);
+  font-weight: 400;
+  color: var(--train-ui-color-warning);
+}
+
+/* 轉乘次數：灰底欄裡的白色圓塊，「轉乘」「2 次」分兩行；固定高度，直達（一行）也一樣高，欄底才對得齊 */
+.journey-diagram .jd-transfer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  max-width: 62px;
+  height: 44px;
+  padding: 0 4px;
+  border-radius: 22px;
+  background: var(--train-ui-bg-color);
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.journey-diagram .jd-transfer-label {
+  font-size: 11px;
+  color: var(--train-ui-text-color-secondary);
+}
+
+.journey-diagram .jd-transfer-count {
+  font-size: var(--train-ui-font-size-sm);
+  font-weight: 700;
+  color: var(--train-ui-text-color-primary);
+}
+
+.journey-diagram .jd-badge {
+  fill: var(--train-ui-bg-color);
+  stroke-width: 3.5;
+}
+
+.journey-diagram .jd-badge-text {
+  fill: var(--train-ui-text-color-primary);
+  font-weight: 800;
+  text-anchor: middle;
+}
+
+/* 臺鐵、高鐵：線條中央的白色虛線，和結果卡片的軌道畫法一致 */
+.journey-diagram .jd-rail {
+  stroke: var(--train-ui-color-white);
+  stroke-width: 2;
+}
+
+.journey-diagram .jd-walk {
+  stroke: var(--train-ui-text-color-secondary);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.journey-diagram .jd-walk-pill {
+  fill: var(--train-ui-bg-color);
+}
+
+.journey-diagram .jd-walk-text {
+  fill: var(--train-ui-text-color-regular);
+  text-anchor: start;
+}
+
+.journey-diagram .jd-station {
+  fill: var(--train-ui-text-color-primary);
+  text-anchor: middle;
+  font-weight: 600;
+}
+
+.journey-diagram .jd-end {
+  fill: var(--train-ui-bg-color);
+  stroke: var(--train-ui-text-color-primary);
+  stroke-width: 2.5;
 }
 
 .journey-card .header {
@@ -2175,5 +2345,17 @@ html:lang(th) .home-hero__eyebrow {
   .search-page.has-hero .query-panel {
     margin-top: calc(-1 * var(--hero-overlap));
     padding: 0 8px;
+  }
+}
+
+/* 手機：卡片捲動邊距要讓出收合後黏在上方的查詢列；結果總覽（路由圖表）左右多用一點寬度 */
+@media (max-width: 768px) {
+  .journey-card {
+    scroll-margin-top: 68px;
+  }
+
+  .result-overview {
+    margin-left: -4px;
+    margin-right: -4px;
   }
 }

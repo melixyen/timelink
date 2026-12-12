@@ -1,0 +1,431 @@
+<script setup>
+/**
+ * 路由圖表總覽：每個組合畫成一欄直向路線圖（SVG），一眼比較出發、抵達時刻與經過的路線、轉乘站。
+ * - 欄頂：花費時間、出發時刻；欄底：轉乘次數、抵達時刻
+ * - 搭乘區段：路線標誌（捷運圓形寫路線代號；臺鐵方形寫車種簡稱、高鐵方形寫 THSR）＋路線色線條，長度大致依搭乘分鐘數（有最短長度，短區段也看得清楚）
+ * - 路線標誌同 JR 東日本：第一段在線條最上面、最後一段在最下面、中間的段與直達在線條中間
+ * - 換車處同 JR 東日本：不畫線、留白寫站名，留白長度依步行＋等車分鐘數；有步行分鐘數、前後車站代碼不同時加步行膠囊（走路的小人＋分鐘數）
+ * - 時間軸：各欄共用同一個每分鐘幾 px 的比例；出發越晚欄頂越低、抵達越晚欄底越低（同 JR 東日本的轉乘案內），
+ *   一眼看出早出發／晚出發、早到／晚到；詳見 timeAxis()
+ * - 欄由左到右的順序就是 journeys 的順序（查詢頁傳 visibleJourneys：依排序方式、快速排序與路徑勾選），和下方卡片一致
+ * - 點一欄 emit('select', index)，由查詢頁捲到下方同一個組合的詳細時刻
+ * - 只畫欄本身；外框、頁籤（和路徑清單切換）、快速排序在 ResultOverview
+ * - 欄寬約手機一屏 4～5 欄（同 JR 東日本）；高度盡量短，見 scale
+ * 顏色：路線色來自後端資料，其餘用 --train-ui-* 變數（main.css 的 .journey-diagram）；
+ *   欄是無邊框的灰底（同 JR 東日本），轉乘次數、步行膠囊用白底襯在灰底上
+ */
+import { computed, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { usePublicLineStore } from '@/stores/publicLine'
+import { dayOffset, nameOf } from '@/utils/format'
+import walkerIcon from '@/assets/icons/walker.webp'
+
+const props = defineProps({
+  journeys: { type: Array, required: true },
+  /** 方案時刻所在的營運日比查詢那一天差幾天：跨日時標「(+1 日)」 */
+  dayBase: { type: Number, default: 0 },
+  /** 目前選中的欄（剛點過的） */
+  active: { type: Number, default: -1 },
+})
+const emit = defineEmits(['select'])
+
+const { t } = useI18n()
+const lineStore = usePublicLineStore()
+
+/** 版面尺寸（px） */
+const COL_W = 64
+const CX = COL_W / 2
+const BADGE = 26
+const BAR_W = 10
+const MIN_BAR = 26
+const LABEL_H = 22
+/** 步行膠囊（含上下間距）的高度 */
+const PILL_H = 20
+/** 走路小人圖示的寬、高 */
+const WALK_ICON_W = 9
+const WALK_ICON_H = 12
+const FONT = 11
+/** SVG 上下留白 */
+const PAD = 4
+/** 出發（或抵達）時刻不同的兩欄，欄頂（或欄底）至少差幾 px */
+const MIN_GAP = 5
+/** 走到目的地時欄底結束點佔的高度 */
+const END_H = 12
+/** 每分鐘幾 px 的上下限（見 scale） */
+const MIN_K = 0.15
+const MAX_K = 2.4
+
+const RAIL_SYSTEMS = ['TRA', 'THSR']
+
+/** 欄頂的花費時間：欄窄，一小時以上用緊湊寫法（「1時27分」，各語系見 diagram.duration） */
+function shortDuration(minutes) {
+  const m = Math.max(0, Math.round(Number(minutes) || 0))
+  if (m < 60) return `${m} ${t('time.minuteShort')}`
+  return t('diagram.duration', { h: Math.floor(m / 60), m: m % 60 })
+}
+
+function systemOf(leg) {
+  return leg.System || String(leg.LineUID || '').split('-')[0]
+}
+
+/** 估計文字寬度：全形字約一個字高，半形約 0.58 倍（標誌的特粗字約 0.68 倍，傳 latin） */
+function textWidth(s, size = FONT, latin = 0.58) {
+  let w = 0
+  for (const ch of s) w += ch.charCodeAt(0) > 0x2e80 ? size : size * latin
+  return w
+}
+
+/** 超過寬度就截斷加「…」（完整名稱放在 <title>） */
+function clip(s, max = COL_W - 6, size = FONT, latin = 0.58) {
+  if (textWidth(s, size, latin) <= max) return s
+  let out = ''
+  for (const ch of s) {
+    if (textWidth(out + ch + '…', size, latin) > max) break
+    out += ch
+  }
+  return out + '…'
+}
+
+/**
+ * 臺鐵車種簡稱：目前語系的車種名稱去掉括號說明（「自強(推拉式…)」→「自強」，和結果卡片一致），
+ * 英文等名稱再去掉字尾的 Express／Train（「Tze-Chiang Express」→「Tze-Chiang」）
+ */
+function trainTypeShort(leg) {
+  const name = leg.TrainType ? nameOf(leg.TrainType.Name) : ''
+  if (!name) return ''
+  const short = name.replace(/[（(].*$/, '').trim() || name
+  return short.replace(/\s+(limited\s+)?(express|train)$/i, '').trim() || short
+}
+
+/** 路線標誌文字：捷運、輕軌用路線代號（BL、R…）；臺鐵用車種簡稱（區間、自強…，沒有車種時寫 TRA）；高鐵用 THSR */
+function badgeText(leg) {
+  const sys = systemOf(leg)
+  if (sys === 'TRA') return trainTypeShort(leg) || sys
+  if (RAIL_SYSTEMS.includes(sys)) return sys
+  const line = lineStore.lineMap.get(leg.LineUID)
+  return line?.LineID || String(leg.LineUID || '').split('-').pop()
+}
+
+function dayMark(minute) {
+  const n = dayOffset(props.dayBase, minute)
+  if (!n) return ''
+  return n > 0 ? t('journey.dayNext', { n }) : t('journey.dayPrev', { n: -n })
+}
+
+/**
+ * 標誌字級與寬度：捷運圓形標誌固定大小，字多就縮小；
+ * 臺鐵、高鐵方形標誌隨文字加寬（車種名稱長短不一），最寬到欄寬，再放不下就縮字
+ */
+function badgeSize(text, rail) {
+  if (!rail) return { textSize: text.length > 3 ? 8.5 : text.length > 2 ? 9.5 : 11, badgeW: BADGE }
+  const maxText = COL_W - 14
+  const textSize = Math.max(7.5, Math.min(10.5, maxText / textWidth(text, 1, 0.68)))
+  // 縮到最小字還放不下（英文車種名較長）就截斷加「…」，完整名稱在線條的 <title>
+  const shown = clip(text, maxText, textSize, 0.68)
+  return { textSize, shown, badgeW: Math.max(BADGE + 4, textWidth(shown, textSize, 0.68) + 10) }
+}
+
+/**
+ * 每分鐘幾 px（各欄共用同一個比例，時間軸才有相對性），用目前列出的組合動態算出「夠用的最小值」：
+ * 每欄先算最精簡的高度（標誌＋最短線條、站名、步行膠囊，不依分鐘數拉長），
+ * 取「最精簡高度 ÷ 全程分鐘數」最小的那一欄的值——最長、最單純的那一欄剛好畫成最精簡的樣子，
+ * 其他欄也不會因為自己的分鐘數被拉長（只有時間軸對齊欄頂、欄底時才補高度）。
+ * 不需要精準刻度時就用很少的 px，再限制在 MIN_K～MAX_K 之間
+ */
+const scale = computed(() => {
+  let k = MAX_K
+  for (const j of props.journeys) {
+    const minutes = (j.ArrivalMinute ?? 0) - (j.DepartureMinute ?? 0) || j.TravelMinutes || 0
+    if (minutes > 0) k = Math.min(k, buildParts(j, 0).natural / minutes)
+  }
+  return Math.max(MIN_K, k)
+})
+
+function rideMinutes(leg) {
+  return leg.TravelMinutes ?? Math.max(0, (leg.ArrivalMinute || 0) - (leg.DepartureMinute || 0))
+}
+
+/**
+ * 步行膠囊：有步行分鐘數、前後不是同一個車站代碼（StationUID）才顯示。
+ * 不寫「步行」二字，畫走路的灰色小人（assets/icons/walker.webp）＋分鐘數；完整文字放在 <title>
+ */
+function walkPill(leg) {
+  const min = leg.Minutes || 0
+  if (min <= 0 || !leg.From?.StationUID || leg.From.StationUID === leg.To?.StationUID) return null
+  const text = `${min} ${t('time.minuteShort')}`
+  const w = WALK_ICON_W + 3 + textWidth(text, 10) + 12
+  return { text, title: t('journey.walkShort', { min }), w }
+}
+
+/** 換車空白的最小高度：站名、步行膠囊要放得下 */
+function gapMinSize(g) {
+  return (g.from ? LABEL_H : 0) + (g.to ? LABEL_H : 0) + (g.end ? END_H : 0) + (g.pills.length ? g.pills.length * PILL_H + 8 : 0)
+}
+
+/**
+ * 一個組合由上往下的元件（還沒定位）：
+ * - ride：路線標誌＋線條，線條長度只依搭乘分鐘數（有最短長度）
+ * - gap：換車（同 JR 東日本，不畫線、只留白寫站名），長度依「步行＋等車」分鐘數；
+ *   出發前（先走到第一段的車站）、抵達後（最後一段下車再走到目的地）也是 gap
+ * 回傳 parts 與自然高度 natural
+ */
+function buildParts(journey, k = scale.value) {
+  const legs = journey.Legs || []
+  const parts = []
+  let gap = null
+  let lastTime = journey.DepartureMinute || 0
+  let lastName = nameOf(legs[0]?.From?.StationName)
+  let seenRide = false
+  // 收尾一段換車空白：下一段上車站和上方站名（出發前則是出發站）不同名時，寫在空白下緣
+  const closeGap = (untilMinute, toName) => {
+    if (!gap) return
+    if (toName && toName !== (gap.fromFull || lastName)) {
+      gap.to = clip(toName)
+      gap.toFull = toName
+    }
+    gap.minutes = Math.max(0, untilMinute - lastTime)
+    if (gap.from || gap.to || gap.pills.length || gap.minutes) parts.push(gap)
+    gap = null
+  }
+  legs.forEach((leg) => {
+    if (leg.Type === 'ride') {
+      const from = nameOf(leg.From?.StationName)
+      const to = nameOf(leg.To?.StationName)
+      // 換車：前一段下車站名在上、這一段上車站名（不同名時）在下
+      if (seenRide && !gap) gap = { kind: 'gap', from: clip(lastName), fromFull: lastName, to: '', pills: [] }
+      closeGap(leg.DepartureMinute ?? lastTime, from)
+      const minutes = rideMinutes(leg)
+      const text = badgeText(leg)
+      const rail = RAIL_SYSTEMS.includes(systemOf(leg))
+      parts.push({
+        kind: 'ride',
+        minutes,
+        bar: Math.max(MIN_BAR, minutes * k),
+        color: lineStore.lineColor(leg.LineUID) || 'var(--train-ui-text-color-secondary)',
+        rail,
+        text,
+        ...badgeSize(text, rail),
+        title: `${text} ${leg.DepartureTime}–${leg.ArrivalTime} ${from} → ${to}`,
+      })
+      seenRide = true
+      lastTime = leg.ArrivalMinute ?? lastTime + minutes
+      lastName = to
+    } else {
+      if (!gap) gap = { kind: 'gap', from: seenRide ? clip(lastName) : '', fromFull: seenRide ? lastName : '', to: '', pills: [] }
+      const pill = walkPill(leg)
+      if (pill) gap.pills.push(pill)
+    }
+  })
+  // 最後一段下車後還要走到目的地
+  if (gap) closeGap(journey.ArrivalMinute ?? lastTime, '')
+  // 最後是走到目的地的空白：欄底要留結束點的位置
+  if (parts.at(-1)?.kind === 'gap') parts.at(-1).end = true
+  // 路線標誌的位置（同 JR 東日本）：第一段在線條最上面、最後一段在最下面、中間的段與直達在線條中間
+  const rides = parts.filter((p) => p.kind === 'ride')
+  rides.forEach((p, n) => {
+    p.badgePos = rides.length === 1 ? 'middle' : n === 0 ? 'top' : n === rides.length - 1 ? 'bottom' : 'middle'
+  })
+  for (const p of parts) {
+    if (p.kind === 'gap') p.size = Math.max(gapMinSize(p), p.minutes * k)
+  }
+  const natural = parts.reduce((sum, p) => sum + (p.kind === 'ride' ? BADGE + p.bar : p.size), 0)
+  return { parts, natural }
+}
+
+/**
+ * 時間軸：
+ * - 欄頂依出發時刻往下錯開：同一個比例換算，出發越晚越低；出發不同時刻至少差 MIN_GAP
+ * - 欄底依抵達時刻排序：抵達越晚越低，間距依抵達時刻差換算（至少差 MIN_GAP）、同時刻抵達的欄底對齊；
+ *   標誌、站名佔固定高度，欄底不夠低時把差額加到換車的空白（等車），見 place()
+ * 回傳每欄的 top（欄頂下移多少）與 body（SVG 內容高度）
+ */
+function timeAxis(builds) {
+  const k = scale.value
+  const js = props.journeys
+  const n = js.length
+  const top = new Array(n).fill(0)
+  const bottom = new Array(n).fill(0)
+  const byDep = [...js.keys()].sort((a, b) => (js[a].DepartureMinute || 0) - (js[b].DepartureMinute || 0))
+  const minDep = js[byDep[0]]?.DepartureMinute || 0
+  let prev = null
+  for (const i of byDep) {
+    const dep = js[i].DepartureMinute || 0
+    let y = (dep - minDep) * k
+    if (prev) y = dep === prev.dep ? prev.y : Math.max(y, prev.y + MIN_GAP)
+    top[i] = y
+    prev = { dep, y }
+  }
+  const byArr = [...js.keys()].sort((a, b) => (js[a].ArrivalMinute || 0) - (js[b].ArrivalMinute || 0))
+  let last = null
+  for (let g = 0; g < byArr.length; ) {
+    // 同時刻抵達的一組：欄底對齊在組內最低的位置
+    const arr = js[byArr[g]].ArrivalMinute || 0
+    let h = g
+    while (h < byArr.length && (js[byArr[h]].ArrivalMinute || 0) === arr) h++
+    const group = byArr.slice(g, h)
+    // 和前一組的距離依抵達時刻差換算（至少 MIN_GAP）：前面的欄被撐低時，後面的欄一起往下，間距仍反映時間差
+    const floor = last ? last.y + Math.max(MIN_GAP, (arr - last.arr) * k) : -Infinity
+    const y = Math.max(floor, ...group.map((i) => top[i] + builds[i].natural))
+    group.forEach((i) => (bottom[i] = y))
+    last = { arr, y }
+    g = h
+  }
+  return builds.map((b, i) => ({ top: top[i], body: bottom[i] - top[i] }))
+}
+
+/**
+ * 把多出來的長度加到換車的空白（依等車分鐘數分配，搭乘線條維持只代表搭乘時間）；
+ * 沒有換車的直達組合才加到搭乘線條。再算出每個元件的 y
+ */
+function place(build, body) {
+  const extra = Math.max(0, body - build.natural)
+  const gaps = build.parts.filter((p) => p.kind === 'gap')
+  const targets = gaps.length ? gaps : build.parts.filter((p) => p.kind === 'ride')
+  const weight = targets.reduce((sum, p) => sum + (p.minutes || 1), 0) || 1
+  const more = (p) => (targets.includes(p) ? (extra * (p.minutes || 1)) / weight : 0)
+  const items = []
+  let y = PAD
+  for (const p of build.parts) {
+    if (p.kind === 'ride') {
+      const h = BADGE + p.bar + more(p)
+      // 標誌中心：最上面、最下面或中間；線條在標誌那一端從標誌中心開始，另一端畫滿
+      const cy = p.badgePos === 'top' ? y + BADGE / 2 : p.badgePos === 'bottom' ? y + h - BADGE / 2 : y + h / 2
+      const barY1 = p.badgePos === 'top' ? cy : y
+      const barY2 = p.badgePos === 'bottom' ? cy : y + h
+      items.push({ ...p, y, h, cy, barY1, barY2 })
+      y += h
+    } else {
+      const h = p.size + more(p)
+      const top = y + (p.from ? LABEL_H : 0)
+      const bottom = y + h - (p.to ? LABEL_H : 0) - (p.end ? END_H : 0)
+      const mid = (top + bottom) / 2
+      items.push({
+        ...p,
+        y,
+        h,
+        fromY: y + LABEL_H / 2 + FONT / 2 - 1,
+        toY: y + h - LABEL_H / 2 + FONT / 2 - 1,
+        lineY1: top + 2,
+        lineY2: bottom - 2,
+        pillYs: p.pills.map((_, n) => mid - (p.pills.length * PILL_H) / 2 + n * PILL_H + 2),
+      })
+      y += h
+    }
+  }
+  // 終點：最後一段下車後還要走到目的地時，在欄底畫結束點（最後一段是搭乘時，標誌就在線條最下面）
+  if (build.parts.at(-1)?.end) items.push({ kind: 'end', y: y - END_H / 2 })
+  return { items, height: PAD + body + PAD }
+}
+
+/**
+ * 欄由左到右照 journeys 的順序（排序方式、快速排序、路徑勾選都已套用），和下方卡片同順序；
+ * 時間軸（欄頂、欄底的高低）只看時刻，和欄的左右順序無關。col.i 是索引，點了跳到對應的卡片
+ */
+const columns = computed(() => {
+  const builds = props.journeys.map((j) => buildParts(j))
+  const axis = timeAxis(builds)
+  return props.journeys.map((j, i) => {
+    const { items, height } = place(builds[i], axis[i].body)
+    return {
+      i,
+      items,
+      height,
+      top: axis[i].top,
+      duration: shortDuration(j.TravelMinutes),
+      dep: j.DepartureTime,
+      depMark: dayMark(j.DepartureMinute),
+      arr: j.ArrivalTime,
+      arrMark: dayMark(j.ArrivalMinute),
+      // 轉乘次數分兩行（「轉乘」／「2 次」），各語系的寬度才收得進欄裡；直達只有一行
+      transferLabel: j.TransferCount ? t('diagram.transferLabel') : t('diagram.direct'),
+      transferCount: j.TransferCount ? t('diagram.transferCount', { n: j.TransferCount }) : '',
+      tags: (j.Tags || []).map((tag) => t(`journey.tag.${tag}`)),
+    }
+  })
+})
+
+/** 有任何一欄跨日時，所有欄都保留標示的那一行，欄頂、欄底的文字高度才一致（時間軸不被文字行數打亂） */
+const anyDepMark = computed(() => columns.value.some((c) => c.depMark))
+const anyArrMark = computed(() => columns.value.some((c) => c.arrMark))
+
+/** 換了排序或勾選（欄的順序變了）時捲回最左邊，從第一欄看起 */
+const scroller = ref(null)
+watch(
+  () => props.journeys,
+  () => {
+    if (scroller.value) scroller.value.scrollLeft = 0
+  },
+)
+</script>
+
+<template>
+  <section class="journey-diagram" :aria-label="t('diagram.title')">
+    <div ref="scroller" class="journey-diagram__scroll">
+      <button
+        v-for="col in columns"
+        :key="col.i"
+        type="button"
+        class="journey-diagram__col"
+        :class="{ 'is-active': col.i === active }"
+        :title="col.tags.join('、')"
+        :style="{ marginTop: `${col.top}px` }"
+        @click="emit('select', col.i)"
+      >
+        <span class="jd-duration">{{ col.duration }}</span>
+        <span class="jd-time">{{ col.dep }}<small v-if="anyDepMark">{{ col.depMark || '\u00a0' }}</small></span>
+        <svg :width="COL_W" :height="col.height" :viewBox="`0 0 ${COL_W} ${col.height}`" aria-hidden="true">
+          <template v-for="(it, n) in col.items" :key="n">
+            <!-- 搭乘：路線色線條＋路線標誌 -->
+            <g v-if="it.kind === 'ride'">
+              <title>{{ it.title }}</title>
+              <rect :x="CX - BAR_W / 2" :y="it.barY1" :width="BAR_W" :height="it.barY2 - it.barY1" :rx="BAR_W / 2" :fill="it.color" />
+              <line
+                v-if="it.rail"
+                :x1="CX" :x2="CX" :y1="it.barY1 + 3" :y2="it.barY2 - 3"
+                class="jd-rail" stroke-dasharray="6 5"
+              />
+              <rect
+                v-if="it.rail"
+                :x="CX - it.badgeW / 2" :y="it.cy - BADGE / 2 + 1" :width="it.badgeW" :height="BADGE - 2" rx="4"
+                class="jd-badge" :stroke="it.color"
+              />
+              <circle v-else :cx="CX" :cy="it.cy" :r="BADGE / 2 - 1.5" class="jd-badge" :stroke="it.color" />
+              <text :x="CX" :y="it.cy + it.textSize * 0.36" :font-size="it.textSize" class="jd-badge-text">{{ it.shown ?? it.text }}</text>
+            </g>
+            <!-- 換車：不畫線、留白寫站名（同 JR 東日本）；有步行時中間是灰色虛線＋分鐘數 -->
+            <g v-else-if="it.kind === 'gap'">
+              <text v-if="it.from" :x="CX" :y="it.fromY" :font-size="FONT" class="jd-station">
+                <title>{{ it.fromFull }}</title>{{ it.from }}
+              </text>
+              <template v-if="it.pills.length">
+                <line :x1="CX" :x2="CX" :y1="it.lineY1" :y2="it.lineY2" class="jd-walk" stroke-dasharray="2 4" />
+                <g v-for="(pill, m) in it.pills" :key="m">
+                  <title>{{ pill.title }}</title>
+                  <rect :x="CX - pill.w / 2" :y="it.pillYs[m]" :width="pill.w" height="16" rx="8" class="jd-walk-pill" />
+                  <!-- 走路的灰色小人：assets/icons/walker.webp（打包時內嵌成 base64，換圖直接換檔） -->
+                  <image
+                    :href="walkerIcon"
+                    :x="CX - pill.w / 2 + 6"
+                    :y="it.pillYs[m] + (16 - WALK_ICON_H) / 2"
+                    :width="WALK_ICON_W"
+                    :height="WALK_ICON_H"
+                  />
+                  <text :x="CX - pill.w / 2 + 6 + WALK_ICON_W + 3" :y="it.pillYs[m] + 11.5" font-size="10" class="jd-walk-text">{{ pill.text }}</text>
+                </g>
+              </template>
+              <text v-if="it.to" :x="CX" :y="it.toY" :font-size="FONT" class="jd-station">
+                <title>{{ it.toFull }}</title>{{ it.to }}
+              </text>
+            </g>
+            <circle v-else-if="it.kind === 'end'" :cx="CX" :cy="it.y" r="4.5" class="jd-end" />
+          </template>
+        </svg>
+        <span class="jd-transfer">
+          <span :class="col.transferCount ? 'jd-transfer-label' : 'jd-transfer-count'">{{ col.transferLabel }}</span>
+          <b v-if="col.transferCount" class="jd-transfer-count">{{ col.transferCount }}</b>
+        </span>
+        <span class="jd-time">{{ col.arr }}<small v-if="anyArrMark">{{ col.arrMark || '\u00a0' }}</small></span>
+      </button>
+    </div>
+  </section>
+</template>
