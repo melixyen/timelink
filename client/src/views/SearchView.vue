@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import StationSelect from '@/components/StationSelect.vue'
@@ -168,13 +168,67 @@ const dayBase = computed(() => serviceDays(search.meta))
  * 圖表與卡片都用 search.visibleJourneys，索引一致
  */
 const activeJourney = ref(-1)
-// 重新查詢、換排序或勾掉路徑後索引對不上，取消選中
-watch(() => search.visibleJourneys, () => (activeJourney.value = -1))
+// 重新查詢、換排序或勾掉路徑後索引對不上，取消選中，也不再提供回到圖表
+watch(
+  () => search.visibleJourneys,
+  () => {
+    activeJourney.value = -1
+    backPos.value = null
+  },
+)
+
+/**
+ * 回到路由圖表：點圖表的欄跳到卡片前，記下當時的捲動位置；之後出現回上一頁的箭頭（桌面版在左下角浮動區、手機版在底部列「回到頂端」旁），
+ * 按了捲回原位置（圖表就在畫面上，方便連續來回查）。圖表大半還在畫面上時不顯示（只有必要時才出現）。
+ * 捲動的容器：桌面版是整頁、手機版是 .app-scroll，從卡片往上找第一個會捲動的父層
+ */
+const overviewRef = ref(null)
+const backPos = ref(null)
+const overviewInView = ref(true)
+const showBack = computed(() => !!backPos.value && !overviewInView.value)
+
+function scrollParentOf(el) {
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const oy = getComputedStyle(p).overflowY
+    if ((oy === 'auto' || oy === 'scroll') && p.scrollHeight > p.clientHeight) return p
+  }
+  return document.scrollingElement || document.documentElement
+}
+
+function backToDiagram() {
+  const pos = backPos.value
+  backPos.value = null
+  pos?.el.scrollTo({ top: pos.top, behavior: 'smooth' })
+}
+
+// 圖表（結果總覽）在畫面上的部分有它本身或畫面高度（取小的）的一半以上，就算「看得到」
+let overviewObserver = null
+watch(
+  () => overviewRef.value?.$el,
+  (el) => {
+    overviewObserver?.disconnect()
+    overviewObserver = null
+    overviewInView.value = true
+    if (!el || typeof IntersectionObserver === 'undefined') return
+    overviewObserver = new IntersectionObserver(
+      ([e]) => {
+        const view = e.rootBounds?.height || window.innerHeight
+        overviewInView.value = e.intersectionRect.height >= Math.min(e.boundingClientRect.height, view) / 2
+      },
+      { threshold: Array.from({ length: 11 }, (_, n) => n / 10) },
+    )
+    overviewObserver.observe(el)
+  },
+)
+onBeforeUnmount(() => overviewObserver?.disconnect())
+
 let flashTimer = null
 function goJourney(i) {
   activeJourney.value = i
   const el = document.getElementById(`journey-${i}`)
   if (!el) return
+  const scroller = scrollParentOf(el)
+  backPos.value = { el: scroller, top: scroller.scrollTop }
   el.scrollIntoView({ behavior: 'smooth', block: 'start' })
   document.querySelectorAll('.journey-card.is-flash').forEach((c) => c.classList.remove('is-flash'))
   el.classList.add('is-flash')
@@ -410,7 +464,13 @@ onMounted(async () => {
       </train-alert>
 
       <!-- 路由圖表／路徑（頁籤切換）＋共用的快速排序 -->
-      <ResultOverview v-if="search.journeys.length" :day-base="dayBase" :active="activeJourney" @select="goJourney" />
+      <ResultOverview
+        v-if="search.journeys.length"
+        ref="overviewRef"
+        :day-base="dayBase"
+        :active="activeJourney"
+        @select="goJourney"
+      />
 
       <train-spinner v-if="search.loading" block :text="t('search.loading')" />
       <!-- 查詢失敗（後端回錯誤、連不上）：錯誤提示「出現異常，請稍後再試」，下面是原因；不再同時出現「找不到這個時間內的列車」 -->
@@ -443,5 +503,21 @@ onMounted(async () => {
       @confirm="searchRoutes"
       @clear="searchRoutes([])"
     />
+
+    <!-- 從路由圖表跳到卡片後，回到圖表原位置的箭頭：桌面版在左下角浮動區、手機版在底部列「回到頂端」旁 -->
+    <Teleport defer :to="isMobile ? '#bottom-dock' : '#float-dock'">
+      <transition name="float-pop">
+        <button
+          v-if="showBack"
+          type="button"
+          class="float-btn"
+          :aria-label="t('diagram.back')"
+          :data-tip="t('diagram.back')"
+          @click="backToDiagram"
+        >
+          <train-icon name="arrow-left" :size="18" />
+        </button>
+      </transition>
+    </Teleport>
   </div>
 </template>

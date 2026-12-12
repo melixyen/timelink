@@ -129,7 +129,7 @@ train_ui_frame/
 `<train-spinner text="查詢中…" block />`：`block` 置中佔一行。
 
 ### train-icon
-`<train-icon name="search" size="18" />`，跟著文字顏色。名稱：close、check、minus、plus、caret-down、caret-up、arrow-right、search、swap、clock、route、filter、info、success、warning、error、loading（會旋轉）、menu、globe、sort。要新圖示就在 `train_icon.vue` 的 `PATHS` 加一條 24×24 的線條路徑。
+`<train-icon name="search" size="18" />`，跟著文字顏色。名稱：close、check、minus、plus、caret-down、caret-up、arrow-left、arrow-right、search、swap、clock、route、filter、info、success、warning、error、loading（會旋轉）、menu、globe、sort。要新圖示就在 `train_icon.vue` 的 `PATHS` 加一條 24×24 的線條路徑。
 
 ### train-dropdown
 彈出面板（選單、自訂選擇器）。`#trigger`（slot props `{ open, toggle, visible }`）是觸發區，default slot（`{ close }`）是面板；`v-model` 可選；點外面或 Esc 關閉；`width`：`trigger`（同觸發區寬，預設）、`auto` 或 CSS 寬度；`placement`：bottom-start、bottom-end。面板 class 是 `train-dropdown__panel`，內距與高度由使用端決定。

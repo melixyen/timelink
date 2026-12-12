@@ -92,6 +92,7 @@
   "about.data.api.b": "API của dịch vụ tra cứu được công khai. Các địa chỉ chính:",
   "diagram.title": "Tổng quan tuyến",
   "diagram.hint": "Chạm vào một cột để xem giờ chi tiết của phương án đó",
+  "diagram.back": "Quay lại tổng quan tuyến",
   "diagram.transferLabel": "Chuyển",
   "diagram.transferCount": "{n} lần",
   "diagram.direct": "Đi thẳng",

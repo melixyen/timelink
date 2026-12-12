@@ -1,5 +1,5 @@
 <script setup>
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import LocaleSwitcher from '@/components/LocaleSwitcher.vue'
@@ -7,6 +7,7 @@ import { config } from '@/config'
 import { usePublicInfoStore } from '@/stores/publicInfo'
 import { usePublicStationStore } from '@/stores/publicStation'
 import { usePublicLineStore } from '@/stores/publicLine'
+import { useIsMobile } from '@/utils/media'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -58,14 +59,33 @@ function onPointerDown(e) {
   if (navOpen.value && headerEl.value && !headerEl.value.contains(e.target)) navOpen.value = false
 }
 
+/**
+ * 桌面版的回到頂端：左下角浮動區最上面的白底方形按鈕（手機版用底部列的「回到頂端」）。
+ * 只有必要時才顯示：整頁往下捲超過半個視窗高
+ */
+const isMobile = useIsMobile()
+const pageScrolled = ref(false)
+const showPageTop = computed(() => !isMobile.value && pageScrolled.value)
+
+function onWindowScroll() {
+  pageScrolled.value = window.scrollY > window.innerHeight / 2
+}
+
+function scrollPageTop() {
+  window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+}
+
 onMounted(() => {
   document.addEventListener('keydown', onKeydown)
   document.addEventListener('pointerdown', onPointerDown)
+  window.addEventListener('scroll', onWindowScroll, { passive: true })
+  onWindowScroll()
 })
 
 onBeforeUnmount(() => {
   document.removeEventListener('keydown', onKeydown)
   document.removeEventListener('pointerdown', onPointerDown)
+  window.removeEventListener('scroll', onWindowScroll)
 })
 
 // 公共資料只載入一次，之後切路由不再重新請求
@@ -133,11 +153,35 @@ onMounted(() => {
       </footer>
     </div>
 
+    <!--
+      必要時才出現的小按鈕（例如查詢頁的回到路由圖表）放的位置，各頁用 <Teleport defer> 放進來：
+      桌面版是左下角浮動區 #float-dock（最上面是桌面版的回到頂端；按鈕用 data-tip 顯示右側提示）；
+      手機版不浮動，放在底部列「回到頂端」左邊的 #bottom-dock
+    -->
+    <div id="float-dock" class="float-dock">
+      <!-- 桌面版回到頂端：排在最上面，頁面放進來的按鈕接在下面 -->
+      <transition name="float-pop">
+        <button
+          v-if="showPageTop"
+          type="button"
+          class="float-btn float-btn--light"
+          :aria-label="t('footer.backToTop')"
+          :data-tip="t('footer.backToTop')"
+          @click="scrollPageTop"
+        >
+          <train-icon name="caret-up" :size="18" />
+        </button>
+      </transition>
+    </div>
+
     <!-- 手機模式才顯示：固定在最下方的底部列，回到頂端 -->
     <div class="app-bottom-bar">
-      <train-button size="small" round icon="caret-up" class="back-to-top" @click="scrollToTop">
-        {{ t('footer.backToTop') }}
-      </train-button>
+      <span class="back-to-top-wrap">
+        <span id="bottom-dock" class="bottom-dock"></span>
+        <train-button size="small" round icon="caret-up" class="back-to-top" @click="scrollToTop">
+          {{ t('footer.backToTop') }}
+        </train-button>
+      </span>
     </div>
   </div>
 </template>

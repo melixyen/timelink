@@ -56,6 +56,105 @@ code {
   flex-direction: column;
 }
 
+/*
+ * 左下角浮動區（App.vue 的 #float-dock，桌面版）：各頁用 Teleport 放必要時才出現的小按鈕，平常是空的、不擋點擊。
+ * 距離左、下各 5px；手機版不用浮動區，按鈕放在底部列「回到頂端」旁（#bottom-dock，見下方 @media）
+ */
+.float-dock {
+  position: fixed;
+  left: 5px;
+  bottom: 5px;
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  pointer-events: none;
+}
+
+.float-dock > * {
+  pointer-events: auto;
+}
+
+/* 浮動區的按鈕：32×32，深底色反白圖示 */
+.float-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--train-ui-radius-base);
+  background: var(--train-ui-text-color-primary);
+  color: var(--train-ui-color-white);
+  box-shadow: var(--train-ui-shadow);
+  cursor: pointer;
+}
+
+.float-btn:hover {
+  background: var(--train-ui-color-primary);
+}
+
+/* 白底的（桌面版回到頂端，和手機版「回到頂端」同風格）；固定排在浮動區最上面 */
+.float-btn--light {
+  order: -1;
+  border: 1px solid var(--train-ui-border-color);
+  background: var(--train-ui-bg-color);
+  color: var(--train-ui-text-color-regular);
+}
+
+.float-btn--light:hover {
+  border-color: var(--train-ui-color-primary);
+  background: var(--train-ui-bg-color);
+  color: var(--train-ui-color-primary);
+}
+
+/* 提示（data-tip）：滑鼠移上去或鍵盤聚焦時，在按鈕右邊顯示文字（浮動區在左下角，往右才不會出畫面） */
+.float-btn[data-tip] {
+  position: relative;
+}
+
+.float-btn[data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 8px);
+  padding: 4px 8px;
+  border-radius: var(--train-ui-radius-small);
+  background: var(--train-ui-text-color-primary);
+  color: var(--train-ui-color-white);
+  font-size: var(--train-ui-font-size-xs);
+  line-height: 1.4;
+  white-space: nowrap;
+  box-shadow: var(--train-ui-shadow-light);
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-4px, -50%);
+  transition: opacity var(--train-ui-transition-duration), transform var(--train-ui-transition-duration);
+}
+
+.float-btn[data-tip]:hover::after,
+.float-btn[data-tip]:focus-visible::after {
+  opacity: 1;
+  transform: translate(0, -50%);
+}
+
+.float-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--train-ui-shadow), var(--train-ui-focus-ring);
+}
+
+.float-pop-enter-active,
+.float-pop-leave-active {
+  transition: opacity var(--train-ui-transition-duration), transform var(--train-ui-transition-duration);
+}
+
+.float-pop-enter-from,
+.float-pop-leave-to {
+  opacity: 0;
+  transform: scale(0.6);
+}
+
 /* 底部列（回到頂端）只在手機模式顯示 */
 .app-bottom-bar {
   display: none;
@@ -1924,6 +2023,11 @@ td.time .stops-trigger {
     scroll-behavior: smooth;
   }
 
+  /* 手機版不用左下角浮動區 */
+  .float-dock {
+    display: none;
+  }
+
   .app-bottom-bar {
     flex: 0 0 auto;
     display: flex;
@@ -1940,6 +2044,37 @@ td.time .stops-trigger {
   .app-bottom-bar .back-to-top {
     height: 24px;
     padding: 0 12px;
+  }
+
+  /* 「回到頂端」左邊放必要時才出現的小按鈕（#bottom-dock）；用絕對定位，「回到頂端」維持在正中間 */
+  .back-to-top-wrap {
+    position: relative;
+    display: inline-flex;
+  }
+
+  .bottom-dock {
+    position: absolute;
+    top: 50%;
+    right: calc(100% + 8px);
+    display: flex;
+    gap: 6px;
+    transform: translateY(-50%);
+  }
+
+  .bottom-dock .float-btn {
+    width: 24px;
+    height: 24px;
+    box-shadow: none;
+  }
+
+  /* 提示只給桌面版（觸控點了會卡在畫面上） */
+  .bottom-dock .float-btn[data-tip]::after {
+    display: none;
+  }
+
+  .bottom-dock .float-btn .train-icon {
+    width: 15px;
+    height: 15px;
   }
 
   /* 標題列：品牌與切換鈕同一排，導覽與語言切換收合時不顯示 */

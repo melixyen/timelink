@@ -92,6 +92,7 @@
   "about.data.api.b": "API layanan pencarian terbuka untuk umum. Alamat utamanya:",
   "diagram.title": "Ikhtisar rute",
   "diagram.hint": "Ketuk kolom untuk melihat jadwal rinci rute tersebut",
+  "diagram.back": "Kembali ke ikhtisar rute",
   "diagram.transferLabel": "Pindah",
   "diagram.transferCount": "{n} kali",
   "diagram.direct": "Langsung",

@@ -92,6 +92,7 @@
   "about.data.api.b": "検索サービスの API は公開されています。主なアドレス：",
   "diagram.title": "経路一覧",
   "diagram.hint": "列をタップすると、その経路の詳しい時刻へ移動します",
+  "diagram.back": "経路一覧に戻る",
   "diagram.transferLabel": "乗換",
   "diagram.transferCount": "{n}回",
   "diagram.direct": "直通",

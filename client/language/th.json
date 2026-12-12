@@ -92,6 +92,7 @@
   "about.data.api.b": "API ของบริการค้นหาเปิดให้ใช้งานทั่วไป ที่อยู่หลัก:",
   "diagram.title": "ภาพรวมเส้นทาง",
   "diagram.hint": "แตะคอลัมน์เพื่อไปยังตารางเวลาของเส้นทางนั้น",
+  "diagram.back": "กลับไปที่ภาพรวมเส้นทาง",
   "diagram.transferLabel": "ต่อรถ",
   "diagram.transferCount": "{n} ครั้ง",
   "diagram.direct": "ไม่ต่อ",

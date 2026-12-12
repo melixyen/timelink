@@ -92,6 +92,7 @@
   "about.data.api.b": "查詢服務的 API 公開提供，主要網址如下。",
   "diagram.title": "路由圖表",
   "diagram.hint": "點一欄可跳到該組合的詳細時刻",
+  "diagram.back": "回到路由圖表",
   "diagram.transferLabel": "轉乘",
   "diagram.transferCount": "{n} 次",
   "diagram.direct": "直達",

@@ -92,6 +92,7 @@
   "about.data.api.b": "查询服务的 API 公开提供，主要网址如下。",
   "diagram.title": "路由图表",
   "diagram.hint": "点一栏可跳到该组合的详细时刻",
+  "diagram.back": "回到路由图表",
   "diagram.transferLabel": "转乘",
   "diagram.transferCount": "{n} 次",
   "diagram.direct": "直达",

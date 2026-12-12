@@ -1,7 +1,7 @@
 <script setup>
 /**
  * 線條圖示（24×24 viewBox，跟著文字顏色）。
- * name：close、check、minus、plus、caret-down、caret-up、arrow-right、search、swap、clock、
+ * name：close、check、minus、plus、caret-down、caret-up、arrow-left、arrow-right、search、swap、clock、
  *       route、filter、info、success、warning、error、loading、menu、globe、sort
  */
 import { computed } from 'vue'
@@ -18,6 +18,7 @@ const PATHS = {
   plus: 'M12 6v12M6 12h12',
   'caret-down': 'M7 10l5 5 5-5',
   'caret-up': 'M7 14l5-5 5 5',
+  'arrow-left': 'M19 12H5M11 6l-6 6 6 6',
   'arrow-right': 'M5 12h14M13 6l6 6-6 6',
   search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4',
   swap: 'M7 4v15M3.5 7.5L7 4l3.5 3.5M17 20V5M13.5 16.5L17 20l3.5-3.5',

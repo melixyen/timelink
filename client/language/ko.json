@@ -92,6 +92,7 @@
   "about.data.api.b": "조회 서비스의 API는 공개되어 있습니다. 주요 주소:",
   "diagram.title": "경로 한눈에 보기",
   "diagram.hint": "열을 누르면 해당 경로의 상세 시각으로 이동합니다",
+  "diagram.back": "경로 한눈에 보기로 돌아가기",
   "diagram.transferLabel": "환승",
   "diagram.transferCount": "{n}회",
   "diagram.direct": "직통",

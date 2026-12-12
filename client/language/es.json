@@ -92,6 +92,7 @@
   "about.data.api.b": "La API del servicio de búsqueda es pública. Direcciones principales:",
   "diagram.title": "Resumen de rutas",
   "diagram.hint": "Toca una columna para ir a sus horarios",
+  "diagram.back": "Volver al resumen de rutas",
   "diagram.transferLabel": "Cambios",
   "diagram.transferCount": "{n}",
   "diagram.direct": "Directo",

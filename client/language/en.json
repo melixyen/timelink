@@ -92,6 +92,7 @@
   "about.data.api.b": "The search API is open to the public. Main endpoints:",
   "diagram.title": "Route overview",
   "diagram.hint": "Tap a column to jump to its timetable",
+  "diagram.back": "Back to route overview",
   "diagram.transferLabel": "Transfers",
   "diagram.transferCount": "{n}",
   "diagram.direct": "Direct",
