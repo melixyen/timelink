@@ -7,6 +7,7 @@ import JourneyCard from '@/components/JourneyCard.vue'
 import RouteFilter from '@/components/RouteFilter.vue'
 import RoutePicker from '@/components/RoutePicker.vue'
 import QuickSort from '@/components/QuickSort.vue'
+import HomeHero from '@/components/HomeHero.vue'
 import { usePublicStationStore } from '@/stores/publicStation'
 import { usePublicLineStore } from '@/stores/publicLine'
 import { byOptions, sortOptions, useSearchStore, weekNames } from '@/stores/search'
@@ -22,6 +23,12 @@ const search = useSearchStore()
 
 const form = search.form
 const pickerOpen = ref(false)
+
+/**
+ * 首頁主視覺：還沒查詢時才顯示（查出結果後讓位給結果）。
+ * 帶起訖站的分享網址一進來就會查詢，也不顯示，免得閃一下就消失
+ */
+const showHero = computed(() => !search.searched && !(route.query.a && route.query.b))
 
 /**
  * 手機模式：查詢結果出來後，查詢面板收成一行（起訖站）＋左上角的展開鈕；
@@ -219,7 +226,9 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="page search-page">
+  <div class="page search-page" :class="{ 'has-hero': showHero }">
+    <HomeHero v-if="showHero" />
+
     <!-- 手機模式：查出結果後查詢面板收成一列（起訖站）＋左上角展開鈕 -->
     <div class="query-panel" :class="{ 'is-collapsed': panelCollapsed }">
       <transition name="panel-slide">

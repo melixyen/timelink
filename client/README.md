@@ -24,6 +24,8 @@ npm run preview  # 預覽建置結果
 使用 **hash 模式**（`createWebHashHistory`），適合直接丟到靜態主機（沒有 rewrite 規則）：
 
 - 網址形如 `index.html#/search?a=TRA-1000&b=TRTC-BR22`
+- 首頁 `#/` 就是軌道運輸的時刻檢索：`/search` 路由設了 `alias: '/'`，兩個網址顯示同一個 `SearchView`；查詢後網址改成 `#/search?…` 也不會重建頁面
+- 換頁回到頂端以路由名稱判斷（`/` 與 `/search` 同名，不算換頁）；說明頁帶 `?s=<節>` 時由頁面自己捲到那一節
 - 進入頁面只載入一次，之後只切換 `#hash`，不會重新下載整包檔案
 
 ## 打包後的路徑（base）
@@ -232,21 +234,26 @@ client/
 │  │  ├─ publicLine.js      路線清單與路線站序（載入一次共用、站序有快取）
 │  │  └─ search.js         查詢條件與查詢結果（Pinia）
 │  ├─ components/
+│  │  ├─ HomeHero.vue      首頁主視覺（標題、支援的營運單位、發車看板時鐘、說明連結）
 │  │  ├─ StationSelect.vue 可搜尋的車站下拉選單
 │  │  ├─ JourneyCard.vue   組合結果卡片（區段／時刻／車站／資訊／路線）
 │  │  ├─ TrainStopsModal.vue 列車停靠站與時刻視窗（點「列車時刻」「列車資訊」欄開啟）
 │  │  ├─ RouteFilter.vue   路徑勾選與最快 1／2／3 切換
 │  │  └─ LocaleSwitcher.vue 語言切換選單
-│  ├─ views/               HomeView / SearchView / StationsView / LinesView
+│  ├─ views/               SearchView / BusView / AboutView / StationsView / LinesView
 │  └─ utils/format.js      時間、顏色格式化與多語系名稱欄位挑選
 └─ .gitignore              client/ 層次往下的忽略規則
 ```
 
 ## 頁面
 
-- `/` 說明：功能與資料來源說明
-- `/search` 時刻表：出發站／到達站、乘車時間、星期幾、出發或到達時刻、排序、不搭的列車；
-  結果依接軌時刻的呈現方式列出每一種組合（區段、列車時刻、車站、列車資訊、路線資訊），上方可勾選路徑
+- `/`（＝`/search`）軌道運輸（導覽列名稱，英文 Railway）時刻檢索：出發站／到達站、乘車時間、星期幾、出發或到達時刻、排序、不搭的列車；
+  結果依接軌時刻的呈現方式列出每一種組合（區段、列車時刻、車站、列車資訊、路線資訊），上方可勾選路徑。
+  還沒查詢、網址也沒帶起訖站時，上方顯示主視覺 `HomeHero`，查詢面板疊在它下緣；查詢後主視覺收起
+- `/bus` 公車客運（英文 Bus）：預留給未來的公車、客運查詢，目前只顯示「正在施工中」（`bus.wip`），色系沿用 Train UI Frame
+- `/about` 說明：分節（快速開始、查詢條件、兩種模式、看懂結果、進階功能、資料與服務），
+  左側目錄（手機改成橫向捲動）、可用關鍵字篩選並標出符合的字；`?s=<節 id>` 直接跳到那一節，可分享。
+  文字在語系檔 `about.*`，各節的項目清單在 `AboutView.vue` 的 `SECTIONS`
 - `/stations` 車站：全部車站清單，可搜尋
 - `/lines` 路線：全部路線清單，可展開站序
 

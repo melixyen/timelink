@@ -14,11 +14,13 @@ const publicInfo = usePublicInfoStore()
 const publicStation = usePublicStationStore()
 const publicLine = usePublicLineStore()
 
+// 首頁（/）就是軌道運輸的時刻檢索；公車客運是預留的專區；說明在 /about
 const navItems = [
-  { to: '/', labelKey: 'nav.home' },
   { to: '/search', labelKey: 'nav.search' },
+  { to: '/bus', labelKey: 'nav.bus' },
   { to: '/stations', labelKey: 'nav.stations' },
   { to: '/lines', labelKey: 'nav.lines' },
+  { to: '/about', labelKey: 'nav.home' },
 ]
 
 // 手機模式：導覽列與語言切換預設收合，點了才展開（切換路由、按 Esc、點選單外面都會收合）
@@ -36,8 +38,9 @@ function scrollToTop() {
   scrollEl.value?.scrollTo({ top: 0 })
 }
 
+// 用路由名稱判斷換頁：首頁 / 是 /search 的別名，查詢後網址變成 /search?… 不算換頁
 watch(
-  () => route.path,
+  () => route.name,
   () => {
     navOpen.value = false
     // 換頁直接回到頂端（不要滑動動畫）；桌面版由 router 的 scrollBehavior 處理整頁捲動

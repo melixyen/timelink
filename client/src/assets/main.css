@@ -1410,29 +1410,285 @@ td.time .stops-trigger {
   font-weight: 600;
 }
 
-.help-list {
-  margin: 8px 0 0;
-  padding-left: 20px;
+/*
+ * 使用說明（views/AboutView.vue）：頁首（標題、搜尋、開始查詢）＋目錄（桌面在左側黏住，手機在上方左右滑）＋各節說明
+ */
+.about-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 420px);
+  gap: 12px 28px;
+  align-items: end;
+  padding: 24px 28px;
+  border-radius: var(--radius);
+  background: linear-gradient(135deg, var(--train-ui-color-primary-light-9), var(--card));
+  border: 1px solid var(--border);
 }
 
-.help-list li {
-  margin-bottom: 6px;
+.about-head h1 {
+  margin: 0 0 6px;
+  font-size: 28px;
+  color: var(--train-ui-color-primary-active);
 }
 
-.quick-links {
+.about-head p {
+  margin: 0;
+  color: var(--train-ui-text-color-regular);
+}
+
+.about-head__tools {
   display: flex;
   gap: 10px;
-  flex-wrap: wrap;
-  margin-top: 14px;
+  align-items: center;
 }
 
-.api-line {
+.about-search {
+  flex: 1;
+  min-width: 0;
+}
+
+.about-head__count {
+  grid-column: 1 / -1;
   font-size: var(--train-ui-font-size-sm);
   color: var(--muted);
 }
 
-.home-page p:first-child {
-  margin-top: 0;
+.about-layout {
+  display: grid;
+  grid-template-columns: 210px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+/* 搜尋中不顯示目錄：內容佔滿 */
+.about-layout:not(:has(.about-toc)) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.about-toc {
+  position: sticky;
+  top: 76px;
+  display: grid;
+  gap: 2px;
+  padding: 12px 8px;
+  border-radius: var(--radius);
+  background: var(--card);
+  border: 1px solid var(--border);
+}
+
+.about-toc__title {
+  padding: 2px 10px 8px;
+  font-size: var(--train-ui-font-size-xs);
+  letter-spacing: 0.12em;
+  color: var(--muted);
+}
+
+.about-toc__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--train-ui-radius-base);
+  background: transparent;
+  color: var(--train-ui-text-color-regular);
+  font: inherit;
+  font-size: var(--train-ui-font-size-base);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--train-ui-transition-duration) var(--train-ui-transition-ease);
+}
+
+.about-toc__item:hover {
+  background: var(--train-ui-fill-color-light);
+}
+
+.about-toc__item.is-active {
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.about-toc__item:focus-visible {
+  outline: none;
+  box-shadow: var(--train-ui-focus-ring);
+}
+
+.about-body {
+  display: grid;
+  gap: 16px;
+}
+
+.about-sec {
+  scroll-margin-top: 76px;
+  padding: 20px 24px;
+  border-radius: var(--radius);
+  background: var(--card);
+  border: 1px solid var(--border);
+  box-shadow: var(--train-ui-shadow-light);
+}
+
+.about-sec__title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 14px;
+  font-size: var(--train-ui-font-size-xl);
+}
+
+.about-sec__icon {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+/* 快速開始：編號步驟 */
+.about-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.about-steps li {
+  display: flex;
+  gap: 12px;
+  padding: 14px;
+  border-radius: var(--train-ui-radius-large);
+  background: var(--train-ui-fill-color-light);
+}
+
+.about-steps__no {
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--train-ui-color-white);
+  font-weight: 700;
+}
+
+.about-steps h3 {
+  margin: 2px 0 4px;
+  font-size: var(--train-ui-font-size-md);
+}
+
+.about-steps p {
+  margin: 0;
+  font-size: var(--train-ui-font-size-base);
+  color: var(--train-ui-text-color-regular);
+}
+
+/* 說明項目：標題＋內文，項目之間細線分隔 */
+.about-items {
+  margin: 0;
+}
+
+.about-item {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: 4px 18px;
+  padding: 12px 0;
+  border-top: 1px solid var(--train-ui-border-color-lighter);
+}
+
+.about-item:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.about-item dt {
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.about-item dd {
+  margin: 0;
+  color: var(--train-ui-text-color-regular);
+}
+
+.about-item dd p {
+  margin: 0;
+}
+
+.about-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-top: 8px !important;
+  font-size: var(--train-ui-font-size-sm);
+}
+
+/* API 網址很長，手機上要能折行，不撐出橫向捲動 */
+.about-links code {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.about-page mark {
+  background: color-mix(in srgb, var(--train-ui-color-warning) 32%, transparent);
+  color: inherit;
+  border-radius: 2px;
+  padding: 0 1px;
+}
+
+@media (max-width: 768px) {
+  .about-head {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 18px 16px;
+  }
+
+  .about-head h1 {
+    font-size: 24px;
+  }
+
+  .about-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  /* 手機：目錄改成上方一列左右滑的分頁 */
+  .about-toc {
+    position: static;
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    padding: 6px;
+    scrollbar-width: none;
+  }
+
+  .about-toc::-webkit-scrollbar {
+    display: none;
+  }
+
+  .about-toc__title {
+    display: none;
+  }
+
+  .about-toc__item {
+    width: auto;
+    flex: 0 0 auto;
+    white-space: nowrap;
+    padding: 6px 12px;
+    font-size: var(--train-ui-font-size-sm);
+  }
+
+  .about-sec {
+    scroll-margin-top: 12px;
+    padding: 16px 14px;
+  }
+
+  .about-item {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 @media (max-width: 640px) {
@@ -1668,4 +1924,256 @@ td.time .stops-trigger {
 /* 查詢失敗：結果區的錯誤提示 */
 .search-failure {
   margin: 12px 0;
+}
+
+/*
+ * 首頁主視覺（components/HomeHero.vue）：主色漸層底、車站發車看板風格的現在時刻、鐵軌與各營運單位代表色的路線條。
+ * 半透明的白、黑用 color-mix 從 --train-ui-* 變數調，不寫死色碼；路線色來自後端資料
+ */
+.home-hero {
+  --hero-fg: var(--train-ui-color-white);
+  --hero-soft: color-mix(in srgb, var(--train-ui-color-white) 16%, transparent);
+  --hero-line: color-mix(in srgb, var(--train-ui-color-white) 38%, transparent);
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius);
+  color: var(--hero-fg);
+  background:
+    radial-gradient(circle at 85% 20%, color-mix(in srgb, var(--train-ui-color-white) 18%, transparent) 0, transparent 45%),
+    linear-gradient(135deg, var(--train-ui-color-primary-active) 0%, var(--train-ui-color-primary) 60%, var(--train-ui-color-primary-hover) 100%);
+  /* 下緣留給鐵軌與疊上來的查詢面板（變數定義在 .search-page.has-hero） */
+  padding: 30px 32px calc(var(--hero-overlap) + var(--hero-track-gap) + 40px);
+  box-shadow: var(--train-ui-shadow);
+}
+
+.home-hero__inner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 24px 32px;
+  align-items: center;
+}
+
+.home-hero__eyebrow {
+  margin: 0;
+  font-size: var(--train-ui-font-size-sm);
+  letter-spacing: 0.12em;
+  opacity: 0.85;
+}
+
+.home-hero__title {
+  margin: 6px 0 10px;
+  font-size: clamp(26px, 3.6vw, 38px);
+  line-height: 1.25;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.home-hero__lead {
+  margin: 0;
+  max-width: 40em;
+  opacity: 0.92;
+}
+
+.home-hero__systems {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.home-hero__systems li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 12px 3px 8px;
+  border-radius: var(--train-ui-radius-round);
+  background: var(--hero-soft);
+  font-size: var(--train-ui-font-size-sm);
+  white-space: nowrap;
+}
+
+.home-hero__systems .dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--hero-fg);
+  box-shadow: 0 0 0 2px var(--hero-fg);
+}
+
+.home-hero__help {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 16px;
+  color: var(--hero-fg);
+  font-size: var(--train-ui-font-size-sm);
+  text-underline-offset: 3px;
+}
+
+.home-hero__help:hover {
+  opacity: 0.85;
+}
+
+/* 發車看板：深底、琥珀色字、翻牌格 */
+.home-hero__board {
+  min-width: 230px;
+  padding: 14px 18px 12px;
+  border-radius: var(--train-ui-radius-large);
+  background: var(--train-ui-text-color-primary);
+  box-shadow: var(--train-ui-shadow-dark);
+  text-align: center;
+}
+
+.home-hero__board .board-label {
+  font-size: var(--train-ui-font-size-xs);
+  letter-spacing: 0.2em;
+  color: color-mix(in srgb, var(--train-ui-color-white) 70%, transparent);
+}
+
+.home-hero__board .board-time {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin: 8px 0 6px;
+  font-family: var(--train-ui-font-family-mono);
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--train-ui-color-warning);
+  font-variant-numeric: tabular-nums;
+}
+
+.home-hero__board .flap {
+  position: relative;
+  display: inline-block;
+  width: 1.05em;
+  margin: 0 2px;
+  padding: 0.14em 0;
+  border-radius: var(--train-ui-radius-small);
+  background: color-mix(in srgb, var(--train-ui-color-white) 9%, transparent);
+}
+
+/* 翻牌中間的分隔線 */
+.home-hero__board .flap::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  border-top: 1px solid color-mix(in srgb, var(--train-ui-text-color-primary) 80%, transparent);
+}
+
+.home-hero__board .sep {
+  margin: 0 2px;
+}
+
+.home-hero__board .board-week {
+  font-size: var(--train-ui-font-size-sm);
+  color: var(--hero-fg);
+  opacity: 0.85;
+}
+
+/* 泰文字母拉開字距會斷開聲調符號，泰文介面不加字距 */
+html:lang(th) .home-hero__board .board-label,
+html:lang(th) .home-hero__eyebrow {
+  letter-spacing: 0;
+}
+
+/* 鐵軌：枕木（虛線）＋各營運單位代表色連成的路線條；放在查詢面板上緣之上，整條看得到 */
+.home-hero__track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--hero-overlap) + var(--hero-track-gap));
+  display: flex;
+  height: 6px;
+  background: var(--hero-line);
+}
+
+.home-hero__track::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 10px;
+  height: 8px;
+  background: repeating-linear-gradient(90deg, var(--hero-line) 0 3px, transparent 3px 16px);
+  border-top: 2px solid var(--hero-line);
+  border-bottom: 2px solid var(--hero-line);
+}
+
+.home-hero__track span {
+  flex: 1;
+}
+
+/* 查詢面板疊在主視覺下緣，像從看板延伸出來的查詢窗；--hero-overlap 疊多深、--hero-track-gap 鐵軌與面板的間距 */
+.search-page.has-hero {
+  --hero-overlap: 52px;
+  --hero-track-gap: 14px;
+}
+
+.search-page.has-hero .query-panel {
+  position: relative;
+  z-index: 1;
+  margin-top: calc(-1 * var(--hero-overlap));
+  padding: 0 20px;
+}
+
+@media (max-width: 768px) {
+  .search-page.has-hero {
+    --hero-overlap: 36px;
+    --hero-track-gap: 10px;
+  }
+
+  .home-hero {
+    padding: 20px 18px calc(var(--hero-overlap) + var(--hero-track-gap) + 32px);
+  }
+
+  .home-hero__inner {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  .home-hero__lead {
+    font-size: var(--train-ui-font-size-base);
+  }
+
+  /* 手機：營運單位一列左右滑，不佔高度 */
+  .home-hero__systems {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    margin-top: 12px;
+    padding-bottom: 2px;
+    scrollbar-width: none;
+  }
+
+  .home-hero__systems::-webkit-scrollbar {
+    display: none;
+  }
+
+  .home-hero__help {
+    margin-top: 12px;
+  }
+
+  /* 手機：看板改成一列（標籤、時刻、星期） */
+  .home-hero__board {
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 14px;
+  }
+
+  .home-hero__board .board-time {
+    margin: 0;
+    font-size: 26px;
+  }
+
+  .search-page.has-hero .query-panel {
+    margin-top: calc(-1 * var(--hero-overlap));
+    padding: 0 8px;
+  }
 }

@@ -2,19 +2,31 @@ import { createRouter, createWebHashHistory } from 'vue-router'
 import { watch } from 'vue'
 import { i18n, t } from '@/i18n'
 import { config } from '@/config'
+import SearchView from '@/views/SearchView.vue'
 
+// 首頁就是時刻檢索：/search 帶 alias '/'，一進網站就能查詢（網址保持乾淨，按「尋找」後才換成 #/search?…，可分享）。
+// 同一個路由紀錄：從 / 查詢後換到 /search 不會重新載入頁面，導覽列的「時刻檢索」在 / 也標成目前頁面。
+// 首頁直接打包進主程式（少一次載入），其他頁面延後載入
 const routes = [
   {
-    path: '/',
-    name: 'home',
-    component: () => import('@/views/HomeView.vue'),
-    meta: { titleKey: 'nav.home' },
+    path: '/search',
+    alias: '/',
+    name: 'search',
+    component: SearchView,
+    meta: { titleKey: 'nav.search' },
   },
   {
-    path: '/search',
-    name: 'search',
-    component: () => import('@/views/SearchView.vue'),
-    meta: { titleKey: 'nav.search' },
+    // 公車客運專區（預留，目前施工中）
+    path: '/bus',
+    name: 'bus',
+    component: () => import('@/views/BusView.vue'),
+    meta: { titleKey: 'nav.bus' },
+  },
+  {
+    path: '/about',
+    name: 'about',
+    component: () => import('@/views/AboutView.vue'),
+    meta: { titleKey: 'nav.home' },
   },
   {
     path: '/stations',
@@ -43,7 +55,8 @@ const router = createRouter({
   // 進入頁面只載入一次，之後只切換 #hash 路由
   history: createWebHashHistory(),
   routes,
-  scrollBehavior: () => ({ top: 0 }),
+  // 換頁回到頂端；說明頁帶 ?s=（目錄跳到某一節）時由頁面自己捲動，這裡不要拉回頂端
+  scrollBehavior: (to) => (to.name === 'about' && to.query.s ? false : { top: 0 }),
 })
 
 router.afterEach((to) => applyTitle(to))
