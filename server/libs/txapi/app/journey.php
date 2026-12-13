@@ -1489,8 +1489,9 @@ function appJourneyPickAt(array $all, array $diverse, array $diversity, $back, c
         $j['_slow'] = false;
         $keep[] = $j;
     }
-    return [$keep, ['Fastest' => $first['_sig'], 'FewestTransfers' => $fewest['_sig'], 'ShortestTime' => $shortest['_sig']]
-                   + ($cheapest !== null ? ['Cheapest' => $cheapest['_sig']] : []), $must];
+    // 最便宜（Cheapest）不在這裡指定代表：由 appJourneyBest 從最後列出的班次裡挑票價最低的（Melix 2026-12：「省」是最便宜排序的第一名，
+    // 同價的都標；接近時刻的最便宜那班仍附上當候選，但比它便宜、因其他保底列出的班次（例如只搭區間車最快）才是最便宜）
+    return [$keep, ['Fastest' => $first['_sig'], 'FewestTransfers' => $fewest['_sig'], 'ShortestTime' => $shortest['_sig']], $must];
 }
 
 /** 7. 排序方式（sort 參數；late＝抵達時刻模式、末班沒給 sort 時）：最少轉乘以外，慢的方案（_slow）排在後面 */

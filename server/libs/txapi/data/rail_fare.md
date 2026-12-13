@@ -118,4 +118,5 @@ railFare('AFR', '360', '378', 5);          // 阿里山林業鐵路 嘉義→阿
 輸出：方案的 `Fare` ＝ `{Total, Complete, Segments}`，`Segments[]` ＝ `{Legs（Legs[] 的位置）, System, From, To, Tier, TierName, Price, Note}`；
 每個搭乘段帶 `FareSegment`（屬於第幾個計費段）。有一段查不到（`Price`＝null）時 `Total`＝null、`Complete`＝false。
 `journeys` 的 `sort=fare`（最便宜）依 `Total` 由低到高排，查不到的排最後；最便宜的方案標 `Cheapest`（票價合計相同的並列也都標；全部查不到時不標；
-`search_time` 在接近查詢時刻的班次裡挑，同最少轉乘、最短行車時間）。
+`search_time` 也是在最後列出的班次裡挑票價最低的，不限接近查詢時刻：「省」＝最便宜排序的第一名，同價的都標、貴的不標；
+接近查詢時刻的班次裡最便宜的那班另外一定附上當候選）。
