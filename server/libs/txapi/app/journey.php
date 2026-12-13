@@ -1159,7 +1159,8 @@ function appJourneyFixedRoutes($param, $extra)
 //      RAPTOR 在臺鐵、高鐵（有每班車的時刻）才有價值
 //   3. 合併去重複：同一組班次（_sig）只留一個 → appJourneyPoolAdd（1、2 加入時就做）
 //   4. 篩選：互不支配 → appJourneyPareto；明顯繞遠 → appJourneySlowMark
-//   5. 保底：各排除條件最快 → appJourneyDiverse；各走法類別最快 → appJourneyCategoryPicks
+//   5. 保底：各排除條件最快 → appJourneyDiverse；各走法類別最快 → appJourneyCategoryPicks；
+//      生活圈內的最短距離、轉乘樞紐 → appLocalDivRoutes、appLocalDivPicks（localdiv.php，旅客模式也套用）
 //   6. search_time：只留各組合條件最接近時刻的那班 → appJourneyPickAt
 //   7. 排序、標籤、輸出 → appJourneySortCmp、appJourneyBest、appJourneyShown、appJourneyTag、appJourneyFinal、appJourneysData
 
@@ -1642,6 +1643,8 @@ function appJourneysCompute(array $q)
     foreach ($fixed ?? appCoreRoutesCached($m, $from, $to, $opt) as $r) {
         $routes[$r['route']] = $r;
     }
+    // 生活圈內的多元性保底（appLocalDivRoutes：最短距離、轉乘樞紐）：要保底的路由，清單沒有的最短距離路線補進去一起串接。指定路由、經由時不套用
+    $localDiv = $fixed === null && empty(($q['opt'] ?? [])['via']) ? appLocalDivRoutes($m, $from, $to, $routes, ($q['opt'] ?? [])['max_transfers'] ?? null) : [];
     // 串接時依條件分開做互不支配：使用者的條件再加上不搭對號、不搭高鐵、都不搭（保底與旅客模式各條件的候選）
     $modes = array_values(array_unique([$extra, $extra | 1, $extra | 2, $extra | 3]));
     // RAPTOR 直接在時刻上搜尋、不經過路由，套不上「經由某站」（via）：指定 via 時不跑（與路網主幹相同），只用符合條件的路由
@@ -1723,6 +1726,17 @@ function appJourneysCompute(array $q)
         $keep = $at[0];
         $catPick = [];
     }
+    // 生活圈內的多元性保底：每條保底路由最好的一班（研究模式在時段內、旅客模式最接近時刻）一定列出，帶 LocalPick
+    $localPick = [];
+    $kept = array_flip(array_column($keep, '_sig'));
+    foreach (appLocalDivPicks($all, $localDiv, $repCmp) as $sig => list($j, $kind)) {
+        $localPick[$sig] = $kind;
+        if (!isset($kept[$sig])) {
+            $j['_slow'] = $at === null && $j['TravelMinutes'] > $slowOver;
+            $keep[] = $j;
+            $kept[$sig] = true;
+        }
+    }
     // 7. 排序、標籤、輸出（search_time：各排序的代表就是選進來的第一名）；最便宜的標籤與排序要先有分段票價
     $keep = array_map('appFareAttach', $keep);
     $best = appJourneyBest($keep, $all, $diverse, $back, $repCmp);
@@ -1730,7 +1744,7 @@ function appJourneysCompute(array $q)
         $best[$tag] = $sig;
     }
     usort($keep, appJourneySortCmp()[$sort]);
-    $keep = appJourneyShown($keep, $best, $catPick + ($at[2] ?? []), $limit);
+    $keep = appJourneyShown($keep, $best, $catPick + ($at[2] ?? []) + $localPick, $limit);
     $raptorAdded = array_values(array_map(function ($j) { return $j['DepartureTime'] . '→' . $j['ArrivalTime']; },
         array_filter($keep, function ($j) { return !empty($j['_raptor']); })));
     // search_time 的抵達時刻模式：Fastest 是最晚出發的那班（appJourneyPickAt 用 $repCmp 挑），並列依出發時刻
@@ -1741,7 +1755,8 @@ function appJourneysCompute(array $q)
         $off = $j['_off'] ?? 0;
         unset($j['_week'], $j['_off']);
         $d = &appRouterData($jw);
-        $j = appJourneyFinal($d, $j, $withStops, ['Week' => $jw] + (isset($catPick[$j['_sig']]) ? ['CategoryPick' => true] : []));
+        $j = appJourneyFinal($d, $j, $withStops, ['Week' => $jw] + (isset($catPick[$j['_sig']]) ? ['CategoryPick' => true] : [])
+                                                        + (isset($localPick[$j['_sig']]) ? ['LocalPick' => $localPick[$j['_sig']]] : []));
         unset($d);
         if ($off && $withStops) {
             foreach ($j['Legs'] as &$l) {

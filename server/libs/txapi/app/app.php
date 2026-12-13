@@ -31,6 +31,7 @@ require_once __DIR__ . '/routing.php';
 require_once __DIR__ . '/indexroute.php';   // 綜合指數找路（生活圈端與短程查詢）
 require_once __DIR__ . '/supplement.php';
 require_once __DIR__ . '/trunk.php';
+require_once __DIR__ . '/localdiv.php';   // 生活圈內的多元性保底（最短距離、轉乘樞紐）
 require_once __DIR__ . '/journey.php';
 require_once __DIR__ . '/line.php';
 require_once __DIR__ . '/fare.php';
