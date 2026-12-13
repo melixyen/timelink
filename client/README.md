@@ -271,7 +271,7 @@ client/
   欄由左到右和下方卡片同順序（依排序方式、快速排序、路徑勾選），時間軸的高低只看時刻、和左右順序無關；
   快速排序用排序小圖示代替標題，「預設／最早到／時間短／懶得轉／最便宜」用簡短輕鬆的字（`diagram.sort.*`，各語系都要短、避免撐寬，
   滑鼠移上去顯示完整名稱）；換順序時圖表捲回最左邊。
-  欄底票價下面是排序標籤（同 JR 東日本 app 的「早／楽／安」）：後端標的代表方案（`Tags` 的 Fastest／ShortestTime／FewestTransfers／Cheapest），
+  欄底票價下面是排序標籤（同 JR 東日本 app 的「早／楽／安」）：後端的 `Tags`（Fastest／ShortestTime／FewestTransfers／Cheapest；同 JR，並列最佳的後端也都標），
   一個字或三個英文字母＋顏色（`diagram.badge.*`：中文 早／快／懶／省、日文 早／短／楽／安、其他語系用英文 Ely／Fst／Non／Chp；旅客模式以抵達為準時 Fastest 是最晚出發：晚／遅／Lat），
   顏色沿用日本轉乘 app 的慣用色（最早到 藍、懶得轉 綠、最便宜 橘，時間短用紫色）；英文縮寫用 Arial（沒有時退回 Helvetica、Roboto），字距收緊後依實際寬度 `scaleX` 縮成和一個中文字一樣寬，
   滑鼠移上去（`title`）顯示完整名稱；一列最多三個，所有欄保留同樣的列數。「最便宜」依後端的分段票價合計 `Fare.Total` 由低到高（查不到票價的排最後，同後端 `sort=fare`；後端標 `Cheapest` 的方案是代表，並列時排最前面），

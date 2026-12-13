@@ -145,11 +145,11 @@ foreach ($doc['cases'] as $c) {
     $sec = microtime(true) - $tc;
     $secAll += $sec;
     $got = ['fastest' => null, 'shortest' => null, 'fewest' => null];
-    foreach ($data['journeys'] as $j) {
-        foreach (['Fastest' => 'fastest', 'ShortestTime' => 'shortest', 'FewestTransfers' => 'fewest'] as $tag => $k) {
-            if (in_array($tag, $j['Tags'], true)) {
-                $got[$k] = $pick($j);
-            }
+    // 代表方案用 picks（Tags 並列最佳的也標，不一定是代表方案）
+    $picks = (array) $data['picks'];
+    foreach (['Fastest' => 'fastest', 'ShortestTime' => 'shortest', 'FewestTransfers' => 'fewest'] as $tag => $k) {
+        if (isset($picks[$tag])) {
+            $got[$k] = $pick($data['journeys'][$picks[$tag]]);
         }
     }
     // 代表方案（appJourneyRepCmp）：出發時刻模式最早到達、抵達時刻模式最晚出發（Fastest 標籤一律是最早到達）

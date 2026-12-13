@@ -353,7 +353,7 @@ const columns = computed(() => {
 })
 
 /**
- * 欄底的排序標籤（同 JR 東日本 app 的「早／楽／安」）：後端標的代表方案（Tags），一個字（中文、日文）或三個英文字母＋顏色，
+ * 欄底的排序標籤（同 JR 東日本 app 的「早／楽／安」）：後端的 Tags（並列最佳的也都標），一個字（中文、日文）或三個英文字母＋顏色，
  * 順序同快速排序；滑鼠移上去（title）顯示完整名稱。文字在 diagram.badge.*，顏色在 main.css 的 .jd-badge-tag--<標籤>
  */
 const BADGE_TAGS = ['Fastest', 'ShortestTime', 'FewestTransfers', 'Cheapest']

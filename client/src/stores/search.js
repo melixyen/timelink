@@ -203,7 +203,7 @@ export const useSearchStore = defineStore('search', () => {
     const cmp = quickCompare(mode, slowOver.value)
     if (!cmp) return list
     // 一律只排序、不過濾：主要準則都一樣時（例如全部直達）仍依次要準則排；
-    // 完全並列時，後端標記為該準則代表的方案排在最前面
+    // 完全並列時，有該準則標籤的方案排在最前面（後端並列最佳的也都標）
     const tagRank = (j) => ((j.Tags || []).includes(mode) ? 0 : 1)
     return list.slice().sort((a, b) => cmp(a, b) || tagRank(a) - tagRank(b))
   })

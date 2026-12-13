@@ -1553,16 +1553,31 @@ function appJourneyShown(array $keep, array $best, array $extraSigs, $limit)
     return $shown;
 }
 
-/** 7. 標籤：$best（標籤 => _sig）命中的方案帶該標籤，不轉乘的加 Direct（Tags）。回傳 picks（標籤 => 方案在清單裡的位置） */
-function appJourneyTag(array &$keep, array $best)
+/**
+ * 7. 標籤：$best（標籤 => _sig）命中的方案帶該標籤，不轉乘的加 Direct（Tags）。回傳 picks（標籤 => 代表方案在清單裡的位置）。
+ * 排序類的標籤（APP_JOURNEY_TIE_TAGS）並列最佳的也都標（同 JR 東日本 app，Melix 2026-12）：清單裡主要指標和代表方案相同的方案
+ * 也帶這個標籤，例如三班都 15:48 到就三班都標 Fastest；picks 仍只指向代表方案。
+ * $fastestKey：Fastest 的主要指標，最早到達＝ArrivalMinute；代表方案是最晚出發時（search_time、full_search 的抵達時刻模式）＝DepartureMinute
+ */
+function appJourneyTag(array &$keep, array $best, $fastestKey = 'ArrivalMinute')
 {
     $picks = [];
+    $tie = [];   // 標籤 => 代表方案的主要指標
+    foreach ($keep as $j) {
+        foreach ($best as $tag => $sig) {
+            if ($sig === $j['_sig'] && isset(APP_JOURNEY_TIE_TAGS[$tag])) {
+                $tie[$tag] = appJourneyTieValue($j, $tag, $fastestKey);
+            }
+        }
+    }
     foreach ($keep as $i => &$j) {
         $tags = [];
         foreach ($best as $tag => $sig) {
             if ($sig === $j['_sig']) {
                 $tags[] = $tag;
                 $picks[$tag] = $i;
+            } elseif (isset($tie[$tag]) && $tie[$tag] !== null && appJourneyTieValue($j, $tag, $fastestKey) === $tie[$tag]) {
+                $tags[] = $tag;
             }
         }
         if ($j['TransferCount'] === 0) {
@@ -1572,6 +1587,24 @@ function appJourneyTag(array &$keep, array $best)
     }
     unset($j);
     return $picks;
+}
+
+/** 並列最佳也標的排序類標籤 => 主要指標（Fastest 的指標由 appJourneyTag 的 $fastestKey 決定） */
+const APP_JOURNEY_TIE_TAGS = [
+    'Fastest'         => null,
+    'ShortestTime'    => 'TravelMinutes',
+    'FewestTransfers' => 'TransferCount',
+    'Cheapest'        => 'Fare',
+];
+
+/** 方案在某個排序類標籤的主要指標（票價：分段票價合計，查不到為 null） */
+function appJourneyTieValue(array $j, $tag, $fastestKey)
+{
+    $key = APP_JOURNEY_TIE_TAGS[$tag] ?? $fastestKey;
+    if ($key === 'Fare') {
+        return $j['Fare']['Total'] ?? null;
+    }
+    return $j[$key] ?? null;
 }
 
 /** 7. 方案輸出前的最後一步：走法類別（Category、CategoryName）＋ $add，去掉內部欄位，依 $withStops 帶途中各站時刻 */
@@ -1700,7 +1733,8 @@ function appJourneysCompute(array $q)
     $keep = appJourneyShown($keep, $best, $catPick + ($at[2] ?? []), $limit);
     $raptorAdded = array_values(array_map(function ($j) { return $j['DepartureTime'] . '→' . $j['ArrivalTime']; },
         array_filter($keep, function ($j) { return !empty($j['_raptor']); })));
-    $picks = appJourneyTag($keep, $best);
+    // search_time 的抵達時刻模式：Fastest 是最晚出發的那班（appJourneyPickAt 用 $repCmp 挑），並列依出發時刻
+    $picks = appJourneyTag($keep, $best, $at !== null && $back ? 'DepartureMinute' : 'ArrivalMinute');
     foreach ($keep as &$j) {
         // Week＝這班所屬的營運日（星期），查車次停靠站（app_train/stops）要帶這一天
         $jw = $j['_week'] ?? $week;
@@ -2021,7 +2055,8 @@ function appJourneysFullCompute(array $q)
     usort($keep, $cmp[$sort]);
     $total = count($keep);
     $keep = array_slice($keep, 0, $limit);
-    $picks = appJourneyTag($keep, $best);
+    // 抵達時刻模式：Fastest 是最晚出發的那班（appJourneyRepCmp），並列依出發時刻
+    $picks = appJourneyTag($keep, $best, $back ? 'DepartureMinute' : 'ArrivalMinute');
     foreach ($keep as &$j) {
         $j['Modes'] = $modesOf[$j['_sig']];
         $src = $source[$j['_sig']] ?? [];
