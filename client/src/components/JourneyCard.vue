@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { usePublicLineStore } from '@/stores/publicLine'
 import { usePublicInfoStore } from '@/stores/publicInfo'
 import { usePublicStationStore } from '@/stores/publicStation'
-import { dayOffset, formatMinute2HM, isChineseLocale, nameOf, buildRouteText } from '@/utils/format'
+import { dayOffset, formatFare, formatMinute2HM, isChineseLocale, nameOf, buildRouteText } from '@/utils/format'
 import TimeBox from '@/components/TimeBox.vue'
 import StationBox from '@/components/StationBox.vue'
 import TrainStopsModal from '@/components/TrainStopsModal.vue'
@@ -34,6 +34,32 @@ const tagLabels = computed(() =>
 )
 
 const legs = computed(() => props.journey.Legs || [])
+
+/**
+ * 票價（後端的分段票價 Fare：全票合計 Total、各計費段 Segments；搭乘段的 FareSegment 是第幾個計費段）。
+ * 合計：有一段查不到時 Total 是 null，顯示「部分區段沒有票價資料」
+ */
+const fareTotal = computed(() => {
+  const fare = props.journey.Fare
+  if (!fare?.Segments?.length) return ''
+  return typeof fare.Total === 'number' ? formatFare(fare.Total) : t('journey.fareIncomplete')
+})
+
+/**
+ * 搭乘段的票價說明：計費段的第一段寫這張票的價格，合併計費（捷運換線不出站、臺鐵區間車接續）時再寫「一張票搭到 X」；
+ * 同一張票的後面幾段寫「與前段同一張票」。沒有 Fare 回 null
+ */
+function legFare(leg, i) {
+  const seg = props.journey.Fare?.Segments?.[leg.FareSegment]
+  if (leg.Type !== 'ride' || !seg) return null
+  if (seg.Legs[0] !== i) return { joined: true, text: t('journey.fareJoined') }
+  const price = typeof seg.Price === 'number' ? formatFare(seg.Price) : t('journey.fareNone')
+  return {
+    joined: false,
+    text: `${t('journey.fare')}: ${price}`,
+    through: seg.Legs.length > 1 ? t('journey.fareThrough', { station: nameOf(seg.To?.StationName) }) : '',
+  }
+}
 
 /** 跨日標示：時刻不在查詢的那一天時回「(+1 日)」「(-1 日)」，同一天回空字串 */
 function dayMark(minute) {
@@ -217,6 +243,9 @@ const routeText = computed(() =>
       <div class="sub endTime">
         {{ t('journey.endTime') }}: <span class="val">{{ journey.ArrivalTime }}<span v-if="dayMark(journey.ArrivalMinute)" class="day-mark">{{ dayMark(journey.ArrivalMinute) }}</span></span>
       </div>
+      <div v-if="fareTotal" class="sub fare">
+        {{ t('journey.fare') }}: <span class="val">{{ fareTotal }}</span>
+      </div>
       <div v-if="tagLabels.length" class="tags">
         <train-tag v-for="label in tagLabels" :key="label" effect="dark">{{ label }}</train-tag>
       </div>
@@ -275,6 +304,10 @@ const routeText = computed(() =>
           <div v-if="typeof leg.Stops === 'number'">{{ t('journey.stops') }}: {{ leg.Stops }}</div>
           <div v-if="leg.DataTier && leg.DataTier !== 'real'" class="derived">
             {{ t('journey.derived') }}
+          </div>
+          <div v-if="legFare(leg, i)" class="leg-fare" :class="{ joined: legFare(leg, i).joined }">
+            {{ legFare(leg, i).text }}
+            <span v-if="legFare(leg, i).through" class="leg-fare-through">{{ legFare(leg, i).through }}</span>
           </div>
         </button>
         <div v-else class="info-box">

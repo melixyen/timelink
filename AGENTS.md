@@ -26,4 +26,7 @@ php server/agent/skills/data-pipeline/scripts/pipeline.php mirror --build
 - 不同步的：轉乘產生檔（`--build` 時同步完立刻重建，不加時第一次查詢依新資料自動重建）、`custom/` 的設定與後臺帳號
 - 細節：[server/agent/skills/data-pipeline/SKILL.md](server/agent/skills/data-pipeline/SKILL.md)「本機同步線上的離線資料」；API 說明在網站的 `/txapi/download/help`
 
+例外：票價（`server/libs/txapi/data/rail_fare.json`，受版控）由 AI 代理經由本站 `/api/` 下載、封裝後 commit，需要 `TDX_BASE`；流程在
+[server/agent/skills/rail-fare/SKILL.md](server/agent/skills/rail-fare/SKILL.md)。票價很少變動，只在票價改版時跑，不要反覆執行。
+
 查詢測試可以不經網頁伺服器，直接在命令列載入 `server/libs/` 呼叫函式（例如 `appCoreRoutes`、`appTripJourneys`）。

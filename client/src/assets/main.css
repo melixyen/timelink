@@ -1027,6 +1027,68 @@ code {
   white-space: nowrap;
 }
 
+/*
+ * 排序標籤（同 JR 東日本 app 的「早／楽／安」）：票價下面，一個字或三個英文字母的小方塊，一列最多三個。
+ * 顏色沿用日本轉乘 app 的慣用色：最早到 藍、懶得轉 綠（楽）、最便宜 橘（安）；時間短日本沒有，用紫色
+ */
+.journey-diagram .jd-badge-tags {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-content: flex-start;
+  gap: 2px;
+  max-width: 58px;
+  margin-top: 3px;
+}
+
+.journey-diagram .jd-badge-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  background: var(--jd-badge-color);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+/* 英文三個字母：字距收緊再水平縮窄（scaleX 依每個縮寫的實際寬度由 JourneyDiagram 算），和一個中文字一樣寬 */
+.journey-diagram .jd-badge-tag.is-latin .jd-badge-tag__text {
+  display: inline-block;
+  font-size: 10px;
+  letter-spacing: -0.04em;
+}
+
+.journey-diagram .jd-badge-tag--Fastest {
+  --jd-badge-color: #1e88c7;
+}
+
+.journey-diagram .jd-badge-tag--ShortestTime {
+  --jd-badge-color: #8b5bb5;
+}
+
+.journey-diagram .jd-badge-tag--FewestTransfers {
+  --jd-badge-color: #3f9a57;
+}
+
+.journey-diagram .jd-badge-tag--Cheapest {
+  --jd-badge-color: #e0952b;
+}
+
+/* 票價合計（全票）：欄底抵達時刻下面 */
+.journey-diagram .jd-fare {
+  margin-top: 2px;
+  font-size: var(--train-ui-font-size-xs);
+  font-weight: 600;
+  color: var(--train-ui-text-color-secondary);
+  white-space: nowrap;
+}
+
 .journey-diagram .jd-transfer-label {
   font-size: 11px;
   color: var(--train-ui-text-color-secondary);
@@ -1266,6 +1328,23 @@ code {
 
 .info-box .derived {
   color: var(--train-ui-color-warning);
+}
+
+/* 搭乘段的票價：計費段第一段寫價格（合併計費時另一行寫搭到哪站），同一張票的後面幾段淡色 */
+.info-box .leg-fare {
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.info-box .leg-fare.joined {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.info-box .leg-fare-through {
+  display: block;
+  font-weight: 400;
+  color: var(--muted);
 }
 
 .video {

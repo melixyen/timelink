@@ -54,6 +54,27 @@ export function nameOf(obj) {
 }
 
 /**
+ * 票價（新臺幣，整數元）；不是數字回空字串。
+ * 幣別寫法固定（Melix 2026-12，不用 Intl 的貨幣格式：各語系慣例不一，西文會寫 TWD、越南文把符號放後面）：
+ *   中文（繁體、簡體）「$67」；其他語系「NT$67」（外國旅客在台灣的票價、標價看到的都是 NT$）；
+ *   narrow＝true 時各語系都寫「$67」（路由圖表的欄寬窄，滑鼠移上去的提示仍用一般寫法）。
+ * 數字照語系分位（en「1,524」、vi「1.524」）
+ * @param {number|null} price 後端 Fare.Total、Fare.Segments[].Price
+ * @param {{ narrow?: boolean }} [opt]
+ */
+export function formatFare(price, { narrow = false } = {}) {
+  if (typeof price !== 'number') return ''
+  const prefix = narrow || isChineseLocale() ? '$' : 'NT$'
+  let num = String(Math.round(price))
+  try {
+    num = new Intl.NumberFormat(i18n.global.locale.value || 'zh-TW', { maximumFractionDigits: 0 }).format(price)
+  } catch {
+    // 語系代碼 Intl 不認得時用沒有分位的數字
+  }
+  return prefix + num
+}
+
+/**
  * 分鐘數轉為「1 小時 30 分」形式
  * @param {number} minutes
  * @param {{ minute?: string, hour?: string }} units 由語言包提供的單位字串

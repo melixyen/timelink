@@ -2,8 +2,9 @@
 /**
  * 查詢結果的快速排序切換：只在本次查詢結果前端重新排序，不再打 API。放在 ResultOverview 底下，路由圖表與路徑共用。
  *
- * 排序小圖示代替標題；「預設」回到原本的順序，其餘依後端給的三個代表方案（Fastest／ShortestTime／FewestTransfers）切換，
- * 再按同一個按鈕也會取消排序。按鈕用簡短輕鬆的字（diagram.sort.*，預設／最早到／時間短／懶得轉），避免多語系撐寬；
+ * 排序小圖示代替標題；「預設」回到原本的順序，其餘依後端給的三個代表方案（Fastest／ShortestTime／FewestTransfers）
+ * 與票價（Cheapest：分段票價合計 Fare.Total 由低到高；後端標 Cheapest 的是代表方案）切換，
+ * 再按同一個按鈕也會取消排序。按鈕用簡短輕鬆的字（diagram.sort.*，預設／最早到／時間短／懶得轉／最便宜），避免多語系撐寬；
  * 滑鼠移上去（title）顯示完整名稱。
  * 抵達時刻模式（by=arr）的 Fastest 是「最晚出發」（後端的代表方案也是最晚出發的那班）。
  */
@@ -27,6 +28,7 @@ const modes = computed(() => [
   },
   { value: 'ShortestTime', labelKey: 'journey.tag.ShortestTime', shortKey: 'diagram.sort.ShortestTime' },
   { value: 'FewestTransfers', labelKey: 'journey.tag.FewestTransfers', shortKey: 'diagram.sort.FewestTransfers' },
+  { value: 'Cheapest', labelKey: 'search.quickSort.cheapest', shortKey: 'diagram.sort.Cheapest' },
 ])
 
 function pick(value) {

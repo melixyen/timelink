@@ -714,7 +714,7 @@ function appTripRouteTrains()
         // by=arr：抵達時刻在時段內（反向串接，每個抵達取最晚出發的組合）
         $chains = $by === 'arr' ? appChainRouteBack($d, $r['Legs'], $extra, $ps, $pe) : appChainRoute($d, $r['Legs'], $extra, $ps, $pe);
         foreach ($chains as $c) {
-            $j = appJourneyStops($d, appJourneyOut($d, $item, $c, $pw), $withStops) + ['Week' => $pw];   // Week＝這班所屬的營運日
+            $j = appJourneyStops($d, appFareAttach(appJourneyOut($d, $item, $c, $pw)), $withStops) + ['Week' => $pw];   // Week＝這班所屬的營運日
             unset($j['_sig']);
             $out[] = $off ? appJourneyShift($j, $off) : $j;
         }
@@ -731,6 +731,7 @@ const APP_JOURNEY_TAGS = [
     'Fastest'          => '最早到達',
     'ShortestTime'     => '最短行車時間',
     'FewestTransfers'  => '最少轉乘',
+    'Cheapest'         => '最便宜（全票合計）',
     'Direct'           => '直達',
     'FastestNoHSR'     => '不搭高鐵最快',
     'FastestNoExpress' => '不搭臺鐵對號最快',
@@ -1098,7 +1099,7 @@ function appTripJourneys()
         appTripJourneysFull($from, $to, $extra, $week, $date, $mode, $start, $end, $axisMeta);
     }
     $back = $mode === 'arrive' || $mode === 'last';
-    $sort = appParamChoice('sort', ['arrival', 'transfers', 'duration'], $back ? 'late' : 'arrival');
+    $sort = appParamChoice('sort', ['arrival', 'transfers', 'duration', 'fare'], $back ? 'late' : 'arrival');
     $limit = appParamInt('limit', APP_JOURNEYS_LIMIT_DEFAULT, 1, APP_JOURNEYS_LIMIT_MAX);
     $opt = ['extra' => $extra, 'max_transfers' => appParam('max_transfers') !== null ? appParamInt('max_transfers', null, 0, APP_MAX_TRANSFERS_MAX) : null,
             'via' => appParam('via') !== null ? appStationParam('via') : null, 'limit' => APP_JOURNEY_ROUTES, 'variants' => true];
@@ -1395,7 +1396,14 @@ function appJourneyNearPicks(array $cand, array $first, $back)
     }
     $fewest = null;
     $shortest = null;
+    $cheapest = null;
+    // 最便宜（分段票價合計；同價取到達早、抵達時刻模式取出發晚，再取轉乘少）；全部查不到票價時為 null
+    $fareKey = function ($j) use ($back) { return [$j['Fare']['Total'], $back ? -$j['DepartureMinute'] : $j['ArrivalMinute'], $j['TransferCount']]; };
     foreach ($near as $j) {
+        $j = appFareAttach($j);
+        if ($j['Fare']['Total'] !== null && ($cheapest === null || $fareKey($j) < $fareKey($cheapest))) {
+            $cheapest = $j;
+        }
         if ($fewest === null || ($back ? [$j['TransferCount'], -$j['DepartureMinute'], $j['ArrivalMinute']] < [$fewest['TransferCount'], -$fewest['DepartureMinute'], $fewest['ArrivalMinute']]
                                        : [$j['TransferCount'], $j['ArrivalMinute'], -$j['DepartureMinute']] < [$fewest['TransferCount'], $fewest['ArrivalMinute'], -$fewest['DepartureMinute']])) {
             $fewest = $j;
@@ -1405,7 +1413,7 @@ function appJourneyNearPicks(array $cand, array $first, $back)
             $shortest = $j;
         }
     }
-    return [$fewest, $shortest];
+    return [$fewest, $shortest, $cheapest];
 }
 
 /**
@@ -1437,9 +1445,12 @@ function appJourneyPickAt(array $all, array $diverse, array $diversity, $back, c
         $sel[$j['_sig']] = $j;
     }
     // 使用者條件的最少轉乘、最短行車時間的第一名也一定附上：前端在最早到達（抵達時刻模式：最晚出發）、最少轉乘、最短行車時間之間切換排序時不必重新查詢
-    list($fewest, $shortest) = appJourneyNearPicks($pool, $first, $back);
+    list($fewest, $shortest, $cheapest) = appJourneyNearPicks($pool, $first, $back);
     $sel[$fewest['_sig']] = $fewest;
     $sel[$shortest['_sig']] = $shortest;
+    if ($cheapest !== null) {
+        $sel[$cheapest['_sig']] = $cheapest;
+    }
     $shortAt = null;
     foreach ($catBestAll + $sel as $j) {
         if ($shortAt === null || [$j['TravelMinutes'], $j['TransferCount']] < [$shortAt['TravelMinutes'], $shortAt['TransferCount']]) {
@@ -1465,7 +1476,7 @@ function appJourneyPickAt(array $all, array $diverse, array $diversity, $back, c
                 $mFirst = $j;
             }
         }
-        foreach (appJourneyNearPicks($cand, $mFirst, $back) as $j) {
+        foreach (array_slice(appJourneyNearPicks($cand, $mFirst, $back), 0, 2) as $j) {   // 保底條件只附最少轉乘、最短行車時間
             if (!isset($sel[$j['_sig']])) {
                 $sel[$j['_sig']] = $j;
                 $must[$j['_sig']] = true;
@@ -1477,7 +1488,8 @@ function appJourneyPickAt(array $all, array $diverse, array $diversity, $back, c
         $j['_slow'] = false;
         $keep[] = $j;
     }
-    return [$keep, ['Fastest' => $first['_sig'], 'FewestTransfers' => $fewest['_sig'], 'ShortestTime' => $shortest['_sig']], $must];
+    return [$keep, ['Fastest' => $first['_sig'], 'FewestTransfers' => $fewest['_sig'], 'ShortestTime' => $shortest['_sig']]
+                   + ($cheapest !== null ? ['Cheapest' => $cheapest['_sig']] : []), $must];
 }
 
 /** 7. 排序方式（sort 參數；late＝抵達時刻模式、末班沒給 sort 時）：最少轉乘以外，慢的方案（_slow）排在後面 */
@@ -1490,6 +1502,9 @@ function appJourneySortCmp()
         'duration'  => function ($a, $b) { return [$a['_slow'] ?? false, $a['TravelMinutes'], $a['TransferCount'], $a['DepartureMinute']] <=> [$b['_slow'] ?? false, $b['TravelMinutes'], $b['TransferCount'], $b['DepartureMinute']]; },
         // 出發由晚到早（轉乘少、到達早的優先）
         'late'      => function ($a, $b) { return [$a['_slow'] ?? false, -$a['DepartureMinute'], $a['TransferCount'], $a['ArrivalMinute']] <=> [$b['_slow'] ?? false, -$b['DepartureMinute'], $b['TransferCount'], $b['ArrivalMinute']]; },
+        // 最便宜：分段票價加總由低到高（查不到票價的排最後），同價時到達早、轉乘少的優先；不看慢不慢（便宜的常常正是慢的）。
+        // 方案要先有 Fare（appFareAttach）
+        'fare'      => function ($a, $b) { return [$a['Fare']['Total'] === null, $a['Fare']['Total'], $a['ArrivalMinute'], $a['TransferCount'], -$a['DepartureMinute']] <=> [$b['Fare']['Total'] === null, $b['Fare']['Total'], $b['ArrivalMinute'], $b['TransferCount'], -$b['DepartureMinute']]; },
     ]);
 }
 
@@ -1502,10 +1517,11 @@ function appJourneyBest(array $keep, array $all, array $diverse, $back, callable
 {
     $cmp = appJourneySortCmp();
     $best = [];
-    foreach (['Fastest' => 'arrival', 'ShortestTime' => 'duration', 'FewestTransfers' => 'transfers'] as $tag => $s) {
+    foreach (['Fastest' => 'arrival', 'ShortestTime' => 'duration', 'FewestTransfers' => 'transfers', 'Cheapest' => 'fare'] as $tag => $s) {
         $tmp = $keep;
         usort($tmp, $cmp[$s]);
-        if ($tmp) {
+        // 最便宜：全部查不到票價時不標
+        if ($tmp && ($s !== 'fare' || $tmp[0]['Fare']['Total'] !== null)) {
             $best[$tag] = $tmp[0]['_sig'];
         }
     }
@@ -1562,6 +1578,7 @@ function appJourneyTag(array &$keep, array $best)
 function appJourneyFinal(array &$d, array $j, $withStops, array $add = [])
 {
     list($j['Category'], $j['CategoryName']) = appJourneyCategory($j);
+    $j = appFareAttach($j);
     $j += $add;
     unset($j['_sig'], $j['_slow'], $j['_raptor']);
     return appJourneyStops($d, $j, $withStops);
@@ -1673,7 +1690,8 @@ function appJourneysCompute(array $q)
         $keep = $at[0];
         $catPick = [];
     }
-    // 7. 排序、標籤、輸出（search_time：三個排序的代表就是選進來的第一名）
+    // 7. 排序、標籤、輸出（search_time：各排序的代表就是選進來的第一名）；最便宜的標籤與排序要先有分段票價
+    $keep = array_map('appFareAttach', $keep);
     $best = appJourneyBest($keep, $all, $diverse, $back, $repCmp);
     foreach ($at[1] ?? [] as $tag => $sig) {
         $best[$tag] = $sig;
@@ -1737,7 +1755,7 @@ function appTripJourneysAt($from, $to, $extra, $week, $date)
     $by = appParamChoice('by', ['dep', 'arr', 'departure', 'arrival'], 'dep');
     $back = $by === 'arr' || $by === 'arrival';
     $time = appParamTime('search_time');
-    $sort = appParamChoice('sort', ['arrival', 'transfers', 'duration'], $back ? 'late' : 'arrival');
+    $sort = appParamChoice('sort', ['arrival', 'transfers', 'duration', 'fare'], $back ? 'late' : 'arrival');
     $limit = appParamInt('limit', APP_JOURNEYS_LIMIT_DEFAULT, 1, APP_JOURNEYS_LIMIT_MAX);
     $opt = ['extra' => $extra, 'max_transfers' => appParam('max_transfers') !== null ? appParamInt('max_transfers', null, 0, APP_MAX_TRANSFERS_MAX) : null,
             'via' => appParam('via') !== null ? appStationParam('via') : null, 'limit' => APP_JOURNEY_ROUTES, 'variants' => true];   // 與 journeys 相同（共用路由快取）
@@ -1856,7 +1874,7 @@ function appTripJourneysFull($from, $to, $extra, $week, $date, $mode, $start, $e
         appFail(40020, ['param' => 'full_search', 'detail' => 'full_search 不能和 routes、search_time 一起用']);
     }
     $back = $mode === 'arrive' || $mode === 'last';
-    $sort = appParamChoice('sort', ['arrival', 'transfers', 'duration'], $back ? 'late' : 'arrival');
+    $sort = appParamChoice('sort', ['arrival', 'transfers', 'duration', 'fare'], $back ? 'late' : 'arrival');
     $limit = appParamInt('limit', 500, 1, 500);
     $opt = ['extra' => $extra, 'max_transfers' => appParam('max_transfers') !== null ? appParamInt('max_transfers', null, 0, APP_MAX_TRANSFERS_MAX) : null,
             'via' => appParam('via') !== null ? appStationParam('via') : null, 'limit' => APP_JOURNEY_ROUTES, 'variants' => true];
@@ -1992,10 +2010,11 @@ function appJourneysFullCompute(array $q)
             $best[$tag] = $c[0]['_sig'];
         }
     }
-    foreach (['ShortestTime' => 'duration', 'FewestTransfers' => 'transfers'] as $tag => $s) {
+    $keep = array_map('appFareAttach', $keep);   // 最便宜的標籤與排序要先有分段票價
+    foreach (['ShortestTime' => 'duration', 'FewestTransfers' => 'transfers', 'Cheapest' => 'fare'] as $tag => $s) {
         $tmp = array_values(array_filter($keep, function ($j) use ($extra, $modesOf) { return in_array($extra, $modesOf[$j['_sig']], true); }));
         usort($tmp, $cmp[$s]);
-        if ($tmp) {
+        if ($tmp && ($s !== 'fare' || $tmp[0]['Fare']['Total'] !== null)) {
             $best[$tag] = $tmp[0]['_sig'];
         }
     }

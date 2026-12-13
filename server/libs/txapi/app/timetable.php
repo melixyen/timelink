@@ -626,11 +626,18 @@ function actionAppTrip()
         'journeys' => ['appTripJourneys', '起訖站間各種轉乘列車組合：找出路由、每段取時刻、串接，依最早到達／最少轉乘／最短行車時間排序並加標籤（核心 A＋B）',
                      ['from' => '起站（必填）', 'to' => '迄站（必填）', 'date' => 'YYYY-MM-DD（或 week）', 'start' => '時段起 HH:MM（省略為現在）', 'end' => '時段迄（預設 start＋系統最長查詢時段；只給 end 時往前同樣長度）',
                       'by' => 'dep（出發時刻在時段內，預設）／arr（抵達時刻在時段內，反向串接）', 'first' => '1＝當天最早能到（不能與時段併用）', 'last' => '1＝當天最晚還能到',
-                      'extra' => '排除位元 0～3', 'sort' => 'arrival（預設）／transfers／duration', 'max_transfers' => '最多轉乘次數', 'via' => '經由車站', 'limit' => '最多幾個（1～' . APP_JOURNEYS_LIMIT_MAX . '，預設 ' . APP_JOURNEYS_LIMIT_DEFAULT . '）',
+                      'extra' => '排除位元 0～3', 'sort' => 'arrival（預設）／transfers／duration／fare（最便宜）', 'max_transfers' => '最多轉乘次數', 'via' => '經由車站', 'limit' => '最多幾個（1～' . APP_JOURNEYS_LIMIT_MAX . '，預設 ' . APP_JOURNEYS_LIMIT_DEFAULT . '）',
                       'stops' => '1＝搭乘段帶途中各站時刻 StopTimes（預設）、0＝不帶',
                       'search_time' => 'HH:MM：只給一個出發（by=dep）或抵達（by=arr）時刻，列出最快的各種走法（每個走法類別最快一班＋各排除條件最快），不能與 start、end、first、last 併用',
                       'full_search' => '1＝研究工具：時段內 extra 再加 0～3 每個排除條件所有互不支配的方案，最多算 ' . APP_JOURNEY_FULL_SECONDS . ' 秒；同一 IP ' . (int) QUERY_FULL_SEARCH_IP_SECONDS . ' 秒內最多 ' . (int) QUERY_FULL_SEARCH_IP_TIMES . ' 次'],
                      txapiUrl('app_trip', 'journeys', ['from' => 'TRA-0950', 'to' => 'TRA-1210', 'week' => 1, 'start' => '08:00', 'end' => '10:00'])],
+        'fare' => ['appTripFare', '起訖站間的全票票價（離線資料，TDX 起迄站票價；起訖要在同一個系統，跨系統要分段查）',
+                     ['from' => '起站 StationUID（必填；也接受 TimeLink 車站清單沒有的 AFR-360、TRTCMG-MK01）', 'to' => '迄站 StationUID（必填）',
+                      'train_type' => '臺鐵或阿里山林業鐵路的車種代碼（TrainType.Code，例如臺鐵 3、6、11，林鐵 1、5、7）：另外回這個車種的 Price；高鐵、捷運不需要', 'cabin' => '艙等：1 標準座（預設）、2 商務座（高鐵、EMU3000 騰雲座艙）、3 自由座（高鐵）'],
+                     txapiUrl('app_trip', 'fare', ['from' => 'TRA-1000', 'to' => 'TRA-4400', 'train_type' => 3])],
+        'fare_table' => ['appTripFareTable', '整包票價資料（前端自己查；格式見 libs/txapi/data/rail_fare.md）',
+                     ['system' => '只回這個系統（TRA、THSR、TRTC…；省略為全部）'],
+                     txapiUrl('app_trip', 'fare_table', ['system' => 'THSR'])],
     ]);
 }
 

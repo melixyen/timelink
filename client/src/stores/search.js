@@ -19,6 +19,7 @@ export function sortOptions() {
     { value: 'arrival', label: t('sort.arrival') },
     { value: 'transfers', label: t('sort.transfers') },
     { value: 'duration', label: t('sort.duration') },
+    { value: 'fare', label: t('sort.fare') },
   ]
 }
 
@@ -70,7 +71,7 @@ export const useSearchStore = defineStore('search', () => {
   const hiddenRoutes = ref(new Set())
   /**
    * 快速切換排序（只作用於本次查詢結果，前端重新排序，不再打 API）：
-   * ''（不排序）／Fastest（最早到達）／ShortestTime（最短行車時間）／FewestTransfers（最少轉乘）
+   * ''（不排序）／Fastest（最早到達）／ShortestTime（最短行車時間）／FewestTransfers（最少轉乘）／Cheapest（最便宜）
    */
   const quickSort = ref('')
   /** 結果總覽（ResultOverview）目前的頁籤：diagram 路由圖表、routes 路徑；重新查詢不重設 */
@@ -113,6 +114,8 @@ export const useSearchStore = defineStore('search', () => {
    * ShortestTime    → [_slow, TravelMinutes, TransferCount, DepartureMinute]
    * FewestTransfers → [TransferCount, ArrivalMinute]
    *   不看慢不慢：轉乘最少的常常正是慢的那個（例如高鐵為主時的臺鐵直達），不能因為慢被排到後面
+   * Cheapest        → [Fare.Total（查不到的排最後）, ArrivalMinute, TransferCount, -DepartureMinute]（同後端 sort=fare）
+   *   一樣不看慢不慢：便宜的常常正是慢的（區間車接力）
    */
   function quickCompare(mode, over) {
     const slow = (j) => (j.TravelMinutes > over ? 1 : 0)
@@ -141,6 +144,7 @@ export const useSearchStore = defineStore('search', () => {
     if (mode === 'FewestTransfers') {
       return (a, b) => a.TransferCount - b.TransferCount || a.ArrivalMinute - b.ArrivalMinute
     }
+    if (mode === 'Cheapest') return journeyCompare.fare
     return null
   }
 
@@ -246,6 +250,9 @@ export const useSearchStore = defineStore('search', () => {
     return list
   }
 
+  /** 票價排序用的值：方案的分段票價合計（Fare.Total）；有一段查不到（null）的排最後 */
+  const fareKey = (j) => (typeof j.Fare?.Total === 'number' ? j.Fare.Total : Infinity)
+
   /** 與後端 journeys 相同的排序 */
   const journeyCompare = {
     arrival: (a, b) =>
@@ -253,6 +260,11 @@ export const useSearchStore = defineStore('search', () => {
     transfers: (a, b) => a.TransferCount - b.TransferCount || a.ArrivalMinute - b.ArrivalMinute,
     duration: (a, b) =>
       a.TravelMinutes - b.TravelMinutes || a.TransferCount - b.TransferCount || a.DepartureMinute - b.DepartureMinute,
+    fare: (a, b) =>
+      fareKey(a) - fareKey(b) ||
+      a.ArrivalMinute - b.ArrivalMinute ||
+      a.TransferCount - b.TransferCount ||
+      b.DepartureMinute - a.DepartureMinute,
   }
 
   /**

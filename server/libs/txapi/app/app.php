@@ -19,6 +19,7 @@
  *   trunk.php       中長途分解：生活圈端（到高鐵站、臺鐵大站）＋幹線＋生活圈端（transfer_regions.json 的 Trunk）
  *   routing.php     核心 A（路由演算法：路網層＋同系統快慢車展開）
  *   journey.php     組合：app_trip/routes、route_trains、journeys（串接與分類排序）
+ *   fare.php        票價（離線資料 libs/txapi/data/rail_fare.json）：app_trip/fare、fare_table 與查詢函式 railFare()、appFareLeg()
  */
 
 require_once __DIR__ . '/../names.php';   // 補充名稱 txapiName()
@@ -32,6 +33,7 @@ require_once __DIR__ . '/supplement.php';
 require_once __DIR__ . '/trunk.php';
 require_once __DIR__ . '/journey.php';
 require_once __DIR__ . '/line.php';
+require_once __DIR__ . '/fare.php';
 
 /** 會員 token 的前綴（會員系統還沒做；後臺 PAT 是 ADMIN_PAT_PREFIX） */
 const APP_MEMBER_TOKEN_PREFIX = 'tlm_';

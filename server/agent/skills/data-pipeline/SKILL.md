@@ -9,6 +9,8 @@ description: 本站的資料更新流程：離線資料下載（TDX 同步、重
 透過網站的後臺 API（admin_ 開頭的 action，帶後臺 PAT）執行，所以在 AI 代理的工作區、你的電腦、或主機的排程都能跑。
 站址與憑證只放環境變數：`TDX_BASE`（站址）、`TDX_PAT`（後臺 PAT；admin_ 開頭的 action 只接受 PAT）。這個站的實際站址與 PAT 存放位置見 `custom/agent/` 的私密筆記。
 
+票價不在這個流程裡：票價是受版控的離線資料（`libs/txapi/data/rail_fare.json`），很少變動，由 AI 代理照 `agent/skills/rail-fare/SKILL.md` 更新後 commit、跟著程式部署。
+
 ## 一行指令
 
 ```

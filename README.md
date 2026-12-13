@@ -7,7 +7,7 @@ TimeLink 由兩部分組成：
 - **TDX Proxy**（`/api/`）：代管 TDX access token、把查過的資料存進快取，節省 TDX 的呼叫次數；也可以帶自己的 TDX token 轉發
 - **查詢服務 txapi**（`/txapi/`，TimeLink eXecute API）：用定期從 TDX 更新的離線資料建構，提供車站、路線、單站與路線時刻表、列車停靠時刻、起訖站間直達班次、轉乘路由與轉乘列車組合
 
-涵蓋臺鐵、高鐵、臺北捷運、新北捷運、桃園機場捷運、臺中捷運、高雄捷運與各輕軌。目標是做出台灣版的乘換案內（類似 jorudan、ekitan），只做時間與路線，不做票價推算。
+涵蓋臺鐵、高鐵、臺北捷運、新北捷運、桃園機場捷運、臺中捷運、高雄捷運與各輕軌。目標是做出台灣版的乘換案內（類似 jorudan、ekitan）。票價只用 TDX 的起迄站票價（全票），不自己推算。
 
 API 說明在網站的 `/txapi/readme`（內容由 `server/libs/txapi/docs.php` 產生，與程式同步）。
 
@@ -132,6 +132,7 @@ SPDX-License-Identifier: Unicode-3.0
 - railtime、rocptx 兩個專案只讀、不修改
 - 網站自己呼叫 TDX 每分鐘最多 3 次
 - 票價只用官方公式文件或 TDX API，不做反推的公式
+- 票價是受版控的離線資料（`server/libs/txapi/data/rail_fare.json`，只存全票）：很少變動，由 AI 代理照 `server/agent/skills/rail-fare/SKILL.md` 經由本站 `/api/` 下載、封裝後 commit，不放主機排程的離線資料下載。臺鐵兩個方向只留距離短的一側；EMU3000 用自強號票價，騰雲座艙（商務座）有 TDX 價格才列
 - Melix 的規劃文件只留尚未解決與新發現的項目，完成的就移除（說明寫進 `/txapi/readme` 與 agent 文件）
 - 網頁以手機優先的 RWD 設計
 
@@ -152,7 +153,7 @@ SPDX-License-Identifier: Unicode-3.0
 - 時刻不寫 24 時以後，一律 00–23 時，另外給分鐘數欄位（`*Minute`），前端用分鐘數判斷跨日
 - 路線時刻表支援 `by=arr`；單站時刻表不需要
 - `app_trip/direct` 也列繞東部等遠路的直達車，由使用者判斷；每班帶 `Path`（路線代號與該路線內的起訖站代號）與 TDX 的 `Direction`（臺鐵 0＝順行＝順時針），可用 `direction=0|1` 篩選
-- 自帶 TDX token 用 `X-TDX-Authorization: Bearer <TDX access token>`：有帶就用使用者自己的額度，被拒絕時直接回錯誤，不改用伺服器的金鑰；未來的票價、指定使用 TDX 最新時刻表都走這個標頭
+- 自帶 TDX token 用 `X-TDX-Authorization: Bearer <TDX access token>`：有帶就用使用者自己的額度，被拒絕時直接回錯誤，不改用伺服器的金鑰；未來的指定使用 TDX 最新時刻表走這個標頭（票價改用版控的離線資料）
 - 可依主機等級調整的上限與逾時都在 `libs/config.json`，各站在 `custom/libs/config.json` 或後臺「設定管理」覆蓋
 - 離線資料只分星期幾，不分實際日期
 

@@ -42,6 +42,7 @@ const tabs = computed(() => [
           :journeys="search.visibleJourneys"
           :day-base="dayBase"
           :active="active"
+          :latest-first="!!search.meta?.search_time && search.meta?.by === 'arr'"
           @select="emit('select', $event)"
         />
       </template>

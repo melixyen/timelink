@@ -17,7 +17,7 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { usePublicLineStore } from '@/stores/publicLine'
-import { dayOffset, nameOf } from '@/utils/format'
+import { dayOffset, formatFare, nameOf } from '@/utils/format'
 import walkerIcon from '@/assets/icons/walker.webp'
 
 const props = defineProps({
@@ -26,6 +26,8 @@ const props = defineProps({
   dayBase: { type: Number, default: 0 },
   /** 目前選中的欄（剛點過的） */
   active: { type: Number, default: -1 },
+  /** 旅客模式（search_time）以抵達時刻為準（by=arr）時：Fastest 是「最晚出發」（同卡片的 latestFirst） */
+  latestFirst: { type: Boolean, default: false },
 })
 const emit = defineEmits(['select'])
 
@@ -336,17 +338,77 @@ const columns = computed(() => {
       depMark: dayMark(j.DepartureMinute),
       arr: j.ArrivalTime,
       arrMark: dayMark(j.ArrivalMinute),
+      // 票價合計（全票；欄寬窄，各語系都只寫「$」，title 寫完整的 NT$；有一段查不到時不顯示金額，只在 title 說明）
+      fare: formatFare(j.Fare?.Total, { narrow: true }),
+      fareTitle: j.Fare?.Segments?.length
+        ? `${t('journey.fare')}: ${typeof j.Fare.Total === 'number' ? formatFare(j.Fare.Total) : t('journey.fareIncomplete')}`
+        : '',
       // 轉乘次數分兩行（「轉乘」／「2 次」），各語系的寬度才收得進欄裡；直達只有一行
       transferLabel: j.TransferCount ? t('diagram.transferLabel') : t('diagram.direct'),
       transferCount: j.TransferCount ? t('diagram.transferCount', { n: j.TransferCount }) : '',
       tags: (j.Tags || []).map((tag) => t(`journey.tag.${tag}`)),
+      badges: badgesOf(j),
     }
   })
 })
 
+/**
+ * 欄底的排序標籤（同 JR 東日本 app 的「早／楽／安」）：後端標的代表方案（Tags），一個字（中文、日文）或三個英文字母＋顏色，
+ * 順序同快速排序；滑鼠移上去（title）顯示完整名稱。文字在 diagram.badge.*，顏色在 main.css 的 .jd-badge-tag--<標籤>
+ */
+const BADGE_TAGS = ['Fastest', 'ShortestTime', 'FewestTransfers', 'Cheapest']
+/** 標籤文字的寬度（px）＝一個中文字（main.css 的 .jd-badge-tag 字級 12px）；英文縮寫的字級與字距同 .jd-badge-tag.is-latin */
+const BADGE_TEXT_W = 12
+const LATIN_FONT_PX = 10
+const LATIN_SPACING_EM = -0.04
+/** 英文縮寫的字體：Arial（各平台都有、寬度一致；Android 沒有時退回 Roboto），量寬度與顯示用同一組 */
+const LATIN_FONT_FAMILY = 'Arial, Helvetica, Roboto, sans-serif'
+
+/**
+ * 英文縮寫要水平縮成和一個中文字一樣寬：字距收緊後再依實際寬度算 scaleX（三個字母寬窄不一，例如 Ely 比 Non 窄，
+ * 固定比例會一個太寬一個太窄）。字體固定 LATIN_FONT_FAMILY，寬度用 canvas 量（同字體、粗體），每種文字只量一次
+ */
+const latinScaleCache = new Map()
+let measureCtx = null
+function latinScale(text) {
+  if (latinScaleCache.has(text)) return latinScaleCache.get(text)
+  let scale = 1
+  try {
+    measureCtx = measureCtx || document.createElement('canvas').getContext('2d')
+    measureCtx.font = `700 ${LATIN_FONT_PX}px ${LATIN_FONT_FAMILY}`
+    const w = measureCtx.measureText(text).width + LATIN_FONT_PX * LATIN_SPACING_EM * text.length
+    if (w > BADGE_TEXT_W) scale = BADGE_TEXT_W / w
+  } catch {
+    scale = 0.8
+  }
+  latinScaleCache.set(text, scale)
+  return scale
+}
+
+function badgesOf(j) {
+  const tags = j.Tags || []
+  return BADGE_TAGS.filter((tag) => tags.includes(tag)).map((tag) => {
+    const latest = tag === 'Fastest' && props.latestFirst
+    const text = t(latest ? 'diagram.badge.latest' : `diagram.badge.${tag}`)
+    return {
+      tag,
+      text,
+      title: latest ? t('search.quickSort.latest') : t(`journey.tag.${tag}`),
+      // 英文字母（三個字母）要縮窄成和一個中文字一樣寬
+      latin: /^[\x00-\x7f]+$/.test(text),
+      scale: /^[\x00-\x7f]+$/.test(text) ? latinScale(text) : 1,
+    }
+  })
+}
+
 /** 有任何一欄跨日時，所有欄都保留標示的那一行，欄頂、欄底的文字高度才一致（時間軸不被文字行數打亂） */
 const anyDepMark = computed(() => columns.value.some((c) => c.depMark))
 const anyArrMark = computed(() => columns.value.some((c) => c.arrMark))
+/** 排序標籤一列最多幾個（欄寬 64px）；所有欄保留同樣的列數，欄底的文字高度才一致 */
+const BADGES_PER_ROW = 3
+const badgeRows = computed(() => Math.ceil(Math.max(0, ...columns.value.map((c) => c.badges.length)) / BADGES_PER_ROW))
+/** 有任何一欄有票價時，所有欄都保留票價那一行（查不到的欄留白），欄底才對得齊 */
+const anyFare = computed(() => columns.value.some((c) => c.fareTitle))
 
 /** 換了排序或勾選（欄的順序變了）時捲回最左邊，從第一欄看起 */
 const scroller = ref(null)
@@ -425,6 +487,17 @@ watch(
           <b v-if="col.transferCount" class="jd-transfer-count">{{ col.transferCount }}</b>
         </span>
         <span class="jd-time">{{ col.arr }}<small v-if="anyArrMark">{{ col.arrMark || '\u00a0' }}</small></span>
+        <span v-if="anyFare" class="jd-fare" :title="col.fareTitle">{{ col.fare || '\u2014' }}</span>
+        <span v-if="badgeRows" class="jd-badge-tags" :style="{ minHeight: `${badgeRows * 20 - 2}px` }">
+          <span
+            v-for="b in col.badges"
+            :key="b.tag"
+            class="jd-badge-tag"
+            :class="[`jd-badge-tag--${b.tag}`, { 'is-latin': b.latin }]"
+            :title="b.title"
+            ><span class="jd-badge-tag__text" :style="b.latin ? { fontFamily: LATIN_FONT_FAMILY, transform: `scaleX(${b.scale})` } : null">{{ b.text }}</span></span
+          >
+        </span>
       </button>
     </div>
   </section>

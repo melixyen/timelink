@@ -32,8 +32,12 @@
    - C（GitHub Actions 打包＋主機端解壓）：新增 `admin_deploy` 路由（只有這個權限的後臺 PAT 能用），先備份、解壓覆蓋 `libs/`、`agent/`，健康檢查失敗自動還原
    - 兩種都改不到根目錄的 `index.php`、`.htaccess`，那兩個檔案有變動時要給 Melix 下載、用 FTP 上傳
 2. **會員系統**（暫停，Melix 開工時再說）：會員 token 的格式與簽發方式（先保留 `tlm_` 前綴）、各等級上限（`APP_TIERS`）；開工前所有人都是 Guest、不另設限制
-3. **未來功能**：票價（只用 TDX 或官方公式）、路由用離線資料找出後每班車的時刻改用 TDX 線上最新資料。兩者都經由 `X-TDX-Authorization`，`railCacheFetchData()` 已經可以共用快取取資料
-4. `client/` 查詢網站
+3. **票價**：工具、查詢函式與 API 已完成（`agent/skills/rail-fare/`、`libs/txapi/app/fare.php`、`app_trip/fare`、`fare_table`），
+   `libs/txapi/data/rail_fare.json` 已產生（2026-12-13，12 個系統含阿里山林業鐵路、貓空纜車；臺鐵票價 EffectiveDate 2026-10-04；臺鐵新馬站 7140 TDX 沒有票價）。騰雲座艙（EMU3000 商務座）TDX 沒有票價，目前查不到。
+   已整合到時刻查詢：journeys、route_trains 每個方案帶分段票價 `Fare`（`appFareJourney()`，規則見 `libs/txapi/data/rail_fare.md`「整合到路由」）、
+   `sort=fare` 與 `Cheapest` 標籤；前端卡片與路由圖表顯示票價，快速排序有「最便宜」。艙等一律標準座位（Melix 2026-12：先不看艙等）
+4. **未來功能**：路由用離線資料找出後每班車的時刻改用 TDX 線上最新資料（經由 `X-TDX-Authorization`，`railCacheFetchData()` 已經可以共用快取取資料）
+5. `client/` 查詢網站
 
 ## 四、操作注意（踩過的坑）
 
