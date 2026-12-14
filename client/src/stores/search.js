@@ -148,10 +148,11 @@ export const useSearchStore = defineStore('search', () => {
     return null
   }
 
-  /** 依「路由」分組，同一條走法的多班車集合在一起 */
+  /** 依「路由」分組，同一條走法的多班車集合在一起（保持後端傳回的順序，不自己重排：
+   * by=arr 時後端是「最晚出發在前」，照到達時刻重排會和圖表／卡片相反） */
   const routeGroups = computed(() => {
     const map = new Map()
-    journeys.value.forEach((j) => {
+    journeys.value.forEach((j, idx) => {
       const key = j.route || j.RouteText
       if (!map.has(key)) {
         map.set(key, {
@@ -159,6 +160,7 @@ export const useSearchStore = defineStore('search', () => {
           route: j.route,
           RouteText: j.RouteText,
           journeys: [],
+          firstIdx: idx,
           minTravelMinutes: Infinity,
           minArrivalMinute: Infinity,
           minTransferCount: Infinity,
@@ -180,7 +182,6 @@ export const useSearchStore = defineStore('search', () => {
     // 慢的路由（與後端相同：最短行車時間超過全部最短的 1.5 倍再多 30 分，例如高鐵為主時的臺鐵直達）排在後面
     const shortest = Math.min(...groups.map((g) => g.minTravelMinutes))
     groups.forEach((g) => {
-      g.journeys.sort((a, b) => (a.ArrivalMinute || 0) - (b.ArrivalMinute || 0))
       g.slow = g.minTravelMinutes > shortest * 1.5 + 30
       // 以目前語言重組路徑說明
       g.text = buildRouteText(g.journeys[0], {
@@ -188,7 +189,7 @@ export const useSearchStore = defineStore('search', () => {
         lineName: (uid) => publicLine.lineName(uid),
       })
     })
-    groups.sort((a, b) => a.slow - b.slow || a.minArrivalMinute - b.minArrivalMinute)
+    groups.sort((a, b) => a.slow - b.slow || a.firstIdx - b.firstIdx)
     return groups
   })
 

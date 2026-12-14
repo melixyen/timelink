@@ -2,11 +2,11 @@
 /**
  * 路由圖表總覽：每個組合畫成一欄直向路線圖（SVG），一眼比較出發、抵達時刻與經過的路線、轉乘站。
  * - 欄頂：花費時間、出發時刻；欄底：轉乘次數、抵達時刻
- * - 搭乘區段：路線標誌（捷運圓形寫路線代號；臺鐵方形寫車種簡稱、高鐵方形寫 THSR）＋路線色線條，長度大致依搭乘分鐘數（有最短長度，短區段也看得清楚）
+ * - 搭乘區段：路線標誌（捷運圓形寫路線代號；臺鐵方形寫車種簡稱、高鐵方形寫該語系的「高鐵」）＋路線色線條，長度大致依搭乘分鐘數（有最短長度，短區段也看得清楚）
  * - 路線標誌同 JR 東日本：第一段在線條最上面、最後一段在最下面、中間的段與直達在線條中間
  * - 換車處同 JR 東日本：不畫線、留白寫站名，留白長度依步行＋等車分鐘數；有步行分鐘數、前後車站代碼不同時加步行膠囊（走路的小人＋分鐘數）
  * - 時間軸：各欄共用同一個每分鐘幾 px 的比例；出發越晚欄頂越低、抵達越晚欄底越低（同 JR 東日本的轉乘案內），
- *   一眼看出早出發／晚出發、早到／晚到；詳見 timeAxis()
+ *   一眼看出早出發／晚出發、早到／晚到；轉乘組合差太多撐出假長度時自動拉高比例尺（見 scale），詳見 timeAxis()
  * - 欄由左到右的順序就是 journeys 的順序（查詢頁傳 visibleJourneys：依排序方式、快速排序與路徑勾選），和下方卡片一致
  * - 點一欄 emit('select', index)，由查詢頁捲到下方同一個組合的詳細時刻
  * - 只畫欄本身；外框、頁籤（和路徑清單切換）、快速排序在 ResultOverview
@@ -53,9 +53,13 @@ const PAD = 4
 const MIN_GAP = 5
 /** 走到目的地時欄底結束點佔的高度 */
 const END_H = 12
-/** 每分鐘幾 px 的上下限（見 scale） */
+/**
+ * 每分鐘幾 px 的上下限：BASE_CAP 是現狀基線（短區段不被壓扁、高度盡量短），
+ * MAX_K 是拉高找真實比例時的上限（見 scale 的 FAKE_TARGET）
+ */
 const MIN_K = 0.15
-const MAX_K = 2.4
+const BASE_CAP = 2.4
+const MAX_K = 8
 
 const RAIL_SYSTEMS = ['TRA', 'THSR']
 
@@ -99,11 +103,11 @@ function trainTypeShort(leg) {
   return short.replace(/\s+(limited\s+)?(express|train)$/i, '').trim() || short
 }
 
-/** 路線標誌文字：捷運、輕軌用路線代號（BL、R…）；臺鐵用車種簡稱（區間、自強…，沒有車種時寫 TRA）；高鐵用 THSR */
+/** 路線標誌文字：捷運、輕軌用路線代號（BL、R…）；臺鐵用車種簡稱（區間、自強…，沒有車種時寫 TRA）；高鐵用該語系的「高鐵」（中、日漢字，其他語系 THSR，見 diagram.thsr） */
 function badgeText(leg) {
   const sys = systemOf(leg)
   if (sys === 'TRA') return trainTypeShort(leg) || sys
-  if (RAIL_SYSTEMS.includes(sys)) return sys
+  if (sys === 'THSR') return t('diagram.thsr')
   const line = lineStore.lineMap.get(leg.LineUID)
   return line?.LineID || String(leg.LineUID || '').split('-').pop()
 }
@@ -128,20 +132,42 @@ function badgeSize(text, rail) {
 }
 
 /**
- * 每分鐘幾 px（各欄共用同一個比例，時間軸才有相對性），用目前列出的組合動態算出「夠用的最小值」：
- * 每欄先算最精簡的高度（標誌＋最短線條、站名、步行膠囊，不依分鐘數拉長），
- * 取「最精簡高度 ÷ 全程分鐘數」最小的那一欄的值——最長、最單純的那一欄剛好畫成最精簡的樣子，
- * 其他欄也不會因為自己的分鐘數被拉長（只有時間軸對齊欄頂、欄底時才補高度）。
- * 不需要精準刻度時就用很少的 px，再限制在 MIN_K～MAX_K 之間
+ * 每分鐘幾 px（各欄共用同一個比例，時間軸才有相對性）：先用目前列出的組合算出「夠用的最小值」
+ * （每欄最精簡高度 ÷ 全程分鐘數的最小值：短區段不被壓扁、高度盡量短），
+ * 再由矮到高試：轉乘少的欄被硬撐的比例（假拉伸＝對齊補的高度 ÷ 整欄高度）降到 FAKE_TARGET 以下就停。
+ * 轉乘組合差太多時只靠最小值會把單純的欄撐得很長（等車空白被拉長、看起來無視比例），
+ * 拉高比例尺讓短搭乘段解開最短長度的限制、長度回到分鐘數，假拉伸就跟著掉；已經夠真的查詢維持原高度
  */
+const FAKE_TARGET = 0.35
+const K_CANDIDATES = [2.4, 3, 3.5, 4, 5, 6, 7, 8]
 const scale = computed(() => {
-  let k = MAX_K
+  if (!props.journeys.length) return BASE_CAP
+  // 現狀基線（短區段不被壓扁、高度盡量短）：夠真就直接用，不動乾淨的查詢
+  let base = BASE_CAP
   for (const j of props.journeys) {
     const minutes = (j.ArrivalMinute ?? 0) - (j.DepartureMinute ?? 0) || j.TravelMinutes || 0
-    if (minutes > 0) k = Math.min(k, buildParts(j, 0).natural / minutes)
+    if (minutes > 0) base = Math.min(base, buildParts(j, 0).natural / minutes)
   }
-  return Math.max(MIN_K, k)
+  base = Math.max(MIN_K, base)
+  let best = MAX_K
+  for (const k of [base, ...K_CANDIDATES]) {
+    if (k < base - 1e-9 || k > MAX_K) continue
+    best = k
+    const builds = props.journeys.map((j) => buildParts(j, k))
+    if (worstFake(builds, timeAxis(builds, k)) <= FAKE_TARGET) break
+  }
+  return best
 })
+
+/** 各欄被硬撐的比例取最大（0～1）：對齊補的高度佔整欄高度多少 */
+function worstFake(builds, axis) {
+  let worst = 0
+  builds.forEach((b, i) => {
+    const body = axis[i].body
+    if (body > 0) worst = Math.max(worst, Math.max(0, body - b.natural) / body)
+  })
+  return worst
+}
 
 function rideMinutes(leg) {
   return leg.TravelMinutes ?? Math.max(0, (leg.ArrivalMinute || 0) - (leg.DepartureMinute || 0))
@@ -235,14 +261,15 @@ function buildParts(journey, k = scale.value) {
 }
 
 /**
- * 時間軸：
- * - 欄頂依出發時刻往下錯開：同一個比例換算，出發越晚越低；出發不同時刻至少差 MIN_GAP
+ * 時間軸（出發、抵達模式共用同一套：兩端都對齊時間網格）：
+ * - 欄頂依出發時刻往下錯開：同一個比例換算，出發越晚越低；出發不同時刻至少差 MIN_GAP，
+ *   所以同樣時刻出發的欄頂一定一樣高、早出發的一定更高
  * - 欄底依抵達時刻排序：抵達越晚越低，間距依抵達時刻差換算（至少差 MIN_GAP）、同時刻抵達的欄底對齊；
- *   標誌、站名佔固定高度，欄底不夠低時把差額加到換車的空白（等車），見 place()
+ *   標誌、站名佔固定高度，欄底不夠低時把差額加到換車的空白（等車），見 place()；
+ *   轉乘組合差太多時硬撐會失真，由 scale 拉高比例尺把假拉伸壓到 FAKE_TARGET 以下
  * 回傳每欄的 top（欄頂下移多少）與 body（SVG 內容高度）
  */
-function timeAxis(builds) {
-  const k = scale.value
+function timeAxis(builds, k) {
   const js = props.journeys
   const n = js.length
   const top = new Array(n).fill(0)
@@ -276,7 +303,8 @@ function timeAxis(builds) {
 }
 
 /**
- * 把多出來的長度加到換車的空白（依等車分鐘數分配，搭乘線條維持只代表搭乘時間）；
+ * 把時間軸對齊多出來的長度加到換車的空白（依等車分鐘數分配，搭乘線條維持只代表搭乘時間；
+ * 搭乘線條各欄共用同一比例才有可比性，不能拉長，換車空白被撐長已是對齊的代價，見 timeAxis）；
  * 沒有換車的直達組合才加到搭乘線條。再算出每個元件的 y
  */
 function place(build, body) {
@@ -324,8 +352,8 @@ function place(build, body) {
  * 時間軸（欄頂、欄底的高低）只看時刻，和欄的左右順序無關。col.i 是索引，點了跳到對應的卡片
  */
 const columns = computed(() => {
-  const builds = props.journeys.map((j) => buildParts(j))
-  const axis = timeAxis(builds)
+  const builds = props.journeys.map((j) => buildParts(j, scale.value))
+  const axis = timeAxis(builds, scale.value)
   return props.journeys.map((j, i) => {
     const { items, height } = place(builds[i], axis[i].body)
     return {
