@@ -1309,6 +1309,21 @@ code {
   position: relative;
 }
 
+/* 車站欄位中段：線條和走路小人都垂直置中，徒步轉乘時高度和線條一樣 */
+.station-box .deep {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 24px;
+}
+
+/* 徒步轉乘：中間放和路由圖表相同的走路小人（assets/icons/walker.webp） */
+.station-box .walk-icon {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+}
+
 /* 鐵路（台鐵、高鐵）：線條中央加一段白色缺口，模仿地圖圖例的黑白相間軌道 */
 .station-box .line-color.rail::after {
   content: '';

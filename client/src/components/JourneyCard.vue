@@ -8,6 +8,7 @@ import { dayOffset, formatFare, formatMinute2HM, isChineseLocale, nameOf, buildR
 import TimeBox from '@/components/TimeBox.vue'
 import StationBox from '@/components/StationBox.vue'
 import TrainStopsModal from '@/components/TrainStopsModal.vue'
+import walkerIcon from '@/assets/icons/walker.webp'
 
 const props = defineProps({
   journey: { type: Object, required: true },
@@ -282,6 +283,9 @@ const routeText = computed(() =>
           :to-name="nameOf(leg.To?.StationName)"
           :color="legColor(leg)"
           :rail="isRail(leg)"
+          :walk="leg.Type !== 'ride'"
+          :walk-icon="walkerIcon"
+          :walk-title="leg.Type !== 'ride' ? t('journey.walkShort', { min: leg.Minutes }) : ''"
         />
       </template>
 

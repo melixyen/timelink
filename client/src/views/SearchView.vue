@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { i18n, setLocale } from '@/i18n'
 import StationSelect from '@/components/StationSelect.vue'
 import JourneyCard from '@/components/JourneyCard.vue'
 import RoutePicker from '@/components/RoutePicker.vue'
@@ -83,21 +84,35 @@ function exchange() {
   form.to = tmp
 }
 
-function syncUrl() {
+/** 表單目前狀態對應的網址 query（和 syncUrl 寫入的同一形狀）：用來判斷網址變化是自己寫的還是外面改的 */
+function formQuery() {
   const traveler = isTraveler.value
+  return {
+    m: traveler ? undefined : 'research',
+    a: form.from,
+    b: form.to,
+    w: String(form.week),
+    time: traveler ? form.time : undefined,
+    by: form.by !== 'dep' ? form.by : undefined,
+    startTime: traveler ? undefined : form.start,
+    endTime: traveler ? undefined : form.end,
+    r: !traveler && search.pickedRoutes.length ? search.pickedRoutes.join(',') : undefined,
+  }
+}
+
+function queriesEqual(a, b) {
+  const keys = new Set([...Object.keys(a || {}), ...Object.keys(b || {})])
+  for (const k of keys) {
+    if (k === 'lang') continue
+    if (String(a?.[k] ?? '') !== String(b?.[k] ?? '')) return false
+  }
+  return true
+}
+
+function syncUrl() {
   router.replace({
     path: '/search',
-    query: {
-      m: traveler ? undefined : 'research',
-      a: form.from,
-      b: form.to,
-      w: String(form.week),
-      time: traveler ? form.time : undefined,
-      by: form.by !== 'dep' ? form.by : undefined,
-      startTime: traveler ? undefined : form.start,
-      endTime: traveler ? undefined : form.end,
-      r: !traveler && search.pickedRoutes.length ? search.pickedRoutes.join(',') : undefined,
-    },
+    query: formQuery(),
   })
 }
 
@@ -256,12 +271,14 @@ const pickerCond = computed(() => {
   })
 })
 
-onMounted(async () => {
-  // 公共資料只載入一次，之後切路由不再重新請求
-  await stationStore.ensureLoaded().catch(() => {})
-  lineStore.ensureLoaded().catch(() => {})
-
+/**
+ * 把網址 query 套用到表單並查詢（初次進入與之後手改網址列共用）：
+ * 條件相同時沿用既有結果，不重複查詢
+ */
+async function applyQuery() {
   const q = route.query
+  // 語言參數：網址列改了就跟著切（初次進入由 i18n 初始化處理，這裡只是沒動過時不動）
+  if (q.lang && q.lang !== i18n.global.locale.value) setLocale(String(q.lang))
   // 舊網址只有 startTime／endTime（時段）：當研究模式開
   const mode = q.m === 'research' || (!q.time && (q.startTime || q.endTime)) ? 'research' : 'traveler'
   const from = q.a ? String(q.a) : ''
@@ -294,7 +311,24 @@ onMounted(async () => {
   if (end) form.end = end
   if (routes.length) searchRoutes(routes)
   else doSearch()
+}
+
+onMounted(async () => {
+  // 公共資料只載入一次，之後切路由不再重新請求
+  await stationStore.ensureLoaded().catch(() => {})
+  lineStore.ensureLoaded().catch(() => {})
+  await applyQuery()
 })
+
+// 直接改網址列（hash 參數）也會重新查詢：自己 syncUrl 寫入的不算，外面改的才動；
+// 同一頁內換查詢條件不重建元件所以這裡不能只靠 onMounted
+watch(
+  () => route.query,
+  () => {
+    if (queriesEqual(route.query, formQuery())) return
+    applyQuery()
+  },
+)
 </script>
 
 <template>
