@@ -21,7 +21,8 @@ const navItems = [
   { to: '/bus', labelKey: 'nav.bus' },
   { to: '/stations', labelKey: 'nav.stations' },
   { to: '/lines', labelKey: 'nav.lines' },
-  { to: '/about', labelKey: 'nav.home' },
+  // tile：手機版選單磚的底色（說明用淡黃色，其他是淡藍色）
+  { to: '/about', labelKey: 'nav.home', tile: 'help' },
 ]
 
 // 手機模式：導覽列與語言切換預設收合，點了才展開（切換路由、按 Esc、點選單外面都會收合）
@@ -116,13 +117,24 @@ onMounted(() => {
       >
         {{ navOpen ? t('nav.close') : t('nav.menu') }}
       </train-button>
-      <train-menu id="app-nav" class="app-nav">
-        <train-menu-item v-for="item in navItems" :key="item.to" :to="item.to">
-          {{ t(item.labelKey) }}
-        </train-menu-item>
-      </train-menu>
-      <div id="app-header-right" class="header-right">
-        <LocaleSwitcher />
+      <!--
+        桌面版 .nav-panel 是 display: contents，選單與語言切換照舊直接排在標題列裡；
+        手機版展開時它是墨綠底的選單區塊，選單項目排成一排兩個的磚，語言切換在最下面
+      -->
+      <div class="nav-panel">
+        <train-menu id="app-nav" class="app-nav">
+          <train-menu-item
+            v-for="item in navItems"
+            :key="item.to"
+            :to="item.to"
+            :class="item.tile ? `nav-tile--${item.tile}` : null"
+          >
+            {{ t(item.labelKey) }}
+          </train-menu-item>
+        </train-menu>
+        <div id="app-header-right" class="header-right">
+          <LocaleSwitcher />
+        </div>
       </div>
     </header>
 

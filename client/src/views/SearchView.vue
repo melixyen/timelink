@@ -40,6 +40,20 @@ const panelOpen = ref(true)
 const panelCollapsed = computed(
   () => isMobile.value && search.searched && !panelOpen.value && !search.error,
 )
+/**
+ * 展開收合的查詢面板。往下捲後面板是吸頂的，展開時面板回到頁面最上面的原位，
+ * 捲動位置卻沒變，畫面上會像面板消失了；所以展開的同時把捲動區捲回頂端，讓展開的表單整塊出現在眼前
+ */
+const panelRef = ref(null)
+async function expandPanel() {
+  panelOpen.value = true
+  const el = panelRef.value
+  if (!el) return
+  const scroller = scrollParentOf(el)
+  if (scroller.scrollTop <= 0) return
+  await nextTick()
+  scroller.scrollTo({ top: 0, behavior: 'smooth' })
+}
 const fromName = computed(() => stationStore.stationName(form.from) || form.from)
 const toName = computed(() => stationStore.stationName(form.to) || form.to)
 
@@ -141,15 +155,14 @@ function collapsePanelOnMobile() {
  */
 const shiftSteps = [10, 30, 60]
 /**
- * 換時間連結的順序：60 分鐘前 | 30 分鐘前 | 10 分鐘前 | 10 分鐘後 | 30 分鐘後 | 60 分鐘後。
- * 分成「前」「後」兩半，桌面版放不下一行時在兩半之間換行，不會有直線落在行首
+ * 換時間連結的順序：‹60分前 ‹30分前 ‹10分前　10分後› 30分後› 60分後›。
+ * 分成「前」「後」兩個並排的 div，中間只留空白分開
  */
 const shiftHalves = [[...shiftSteps].reverse().map((n) => -n), [...shiftSteps]]
 
 /**
- * 手機上六個換時間連結用 flex 排成一行六個等寬。放不下時把 letter-spacing 一點一點收窄，
- * 還是放不下就改正負號短寫（量每格的 scrollWidth 判斷）。
- * 桌面版可以換行，所以不會觸發收窄
+ * 六個換時間連結排成一行六個等寬（中層限最大寬度，桌機置中；手機用滿整條）。放不下時把 letter-spacing 一點一點收窄，
+ * 還是放不下就改正負號短寫、縮字級（量每格連結的寬度判斷）。桌機夠寬，通常不會觸發
  */
 const shiftRef = ref(null)
 /** 英、西等字長的語系，連字距收到底都放不下時，改用正負號短寫（−60 min、+10 min） */
@@ -165,9 +178,19 @@ function shiftFullLabel(d) {
   return d < 0 ? t('search.shift.before', { min: -d }) : t('search.shift.after', { min: d })
 }
 function tryFitShift(el) {
-  // 手機版六格等寬，只要有一格的字超出格子就算放不下；桌面版可換行，不會超出
+  // 六格等寬，只要有一格的連結（箭頭加字）比格子扣掉左右留白還寬就算放不下。
+  // 格子內容置中，超出時會同時往兩邊溢出，scrollWidth 量不到左邊那一半，所以直接比連結本身的寬度
   const items = el.querySelectorAll('.time-shift-item')
-  const fits = () => el.scrollWidth <= el.clientWidth + 0.5 && [...items].every((it) => it.scrollWidth <= it.clientWidth + 0.5)
+  const itemFits = (it) => {
+    const link = it.firstElementChild
+    if (!link) return true
+    const cs = getComputedStyle(it)
+    const room = it.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)
+    // 字型的側邊空白、箭頭的線寬會讓實際畫出來的比量到的寬一點，多留 2px 才不會看起來黏在下一格
+    const w = Math.max(link.getBoundingClientRect().width, link.scrollWidth)
+    return w <= room - 2
+  }
+  const fits = () => el.scrollWidth <= el.clientWidth + 0.5 && [...items].every(itemFits)
   el.style.removeProperty('--shift-ls')
   if (fits()) return true
   // 中日韓方塊字收到 -2px 還看得清楚；拼音文字收太多字母會黏在一起，最多 -0.75px
@@ -186,6 +209,7 @@ async function fitShift() {
   shiftFitting = true
   try {
     el.style.removeProperty('--shift-fs')
+    el.classList.remove('is-tight')
     if (shiftShort.value) {
       shiftShort.value = false
       await nextTick()
@@ -198,6 +222,13 @@ async function fitShift() {
     // 短寫還是放不下（例如泰文）：最後把字級縮小一點再試
     for (const fs of shiftFontSizes) {
       el.style.setProperty('--shift-fs', fs + 'px')
+      if (tryFitShift(el)) return
+    }
+    // 還是不行（例如越南文）：格子左右留白、箭頭與字的間距收到最小，從原字級再試一次
+    el.classList.add('is-tight')
+    for (const fs of [null, ...shiftFontSizes]) {
+      if (fs) el.style.setProperty('--shift-fs', fs + 'px')
+      else el.style.removeProperty('--shift-fs')
       if (tryFitShift(el)) return
     }
   } finally {
@@ -425,7 +456,7 @@ watch(
     <HomeHero v-if="showHero" @now="setNow" />
 
     <!-- 手機模式：查出結果後查詢面板收成一列（起訖站）＋左上角展開鈕 -->
-    <div class="query-panel" :class="{ 'is-collapsed': panelCollapsed }">
+    <div ref="panelRef" class="query-panel" :class="{ 'is-collapsed': panelCollapsed }">
       <transition name="panel-slide">
         <train-card v-if="!panelCollapsed" class="control">
           <!-- 手機：標題最左邊只放箭頭鈕收合（不顯示文字，說明放在 aria-label／title） -->
@@ -522,9 +553,9 @@ watch(
         tabindex="0"
         :aria-label="t('search.expand')"
         :title="t('search.expand')"
-        @click="panelOpen = true"
-        @keydown.enter.prevent="panelOpen = true"
-        @keydown.space.prevent="panelOpen = true"
+        @click="expandPanel"
+        @keydown.enter.prevent="expandPanel"
+        @keydown.space.prevent="expandPanel"
       >
         <train-button
           size="small"
@@ -550,31 +581,31 @@ watch(
         </train-button>
       </template>
 
+      <!-- 查詢條件：只寫星期、時刻、出發或到達（不印「查詢條件」標籤和資料更新時間） -->
       <p v-if="search.meta" class="meta-line">
         {{
           search.meta.search_time
             ? t('search.result.condAt', {
                 week: weekList[form.week],
                 time: search.meta.search_time,
-                by: search.meta.by === 'arr' ? t('by.arr') : t('by.dep'),
-                updated: search.meta.dataUpdatedAt || '－',
+                by: search.meta.by === 'arr' ? t('search.result.byArrShort') : t('search.result.byDepShort'),
               })
             : t('search.result.cond', {
                 week: weekList[form.week],
                 start: form.start,
                 end: form.end,
-                by: form.by === 'dep' ? t('search.result.byDep') : t('search.result.byArr'),
-                updated: search.meta.dataUpdatedAt || '－',
+                by: form.by === 'dep' ? t('search.result.byDepShort') : t('search.result.byArrShort'),
               })
         }}
       </p>
 
+      <!-- 換時間條分三層：外層是整條淡色底、兩端箭頭形；中層限最大寬度置中，桌機不會把六格拉滿整寬；
+           內層是左右並排的兩個 div，左邊「‹60分前 ‹30分前 ‹10分前」、右邊「10分後› 30分後› 60分後›」，
+           兩個 div 中間只留一點空白分開，不放分隔線 -->
       <nav ref="shiftRef" class="time-shift" :aria-label="t('search.shift.title')" :title="t('search.shift.title')">
-        <template v-for="(half, h) in shiftHalves" :key="h">
-          <span v-if="h" class="time-shift-sep time-shift-sep--mid">|</span>
-          <span class="time-shift-half">
-            <span v-for="(d, i) in half" :key="d" class="time-shift-item">
-              <span v-if="i" class="time-shift-sep">|</span>
+        <div class="time-shift-inner">
+          <div v-for="(half, h) in shiftHalves" :key="h" class="time-shift-half" :class="h ? 'is-after' : 'is-before'">
+            <span v-for="d in half" :key="d" class="time-shift-item">
               <train-link
                 type="primary"
                 :disabled="search.loading"
@@ -582,11 +613,11 @@ watch(
                 :title="shiftShort ? shiftFullLabel(d) : undefined"
                 @click="shiftTime(d)"
               >
-                {{ shiftLabel(d) }}
+                <svg v-if="d < 0" class="time-shift-arrow" viewBox="0 0 6 10" aria-hidden="true"><path d="M5 1 1 5l4 4" /></svg>{{ shiftLabel(d) }}<svg v-if="d > 0" class="time-shift-arrow" viewBox="0 0 6 10" aria-hidden="true"><path d="M1 1l4 4-4 4" /></svg>
               </train-link>
             </span>
-          </span>
-        </template>
+          </div>
+        </div>
       </nav>
 
       <train-alert v-if="baseNote" type="warning" simple class="base-note">{{ baseNote }}</train-alert>

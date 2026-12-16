@@ -202,6 +202,11 @@ code {
   padding: 18px 16px 40px;
 }
 
+/* 選單與語言切換的外框：桌面版不產生方框，兩者照舊直接排在標題列裡（手機版見下方 @media） */
+.nav-panel {
+  display: contents;
+}
+
 .header-right {
   margin-left: auto;
   display: flex;
@@ -2273,8 +2278,7 @@ td.time .stops-trigger {
     flex: 0 0 auto;
   }
 
-  .app-header .app-nav,
-  .app-header .header-right {
+  .app-header .nav-panel {
     display: none;
   }
 
@@ -2282,18 +2286,90 @@ td.time .stops-trigger {
     flex-wrap: wrap;
   }
 
-  .app-header.is-open .app-nav {
+  /*
+   * 展開的選單區塊：深墨綠底、貼齊標題列左右與下緣，一看就知道是選單打開才出現的區域。
+   * 裡面的選單項目是平面的磚（一排兩個、16:10，字置中），語言切換在最下面的深藍底列
+   */
+  .app-header.is-open .nav-panel {
+    --nav-panel-pad: 12px;
+    --nav-tile-gap: 8px;
     display: flex;
+    flex-direction: column;
+    gap: 12px;
     order: 3;
-    width: 100%;
-    overflow-x: auto;
+    width: calc(100% + 24px);
+    margin: 0 -12px -8px;
+    padding: var(--nav-panel-pad);
+    background: #123629;
+    color: #fff;
   }
 
+  /*
+   * 磚：兩欄格線，每排高度依磚寬算出 16:10；總數是單數時最後一個佔滿整排（高度和其他排一樣）。
+   * 選單區塊和整個 app 一樣寬，所以磚寬 =（視窗寬 − 左右內距 − 磚間隙）÷ 2
+   */
+  .app-header.is-open .app-nav {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-auto-rows: calc((100vw - 2 * var(--nav-panel-pad) - var(--nav-tile-gap)) / 2 * 10 / 16);
+    gap: var(--nav-tile-gap);
+    align-items: stretch;
+  }
+
+  .app-nav .train-menu-item {
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    padding: 10px 12px;
+    border-radius: 2px;
+    background: #dcf3fb;
+    color: #0d3a4e;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.3;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+
+  .app-nav .train-menu-item.nav-tile--help {
+    background: #fbefc0;
+    color: #4a3a08;
+  }
+
+  .app-nav .train-menu-item:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+
+  .app-nav .train-menu-item:hover {
+    background: #c5eaf6;
+    color: #0d3a4e;
+  }
+
+  .app-nav .train-menu-item.nav-tile--help:hover {
+    background: #f7e5a2;
+    color: #4a3a08;
+  }
+
+  .app-nav .train-menu-item.is-active,
+  .app-nav .train-menu-item.is-active:hover {
+    background: var(--train-ui-color-primary);
+    color: #fff;
+  }
+
+  .app-nav .train-menu-item:focus-visible {
+    box-shadow: 0 0 0 3px #fff;
+  }
+
+  /* 語言切換：最下面一排，功能不變；全寬深藍底列貼齊選單區左右與下緣，元素垂直置中，地球圖示改淡色 */
   .app-header.is-open .header-right {
     display: flex;
-    order: 4;
-    width: 100%;
+    align-items: center;
     justify-content: flex-end;
+    min-height: 48px;
+    margin: 0 calc(-1 * var(--nav-panel-pad)) calc(-1 * var(--nav-panel-pad));
+    padding: 8px var(--nav-panel-pad);
+    background: #0f2a52;
+    --locale-icon-color: #dbe6f5;
   }
 
   /*
@@ -2382,68 +2458,134 @@ td.time .stops-trigger {
 }
 
 /* 時刻檢索：「N 分鐘前｜N 分鐘後」快速重新查詢（比照 ekitan、jorudan） */
+/* 換時間條：淡色底，兩端做成左右箭頭形（clip-path）；往前的一半靠左、往後的一半靠右，正中央一條細線分開 */
 .time-shift {
+  --shift-tip: 12px;
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 4px 0 10px;
-  font-size: var(--train-ui-font-size-sm);
-}
-
-/* 一行排：60 分鐘前 | 30 分鐘前 | 10 分鐘前 | 10 分鐘後 | 30 分鐘後 | 60 分鐘後 */
-.time-shift-half {
-  display: inline-flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-}
-
-.time-shift-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+  margin: 4px 0 12px;
+  padding: 5px var(--shift-tip);
+  background: color-mix(in srgb, var(--train-ui-color-primary) 10%, transparent);
+  clip-path: polygon(
+    0 50%,
+    var(--shift-tip) 0,
+    calc(100% - var(--shift-tip)) 0,
+    100% 50%,
+    calc(100% - var(--shift-tip)) 100%,
+    var(--shift-tip) 100%
+  );
+  letter-spacing: var(--shift-ls, normal);
+  font-size: var(--shift-fs, var(--train-ui-font-size-sm));
   white-space: nowrap;
 }
 
-.time-shift-sep {
-  color: var(--muted);
+/* 中層：限最大寬度並置中，桌機的六格集中在條子中間，不會拉滿整寬；手機寬度不到上限就用滿 */
+.time-shift-inner {
+  display: flex;
+  column-gap: 28px;
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
 }
 
-/* 手機：六個連結用 flex 排成一行六個等寬，直線改成每格左邊的細線。
-   放不下時由 SearchView 的 fitShift 收窄字距（--shift-ls），再不行就換正負號短寫 */
+/* 內層：「前」「後」兩個 div 左右並排、各佔一半，中間只留空白（column-gap）不放分隔線，每個 div 裡三格等寬。
+   放不下時由 SearchView 的 fitShift 收窄字距（--shift-ls），再不行就換正負號短寫、縮字級 */
+.time-shift-half {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* 每格左右各留 3px，相鄰兩格之間至少有 6px 空隙，也不會貼到中間那條線 */
+.time-shift-item {
+  display: inline-flex;
+  flex: 1 1 0;
+  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  padding: 0 3px;
+  white-space: nowrap;
+}
+
+/* 連結是 button，瀏覽器預設不繼承字距；箭頭和字的距離只靠箭頭的 margin，不用元件預設的 4px gap */
+.time-shift .train-link {
+  letter-spacing: inherit;
+  gap: 0;
+  padding: 0;
+}
+
+.time-shift-arrow {
+  width: 0.45em;
+  height: 0.8em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
+}
+
+/* 箭頭只和自己的字靠在一起，外側不留空，讓相鄰兩個連結之間的空隙比較明顯 */
+.is-before .time-shift-arrow {
+  margin: 0 0.3em 0 0;
+}
+
+.is-after .time-shift-arrow {
+  margin: 0 0 0 0.3em;
+}
+
+/* 字縮到最小還放不下（例如越南文、泰文）：格子左右留白和箭頭間距再收一點 */
+.time-shift.is-tight .time-shift-item {
+  padding: 0 2px;
+}
+
+.time-shift.is-tight .time-shift-inner {
+  column-gap: 8px;
+}
+
+.time-shift.is-tight .is-before .time-shift-arrow {
+  margin-right: 0.1em;
+}
+
+.time-shift.is-tight .is-after .time-shift-arrow {
+  margin-left: 0.1em;
+}
+
 @media (max-width: 640px) {
   .time-shift {
-    flex-wrap: nowrap;
-    gap: 0;
-    white-space: nowrap;
-    letter-spacing: var(--shift-ls, normal);
-    font-size: var(--shift-fs, var(--train-ui-font-size-sm));
+    --shift-tip: 10px;
+    /* 往卡片左右留白各伸出 8px，多給六格一點寬度 */
+    margin-inline: -8px;
+    padding: 4px var(--shift-tip);
   }
 
-  .time-shift-half {
-    display: contents;
+  .time-shift-inner {
+    column-gap: 12px;
   }
 
-  .time-shift-sep {
-    display: none;
+  /* 越南文這類最長的：前後中間的空白縮到 6px，左右兩端箭頭尖角區也讓出一點給字 */
+  .time-shift.is-tight {
+    padding-inline: 6px;
   }
 
-  .time-shift-item {
-    flex: 1 1 0;
-    min-width: 0;
-    justify-content: center;
-    gap: 0;
-    border-left: 1px solid var(--muted);
+  .time-shift.is-tight .time-shift-inner {
+    column-gap: 6px;
   }
 
-  .time-shift > .time-shift-half:first-child > .time-shift-item:first-child {
-    border-left: 0;
+  .is-before .time-shift-arrow {
+    margin-right: 0.2em;
   }
 
-  /* 連結是 button，瀏覽器預設不繼承字距；左右留 2px，字才不會貼到分隔線 */
-  .time-shift .train-link {
-    letter-spacing: inherit;
-    padding: 0 2px;
+  .is-after .time-shift-arrow {
+    margin-left: 0.2em;
+  }
+
+  .time-shift.is-tight .is-before .time-shift-arrow {
+    margin-right: 0.1em;
+  }
+
+  .time-shift.is-tight .is-after .time-shift-arrow {
+    margin-left: 0.1em;
   }
 }
 
