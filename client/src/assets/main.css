@@ -1283,22 +1283,9 @@ html:lang(ko) .route-text {
   width: 160px;
 }
 
-.journey-table td.info {
+.journey-table td.info,
+.journey-table td.line {
   overflow-wrap: anywhere;
-}
-
-/* 桌機的列車資訊欄：車頭資訊卡在最上面，其他說明（推算時刻、一張票搭到 X）接在下面 */
-.info-box--ride .train-front {
-  max-width: 300px;
-}
-
-.info-box--ride .derived {
-  margin-top: 4px;
-}
-
-.info-box--ride .leg-fare-through {
-  margin-top: 2px;
-  color: var(--muted);
 }
 
 /* 路線色塊：名稱長（例如 Taiwan High Speed Rail、台灣高鐵線）時換行，色塊跟著長高，字不跑出色塊 */
@@ -3170,4 +3157,17 @@ html:lang(ko) .home-hero-m__title {
     margin-left: -4px;
     margin-right: -4px;
   }
+}
+
+/* 只給螢幕閱讀器的文字 */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }

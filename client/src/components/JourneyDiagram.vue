@@ -86,10 +86,12 @@ function textWidth(s, size = FONT, latin = 0.58) {
  * 站名換成最多兩行（欄寬放不下時）：英文等有空白、連字號的在詞間換行，中日韓文逐字換；
  * 兩行還放不下才把第二行截斷加「…」（完整名稱仍在 <title>）。手機點不到 title，所以盡量用兩行顯示完整名稱
  */
+const CJK = /[\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]/
 function wrap2(s, max = COL_W - 4, size = FONT, latin = 0.58) {
   if (!s) return []
   if (textWidth(s, size, latin) <= max) return [s]
-  const units = /[\s-]/.test(s) ? s.match(/[^\s-]+-?|\s+/g) : [...s]
+  // 中日韓逐字；其他語系（英文等）以單字為單位，單字放不下才拆字
+  const units = CJK.test(s) ? [...s] : s.match(/[^\s-]+-?|\s+/g)
   let first = ''
   let n = 0
   for (; n < units.length; n++) {
@@ -97,25 +99,23 @@ function wrap2(s, max = COL_W - 4, size = FONT, latin = 0.58) {
     if (textWidth(next.trimEnd(), size, latin) > max) break
     first = next
   }
-  // 第一個詞就放不下：改成逐字換行（拉丁字母在斷點補「-」，第二行至少留 3 個字母，避免 Hongshuli / n 這種斷法）
-  if (!first.trim()) {
-    first = ''
-    const chars = [...s]
-    const word = /^[\x21-\x7e]+$/.test(s)
-    const hy = word ? '-' : ''
-    let k = 0
-    for (; k < chars.length; k++) {
-      if (textWidth(first + chars[k] + hy, size, latin) > max) break
-      first += chars[k]
-    }
-    if (word) {
-      while (k > 3 && chars.length - k < 3) k--
-      first = chars.slice(0, k).join('') + hy
-    }
-    return [first, clip(chars.slice(k).join(''), max, size, latin)]
+  if (first.trim()) {
+    const rest = units.slice(n).join('').trim()
+    return rest ? [first.trim(), clip(rest, max, size, latin)] : [first.trim()]
   }
-  const rest = units.slice(n).join('').trim()
-  return rest ? [first.trim(), clip(rest, max, size, latin)] : [first.trim()]
+  // 第一個單字就放不下：拆這個字。拉丁字母在斷點補「-」，第二行至少留 3 個字母，避免 Hongshuli / n 這種斷法
+  const chars = [...units[0]]
+  const latinWord = /^[A-Za-z\u00c0-\u024f'’.]+-?$/.test(units[0])
+  const hy = latinWord && !units[0].endsWith('-') ? '-' : ''
+  let k = 0
+  for (; k < chars.length; k++) {
+    if (textWidth(first + chars[k] + hy, size, latin) > max) break
+    first += chars[k]
+  }
+  if (latinWord) while (k > 3 && chars.length - k < 3) k--
+  k = Math.max(1, k)
+  const rest = (chars.slice(k).join('') + units.slice(1).join('')).trim()
+  return [chars.slice(0, k).join('') + hy, clip(rest, max, size, latin)]
 }
 
 /** 站名標籤佔的高度：一行 LABEL_H，兩行多一行 */

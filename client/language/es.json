@@ -27,6 +27,7 @@
   "hero.systems": "Operadores incluidos",
   "hero.help": "¿Primera vez? Consulta la ayuda",
   "hero.now": "Ahora",
+  "hero.sep": ", ",
   "about.title": "Ayuda",
   "about.lead": "TimeLink busca horarios y transbordos entre operadores de Taiwán: a partir de la red de líneas y los horarios regulares de cada operador, encuentra todas las formas de ir de la estación de origen a la de destino con la hora de cada tren.",
   "about.go": "Empezar a buscar",

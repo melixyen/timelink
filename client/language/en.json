@@ -27,6 +27,7 @@
   "hero.systems": "Operators covered",
   "hero.help": "First time here? Read the guide",
   "hero.now": "NOW",
+  "hero.sep": ", ",
   "about.title": "User guide",
   "about.lead": "TimeLink searches timetables and transfers across Taiwan's rail operators: using the network and each operator's regular timetables, it finds every way to travel from your origin to your destination, with the times of each train.",
   "about.go": "Start searching",

@@ -24,7 +24,7 @@ const props = defineProps({
 })
 
 const { t } = useI18n()
-/** 手機（≤640px）：每個方案是一張直式卡片（大字時間列＋摘要＋分段列表），所有文字換行不切字；桌機維持表格 */
+/** 手機（≤640px）：每個方案是一張直式卡片（大字時間列＋摘要＋分段列表，每段一張車頭卡），所有文字換行不切字；桌機維持原本的表格（含路線欄），欄位夠寬可以上下比對 */
 const isMobile = useIsMobile()
 const lineStore = usePublicLineStore()
 const infoStore = usePublicInfoStore()
@@ -179,12 +179,12 @@ function frontSign(leg) {
   return isChineseLocale() ? leg.HeadSign || '' : ''
 }
 
-/** 臺鐵車種的短名：中文用等級名稱（區間車）或車種（自強、莒光、區間快）；其他語系去掉 Express／Train 字尾（Tze-Chiang、Local） */
 /** 左欄的行車時間：數字和單位黏在一起（1 小時 45 分 只會在「小時」後換行，不會把「分」單獨擠到下一行） */
 function durText(min) {
   return formatDuration(min).replace(/(\d+)\s+/g, '$1\u00a0')
 }
 
+/** 臺鐵車種的短名：中文用等級名稱（區間車）或車種（自強、莒光、區間快）；其他語系去掉 Express／Train 字尾（Tze-Chiang、Local） */
 function traTypeShort(leg) {
   const type = trainTypeText(leg)
   const cls = classLabel(leg)
@@ -246,11 +246,67 @@ function frontProps(leg, i) {
   }
 }
 
+/**
+ * 桌機表格：搭乘段的票價說明。計費段的第一段寫這張票的價格，合併計費（捷運換線不出站、臺鐵區間車接續）時再寫「一張票搭到 X」；
+ * 同一張票的後面幾段寫「與前段同一張票」。沒有 Fare 回 null
+ */
+function legFare(leg, i) {
+  const seg = props.journey.Fare?.Segments?.[leg.FareSegment]
+  if (leg.Type !== 'ride' || !seg) return null
+  if (seg.Legs[0] !== i) return { joined: true, text: t('journey.fareJoined') }
+  const price = typeof seg.Price === 'number' ? formatFare(seg.Price) : t('journey.fareNone')
+  return {
+    joined: false,
+    text: `${t('journey.fare')}: ${price}`,
+    through: seg.Legs.length > 1 ? t('journey.fareThrough', { station: nameOf(seg.To?.StationName) }) : '',
+  }
+}
+
+/**
+ * 桌機表格的車次：只顯示真實車次（臺鐵、高鐵的 TrainNo）。
+ * 捷運沒有車次（後端給 null；RunCode 是系統編的查詢代碼，不能當車次顯示），顯示「無車次資訊」
+ */
+function trainLabel(leg) {
+  if (leg.Type !== 'ride') return ''
+  return leg.TrainNo || t('journey.noTrainNo')
+}
+
+/** 車種的完整名稱（含括號說明），給 title 提示用 */
+function trainTypeFull(leg) {
+  if (leg.Type !== 'ride') return ''
+  return leg.TrainType ? nameOf(leg.TrainType.Name) : ''
+}
+
+/**
+ * 桌機表格的車種欄位：車種名稱為主，等級名稱不同時以括號補充。
+ * 高鐵不寫等級：後端的直達車／各站停是依停靠站推算的，不顯示以免誤會
+ */
+function trainClassText(leg) {
+  const type = trainTypeText(leg)
+  const cls = systemOf(leg) === 'THSR' ? '' : classLabel(leg)
+  if (!type) return cls
+  if (!cls || cls === type) return type
+  if (cls.includes(type)) return cls
+  return `${type}（${cls}）`
+}
+
+function headSign(leg) {
+  if (leg.Type !== 'ride') return ''
+  // HeadSign 只有中文，其他語系改用終點站名稱表示方向
+  if (!isChineseLocale() && leg.Destination) {
+    return `${t('journey.direction')} ${nameOf(leg.Destination.StationName)}`
+  }
+  if (leg.HeadSign) return leg.HeadSign
+  if (leg.Destination) return `${t('journey.direction')} ${nameOf(leg.Destination.StationName)}`
+  return ''
+}
+
 const columns = computed(() => [
   { key: 'sect', label: t('journey.col.leg'), class: 'sect' },
   { key: 'time', label: t('journey.col.time'), class: 'time' },
   { key: 'station', label: t('journey.col.station'), class: 'station' },
   { key: 'info', label: t('journey.col.info'), class: 'info' },
+  { key: 'line', label: t('journey.col.line'), class: 'line' },
 ])
 
 /** 手機卡片：整個方案的起訖站（第一段的上車站、最後一段的下車站） */
@@ -401,13 +457,30 @@ const routeText = computed(() =>
       </template>
 
       <template #cell-info="{ row: leg, index: i }">
-        <div v-if="leg.Type === 'ride'" class="info-box info-box--ride">
-          <TrainFront v-bind="frontProps(leg, i)" @open="openStops(leg)" />
+        <button
+          v-if="leg.Type === 'ride'"
+          type="button"
+          class="info-box stops-trigger"
+          :title="t('journey.openStops')"
+          @click="openStops(leg)"
+        >
+          <div>
+            {{ t('journey.trainNo') }}:
+            <span :class="{ 'no-train': !leg.TrainNo }">{{ trainLabel(leg) }}</span>
+          </div>
+          <div v-if="trainClassText(leg)" :title="trainTypeFull(leg)">
+            {{ t('journey.trainClass') }}: {{ trainClassText(leg) }}
+          </div>
+          <div v-if="headSign(leg)">{{ headSign(leg) }}</div>
+          <div v-if="typeof leg.Stops === 'number'">{{ t('journey.stops') }}: {{ leg.Stops }}</div>
           <div v-if="leg.DataTier && leg.DataTier !== 'real'" class="derived">
             {{ t('journey.derived') }}
           </div>
-          <div v-if="frontFare(leg, i).through" class="leg-fare-through">{{ frontFare(leg, i).through }}</div>
-        </div>
+          <div v-if="legFare(leg, i)" class="leg-fare" :class="{ joined: legFare(leg, i).joined }">
+            {{ legFare(leg, i).text }}
+            <span v-if="legFare(leg, i).through" class="leg-fare-through">{{ legFare(leg, i).through }}</span>
+          </div>
+        </button>
         <div v-else class="info-box">
           <div>{{ t('journey.walk', { min: leg.Minutes }) }}</div>
           <div v-if="walkTarget(leg, i)" class="walk-target">{{ walkTarget(leg, i) }}</div>
@@ -423,6 +496,12 @@ const routeText = computed(() =>
         </div>
       </template>
 
+      <template #cell-line="{ row: leg }">
+        <div v-if="leg.Type === 'ride'" class="line-tags">
+          <train-tag :color="legColor(leg)">{{ legLineName(leg) }}</train-tag>
+          <train-tag v-for="o in legOtherLines(leg)" :key="o.uid" size="small" effect="plain" :color="o.color">{{ o.name }}</train-tag>
+        </div>
+      </template>
     </train-table>
     </template>
 

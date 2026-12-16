@@ -59,7 +59,7 @@ const operators = computed(() => {
     <button
       type="button"
       class="home-hero-m__now"
-      :aria-label="t('hero.now') + ' ' + digits.join('') + ' ' + weekLabel + '，' + t('search.setNow')"
+      :aria-label="t('hero.now') + ' ' + digits.join('') + ' ' + weekLabel + t('hero.sep') + t('search.setNow')"
       :title="t('search.setNow')"
       @click="emit('now')"
     >

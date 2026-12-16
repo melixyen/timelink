@@ -1,6 +1,6 @@
 <script setup>
 /**
- * 車頭資訊卡：一段搭乘畫成列車正面（銀灰車身），手機版與桌機版共用。
+ * 車頭資訊卡：一段搭乘畫成列車正面（銀灰車身），手機版查詢結果用（桌機維持表格）。
  *
  *   ┌────────────────────┐
  *   │     往 苗栗         │ ← 行先牌（深色底琥珀色字，長的換行）
@@ -81,6 +81,7 @@ function textOn(hex) {
         <template v-if="props.fareJoined">
           <span class="tf-label">{{ props.fareLabel }}</span>
           <span class="tf-value is-joined" aria-hidden="true">==</span>
+          <span v-if="props.fareTitle" class="sr-only">{{ props.fareTitle }}</span>
         </template>
         <template v-else-if="props.fare">
           <span class="tf-label">{{ props.fareLabel }}</span>
