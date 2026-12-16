@@ -1,5 +1,5 @@
 <!doctype html>
 <html><head><meta charset="utf-8"><title>375px frame</title>
-<style>body{margin:0;background:#888;display:flex;gap:12px;padding:8px}iframe{border:0;background:#fff}</style></head>
-<body><iframe id="f" width="375" height="2400"></iframe>
-<script>document.getElementById('f').src='index.html'+location.hash;</script></body></html>
+<style>html,body{margin:0;height:100%;background:#888}body{display:flex;gap:12px;padding:0 8px;box-sizing:border-box}iframe{border:0;background:#fff;height:100%}</style></head>
+<body><iframe id="f" width="375"></iframe>
+<script>document.getElementById('f').src='index.html'+location.search+location.hash;</script></body></html>
