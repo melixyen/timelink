@@ -5,14 +5,21 @@
  *   右：車站發車看板風格的現在時刻與星期
  *   下：鐵軌與各營運單位代表色的路線條
  * 還沒查詢時才顯示（SearchView 控制）；文字由 i18n 提供，營運單位順序照 config/menu.js
+ *
+ * 手機（useIsMobile，≤640px）改用精簡版面（約 100px 高），讓查詢表單和「尋找」出現在第一屏：
+ *   一行標題＋右側「?」（使用說明）、一顆現在時刻膠囊（點了＝把查詢時刻設成現在，emit('now')）、4px 路線色條；
+ *   品牌小字、說明段落、營運單位色塊在手機不顯示（說明頁已有涵蓋範圍的說明）。桌機與平板維持原設計
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { config, menuConfig } from '@/config'
+import { useIsMobile } from '@/utils/media'
 import { usePublicInfoStore } from '@/stores/publicInfo'
 import { usePublicLineStore } from '@/stores/publicLine'
 
 const { t } = useI18n()
+const emit = defineEmits(['now'])
+const isMobile = useIsMobile()
 const publicInfo = usePublicInfoStore()
 const lineStore = usePublicLineStore()
 
@@ -43,7 +50,30 @@ const operators = computed(() => {
 </script>
 
 <template>
-  <section class="home-hero" :aria-label="t('hero.title')">
+  <!-- 手機：精簡版面 -->
+  <section v-if="isMobile" class="home-hero-m" :aria-label="t('hero.title')">
+    <div class="home-hero-m__row">
+      <h1 class="home-hero-m__title">{{ t('hero.title') }}</h1>
+      <router-link to="/about" class="home-hero-m__help" :aria-label="t('hero.help')" :title="t('hero.help')">?</router-link>
+    </div>
+    <button
+      type="button"
+      class="home-hero-m__now"
+      :aria-label="t('hero.now') + ' ' + digits.join('') + ' ' + weekLabel + '，' + t('search.setNow')"
+      :title="t('search.setNow')"
+      @click="emit('now')"
+    >
+      <train-icon name="clock" size="14" />
+      <span class="label">{{ t('hero.now') }}</span>
+      <b class="time">{{ digits.join('') }}</b>
+      <span class="week">{{ weekLabel }}</span>
+    </button>
+    <div class="home-hero-m__track" aria-hidden="true">
+      <span v-for="op in operators" :key="op.id" :style="op.color ? { background: op.color } : null" />
+    </div>
+  </section>
+
+  <section v-else class="home-hero" :aria-label="t('hero.title')">
     <div class="home-hero__inner">
       <div class="home-hero__text">
         <p class="home-hero__eyebrow">{{ config.appName }} · {{ config.appSubtitle }}</p>

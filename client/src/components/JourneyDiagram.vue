@@ -19,6 +19,7 @@ import { useI18n } from 'vue-i18n'
 import { usePublicLineStore } from '@/stores/publicLine'
 import { dayOffset, formatFare, nameOf } from '@/utils/format'
 import walkerIcon from '@/assets/icons/walker.webp'
+import BadgeIcon from '@/components/BadgeIcon.vue'
 
 const props = defineProps({
   journeys: { type: Array, required: true },
@@ -81,6 +82,49 @@ function textWidth(s, size = FONT, latin = 0.58) {
   return w
 }
 
+/**
+ * 站名換成最多兩行（欄寬放不下時）：英文等有空白、連字號的在詞間換行，中日韓文逐字換；
+ * 兩行還放不下才把第二行截斷加「…」（完整名稱仍在 <title>）。手機點不到 title，所以盡量用兩行顯示完整名稱
+ */
+function wrap2(s, max = COL_W - 4, size = FONT, latin = 0.58) {
+  if (!s) return []
+  if (textWidth(s, size, latin) <= max) return [s]
+  const units = /[\s-]/.test(s) ? s.match(/[^\s-]+-?|\s+/g) : [...s]
+  let first = ''
+  let n = 0
+  for (; n < units.length; n++) {
+    const next = first + units[n]
+    if (textWidth(next.trimEnd(), size, latin) > max) break
+    first = next
+  }
+  // 第一個詞就放不下：改成逐字換行（拉丁字母在斷點補「-」，第二行至少留 3 個字母，避免 Hongshuli / n 這種斷法）
+  if (!first.trim()) {
+    first = ''
+    const chars = [...s]
+    const word = /^[\x21-\x7e]+$/.test(s)
+    const hy = word ? '-' : ''
+    let k = 0
+    for (; k < chars.length; k++) {
+      if (textWidth(first + chars[k] + hy, size, latin) > max) break
+      first += chars[k]
+    }
+    if (word) {
+      while (k > 3 && chars.length - k < 3) k--
+      first = chars.slice(0, k).join('') + hy
+    }
+    return [first, clip(chars.slice(k).join(''), max, size, latin)]
+  }
+  const rest = units.slice(n).join('').trim()
+  return rest ? [first.trim(), clip(rest, max, size, latin)] : [first.trim()]
+}
+
+/** 站名標籤佔的高度：一行 LABEL_H，兩行多一行 */
+const LINE_H = 12
+function labelH(lines) {
+  if (!lines?.length) return 0
+  return LABEL_H + (lines.length - 1) * LINE_H
+}
+
 /** 超過寬度就截斷加「…」（完整名稱放在 <title>） */
 function clip(s, max = COL_W - 6, size = FONT, latin = 0.58) {
   if (textWidth(s, size, latin) <= max) return s
@@ -126,7 +170,14 @@ function badgeSize(text, rail) {
   if (!rail) return { textSize: text.length > 3 ? 8.5 : text.length > 2 ? 9.5 : 11, badgeW: BADGE }
   const maxText = COL_W - 14
   const textSize = Math.max(7.5, Math.min(10.5, maxText / textWidth(text, 1, 0.68)))
-  // 縮到最小字還放不下（英文車種名較長）就截斷加「…」，完整名稱在線條的 <title>
+  // 縮到最小字還放不下（英文車種名較長，例如 Tze-Chiang、Fast Local）：在詞間換成兩行；兩行還放不下才截斷加「…」
+  if (textWidth(text, textSize, 0.68) > maxText && /[\s-]/.test(text)) {
+    const lines = wrap2(text, maxText, 8, 0.68)
+    const size2 = Math.max(7, Math.min(9, maxText / Math.max(...lines.map((l) => textWidth(l, 1, 0.68)))))
+    const shownLines = lines.map((l) => clip(l, maxText, size2, 0.68))
+    const w = Math.max(...shownLines.map((l) => textWidth(l, size2, 0.68)))
+    return { textSize: size2, lines: shownLines, badgeW: Math.max(BADGE + 4, w + 10) }
+  }
   const shown = clip(text, maxText, textSize, 0.68)
   return { textSize, shown, badgeW: Math.max(BADGE + 4, textWidth(shown, textSize, 0.68) + 10) }
 }
@@ -187,7 +238,7 @@ function walkPill(leg) {
 
 /** 換車空白的最小高度：站名、步行膠囊要放得下 */
 function gapMinSize(g) {
-  return (g.from ? LABEL_H : 0) + (g.to ? LABEL_H : 0) + (g.end ? END_H : 0) + (g.pills.length ? g.pills.length * PILL_H + 8 : 0)
+  return labelH(g.fromLines) + labelH(g.toLines) + (g.end ? END_H : 0) + (g.pills.length ? g.pills.length * PILL_H + 8 : 0)
 }
 
 /**
@@ -208,7 +259,8 @@ function buildParts(journey, k = scale.value) {
   const closeGap = (untilMinute, toName) => {
     if (!gap) return
     if (toName && toName !== (gap.fromFull || lastName)) {
-      gap.to = clip(toName)
+      gap.to = toName
+      gap.toLines = wrap2(toName)
       gap.toFull = toName
     }
     gap.minutes = Math.max(0, untilMinute - lastTime)
@@ -220,7 +272,7 @@ function buildParts(journey, k = scale.value) {
       const from = nameOf(leg.From?.StationName)
       const to = nameOf(leg.To?.StationName)
       // 換車：前一段下車站名在上、這一段上車站名（不同名時）在下
-      if (seenRide && !gap) gap = { kind: 'gap', from: clip(lastName), fromFull: lastName, to: '', pills: [] }
+      if (seenRide && !gap) gap = { kind: 'gap', from: lastName, fromLines: wrap2(lastName), fromFull: lastName, to: '', pills: [] }
       closeGap(leg.DepartureMinute ?? lastTime, from)
       const minutes = rideMinutes(leg)
       const text = badgeText(leg)
@@ -239,7 +291,7 @@ function buildParts(journey, k = scale.value) {
       lastTime = leg.ArrivalMinute ?? lastTime + minutes
       lastName = to
     } else {
-      if (!gap) gap = { kind: 'gap', from: seenRide ? clip(lastName) : '', fromFull: seenRide ? lastName : '', to: '', pills: [] }
+      if (!gap) gap = { kind: 'gap', from: seenRide ? lastName : '', fromLines: seenRide ? wrap2(lastName) : [], fromFull: seenRide ? lastName : '', to: '', pills: [] }
       const pill = walkPill(leg)
       if (pill) gap.pills.push(pill)
     }
@@ -326,15 +378,15 @@ function place(build, body) {
       y += h
     } else {
       const h = p.size + more(p)
-      const top = y + (p.from ? LABEL_H : 0)
-      const bottom = y + h - (p.to ? LABEL_H : 0) - (p.end ? END_H : 0)
+      const top = y + labelH(p.fromLines)
+      const bottom = y + h - labelH(p.toLines) - (p.end ? END_H : 0)
       const mid = (top + bottom) / 2
       items.push({
         ...p,
         y,
         h,
         fromY: y + LABEL_H / 2 + FONT / 2 - 1,
-        toY: y + h - LABEL_H / 2 + FONT / 2 - 1,
+        toY: y + h - labelH(p.toLines) + LABEL_H / 2 + FONT / 2 - 1,
         lineY1: top + 2,
         lineY2: bottom - 2,
         pillYs: p.pills.map((_, n) => mid - (p.pills.length * PILL_H) / 2 + n * PILL_H + 2),
@@ -351,9 +403,71 @@ function place(build, body) {
  * 欄由左到右照 journeys 的順序（排序方式、快速排序、路徑勾選都已套用），和下方卡片同順序；
  * 時間軸（欄頂、欄底的高低）只看時刻，和欄的左右順序無關。col.i 是索引，點了跳到對應的卡片
  */
+/**
+ * 壓縮模式（時間軸過長時）：照比例畫出來最高的欄超過 H_LIMIT 時，不再等比例，
+ * 改用較小的比例尺把整張圖壓到約 H_LIMIT 高（短區段仍有最短長度，標誌、站名看得清楚）；
+ * 欄頂、欄底改用 sweepAxis 依時刻先後一起排：出發比某班抵達晚的欄，欄頂一定在那班欄底下方。
+ * 沒超過 H_LIMIT 的查詢維持原本的畫法
+ */
+const H_LIMIT = 560
+const layout = computed(() => {
+  const k = scale.value
+  const builds = props.journeys.map((j) => buildParts(j, k))
+  const axis = timeAxis(builds, k)
+  if (Math.max(0, ...axis.map((a) => a.top + a.body)) <= H_LIMIT) return { builds, axis, compressed: false }
+  const fit = (kc) => {
+    const b = props.journeys.map((j) => buildParts(j, kc))
+    const a = sweepAxis(b, kc)
+    return { builds: b, axis: a, h: Math.max(0, ...a.map((x) => x.top + x.body)) }
+  }
+  // 二分找「放得進 H_LIMIT 的最大比例尺」；最短長度撐出來還是超過時就用最小的
+  let lo = 0.02
+  let hi = k
+  let best = fit(lo)
+  if (best.h <= H_LIMIT) {
+    for (let n = 0; n < 18; n++) {
+      const mid = (lo + hi) / 2
+      const r = fit(mid)
+      if (r.h <= H_LIMIT) {
+        best = r
+        lo = mid
+      } else hi = mid
+    }
+  }
+  return { builds: best.builds, axis: best.axis, compressed: true }
+})
+
+/**
+ * 壓縮模式的時間軸：所有欄的出發、抵達時刻排成一條，依時刻先後由上往下放；
+ * 相鄰兩個時刻的間距依時間差換算（不同時刻至少差 MIN_GAP），同時刻同高；
+ * 抵達時刻還要放得下那一欄的內容（欄頂＋最精簡高度），放不下就往下推，後面的時刻一起往下，先後次序不變
+ */
+function sweepAxis(builds, k) {
+  const js = props.journeys
+  const events = []
+  js.forEach((j, i) => {
+    events.push({ t: j.DepartureMinute || 0, i, arr: false })
+    events.push({ t: j.ArrivalMinute || 0, i, arr: true })
+  })
+  events.sort((a, b) => a.t - b.t)
+  const top = new Array(js.length).fill(0)
+  const bottom = new Array(js.length).fill(0)
+  let prev = null
+  for (let g = 0; g < events.length; ) {
+    let h = g
+    while (h < events.length && events[h].t === events[g].t) h++
+    const group = events.slice(g, h)
+    let y = prev ? prev.y + Math.max(MIN_GAP, (group[0].t - prev.t) * k) : 0
+    for (const e of group) if (e.arr) y = Math.max(y, top[e.i] + builds[e.i].natural)
+    for (const e of group) (e.arr ? bottom : top)[e.i] = y
+    prev = { t: group[0].t, y }
+    g = h
+  }
+  return builds.map((b, i) => ({ top: top[i], body: bottom[i] - top[i] }))
+}
+
 const columns = computed(() => {
-  const builds = props.journeys.map((j) => buildParts(j, scale.value))
-  const axis = timeAxis(builds, scale.value)
+  const { builds, axis } = layout.value
   return props.journeys.map((j, i) => {
     const { items, height } = place(builds[i], axis[i].body)
     return {
@@ -362,6 +476,8 @@ const columns = computed(() => {
       height,
       top: axis[i].top,
       duration: shortDuration(j.TravelMinutes),
+      // 花費時間比欄寬（例如韓文「5시간51분」）時縮小字級，不超出圓角欄頂
+      durationLong: textWidth(shortDuration(j.TravelMinutes), 12) > COL_W - 10,
       dep: j.DepartureTime,
       depMark: dayMark(j.DepartureMinute),
       arr: j.ArrivalTime,
@@ -381,38 +497,10 @@ const columns = computed(() => {
 })
 
 /**
- * 欄底的排序標籤（同 JR 東日本 app 的「早／楽／安」）：後端的 Tags（並列最佳的也都標），一個字（中文、日文）或三個英文字母＋顏色，
+ * 欄底的排序標籤（同 JR 東日本 app 的「早／楽／安」）：後端的 Tags（並列最佳的也都標），一個字（中文、日文）或圖示（其他語系，BadgeIcon）＋顏色，
  * 順序同快速排序；滑鼠移上去（title）顯示完整名稱。文字在 diagram.badge.*，顏色在 main.css 的 .jd-badge-tag--<標籤>
  */
 const BADGE_TAGS = ['Fastest', 'ShortestTime', 'FewestTransfers', 'Cheapest']
-/** 標籤文字的寬度（px）＝一個中文字（main.css 的 .jd-badge-tag 字級 12px）；英文縮寫的字級與字距同 .jd-badge-tag.is-latin */
-const BADGE_TEXT_W = 12
-const LATIN_FONT_PX = 10
-const LATIN_SPACING_EM = -0.04
-/** 英文縮寫的字體：Arial（各平台都有、寬度一致；Android 沒有時退回 Roboto），量寬度與顯示用同一組 */
-const LATIN_FONT_FAMILY = 'Arial, Helvetica, Roboto, sans-serif'
-
-/**
- * 英文縮寫要水平縮成和一個中文字一樣寬：字距收緊後再依實際寬度算 scaleX（三個字母寬窄不一，例如 Ely 比 Non 窄，
- * 固定比例會一個太寬一個太窄）。字體固定 LATIN_FONT_FAMILY，寬度用 canvas 量（同字體、粗體），每種文字只量一次
- */
-const latinScaleCache = new Map()
-let measureCtx = null
-function latinScale(text) {
-  if (latinScaleCache.has(text)) return latinScaleCache.get(text)
-  let scale = 1
-  try {
-    measureCtx = measureCtx || document.createElement('canvas').getContext('2d')
-    measureCtx.font = `700 ${LATIN_FONT_PX}px ${LATIN_FONT_FAMILY}`
-    const w = measureCtx.measureText(text).width + LATIN_FONT_PX * LATIN_SPACING_EM * text.length
-    if (w > BADGE_TEXT_W) scale = BADGE_TEXT_W / w
-  } catch {
-    scale = 0.8
-  }
-  latinScaleCache.set(text, scale)
-  return scale
-}
-
 function badgesOf(j) {
   const tags = j.Tags || []
   return BADGE_TAGS.filter((tag) => tags.includes(tag)).map((tag) => {
@@ -422,9 +510,8 @@ function badgesOf(j) {
       tag,
       text,
       title: latest ? t('search.quickSort.latest') : t(`journey.tag.${tag}`),
-      // 英文字母（三個字母）要縮窄成和一個中文字一樣寬
-      latin: /^[\x00-\x7f]+$/.test(text),
-      scale: /^[\x00-\x7f]+$/.test(text) ? latinScale(text) : 1,
+      // 中文、日文用一個字；其他語系的縮寫（Ely／Fst…）看不懂，改畫圖示（BadgeIcon），方塊大小不變
+      icon: /^[\x00-\x7f]+$/.test(text) ? (latest ? 'latest' : tag) : '',
     }
   })
 }
@@ -461,7 +548,7 @@ watch(
         :style="{ marginTop: `${col.top}px` }"
         @click="emit('select', col.i)"
       >
-        <span class="jd-duration">{{ col.duration }}</span>
+        <span class="jd-duration" :class="{ 'is-long': col.durationLong }">{{ col.duration }}</span>
         <span class="jd-time">{{ col.dep }}<small v-if="anyDepMark">{{ col.depMark || '\u00a0' }}</small></span>
         <svg :width="COL_W" :height="col.height" :viewBox="`0 0 ${COL_W} ${col.height}`" aria-hidden="true">
           <template v-for="(it, n) in col.items" :key="n">
@@ -480,12 +567,21 @@ watch(
                 class="jd-badge" :stroke="it.color"
               />
               <circle v-else :cx="CX" :cy="it.cy" :r="BADGE / 2 - 1.5" class="jd-badge" :stroke="it.color" />
-              <text :x="CX" :y="it.cy + it.textSize * 0.36" :font-size="it.textSize" class="jd-badge-text">{{ it.shown ?? it.text }}</text>
+              <text v-if="it.lines" :x="CX" :font-size="it.textSize" class="jd-badge-text">
+                <tspan
+                  v-for="(ln, m) in it.lines"
+                  :key="m"
+                  :x="CX"
+                  :y="it.cy + it.textSize * 0.36 + (m - (it.lines.length - 1) / 2) * it.textSize * 1.1"
+                >{{ ln }}</tspan>
+              </text>
+              <text v-else :x="CX" :y="it.cy + it.textSize * 0.36" :font-size="it.textSize" class="jd-badge-text">{{ it.shown ?? it.text }}</text>
             </g>
             <!-- 換車：不畫線、留白寫站名（同 JR 東日本）；有步行時中間是灰色虛線＋分鐘數 -->
             <g v-else-if="it.kind === 'gap'">
               <text v-if="it.from" :x="CX" :y="it.fromY" :font-size="FONT" class="jd-station">
-                <title>{{ it.fromFull }}</title>{{ it.from }}
+                <title>{{ it.fromFull }}</title>
+                <tspan v-for="(ln, m) in it.fromLines" :key="m" :x="CX" :y="it.fromY + m * LINE_H">{{ ln }}</tspan>
               </text>
               <template v-if="it.pills.length">
                 <line :x1="CX" :x2="CX" :y1="it.lineY1" :y2="it.lineY2" class="jd-walk" stroke-dasharray="2 4" />
@@ -504,7 +600,8 @@ watch(
                 </g>
               </template>
               <text v-if="it.to" :x="CX" :y="it.toY" :font-size="FONT" class="jd-station">
-                <title>{{ it.toFull }}</title>{{ it.to }}
+                <title>{{ it.toFull }}</title>
+                <tspan v-for="(ln, m) in it.toLines" :key="m" :x="CX" :y="it.toY + m * LINE_H">{{ ln }}</tspan>
               </text>
             </g>
             <circle v-else-if="it.kind === 'end'" :cx="CX" :cy="it.y" r="4.5" class="jd-end" />
@@ -521,9 +618,10 @@ watch(
             v-for="b in col.badges"
             :key="b.tag"
             class="jd-badge-tag"
-            :class="[`jd-badge-tag--${b.tag}`, { 'is-latin': b.latin }]"
+            :class="`jd-badge-tag--${b.tag}`"
             :title="b.title"
-            ><span class="jd-badge-tag__text" :style="b.latin ? { fontFamily: LATIN_FONT_FAMILY, transform: `scaleX(${b.scale})` } : null">{{ b.text }}</span></span
+            :aria-label="b.title"
+            ><BadgeIcon v-if="b.icon" :name="b.icon" :size="12" /><span v-else class="jd-badge-tag__text">{{ b.text }}</span></span
           >
         </span>
       </button>

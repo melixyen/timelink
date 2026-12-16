@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { i18n, setLocale } from '@/i18n'
@@ -140,6 +140,95 @@ function collapsePanelOnMobile() {
  * （查詢時刻、研究模式以時段起點為準）。哪個營運日的班次由後端換算
  */
 const shiftSteps = [10, 30, 60]
+/**
+ * 換時間連結的順序：60 分鐘前 | 30 分鐘前 | 10 分鐘前 | 10 分鐘後 | 30 分鐘後 | 60 分鐘後。
+ * 分成「前」「後」兩半，桌面版放不下一行時在兩半之間換行，不會有直線落在行首
+ */
+const shiftHalves = [[...shiftSteps].reverse().map((n) => -n), [...shiftSteps]]
+
+/**
+ * 手機上六個換時間連結用 flex 排成一行六個等寬。放不下時把 letter-spacing 一點一點收窄，
+ * 還是放不下就改正負號短寫（量每格的 scrollWidth 判斷）。
+ * 桌面版可以換行，所以不會觸發收窄
+ */
+const shiftRef = ref(null)
+/** 英、西等字長的語系，連字距收到底都放不下時，改用正負號短寫（−60 min、+10 min） */
+const shiftShort = ref(false)
+const shiftSpacings = [-0.25, -0.5, -0.75, -1, -1.25, -1.5, -1.75, -2]
+const shiftFontSizes = [12, 11]
+function shiftLabel(d) {
+  const min = Math.abs(d)
+  if (shiftShort.value) return d < 0 ? t('search.shift.shortBefore', { min }) : t('search.shift.shortAfter', { min })
+  return d < 0 ? t('search.shift.before', { min }) : t('search.shift.after', { min })
+}
+function shiftFullLabel(d) {
+  return d < 0 ? t('search.shift.before', { min: -d }) : t('search.shift.after', { min: d })
+}
+function tryFitShift(el) {
+  // 手機版六格等寬，只要有一格的字超出格子就算放不下；桌面版可換行，不會超出
+  const items = el.querySelectorAll('.time-shift-item')
+  const fits = () => el.scrollWidth <= el.clientWidth + 0.5 && [...items].every((it) => it.scrollWidth <= it.clientWidth + 0.5)
+  el.style.removeProperty('--shift-ls')
+  if (fits()) return true
+  // 中日韓方塊字收到 -2px 還看得清楚；拼音文字收太多字母會黏在一起，最多 -0.75px
+  const cjk = /^(zh|ja|ko)/.test(i18n.global.locale.value)
+  for (const ls of shiftSpacings) {
+    if (!cjk && ls < -0.75) break
+    el.style.setProperty('--shift-ls', ls + 'px')
+    if (fits()) return true
+  }
+  return false
+}
+let shiftFitting = false
+async function fitShift() {
+  const el = shiftRef.value
+  if (!el || shiftFitting) return
+  shiftFitting = true
+  try {
+    el.style.removeProperty('--shift-fs')
+    if (shiftShort.value) {
+      shiftShort.value = false
+      await nextTick()
+    }
+    if (tryFitShift(el)) return
+    // 仍放不下：換正負號短寫再收一次，真的還是太窄就讓這一行左右滑
+    shiftShort.value = true
+    await nextTick()
+    if (tryFitShift(el)) return
+    // 短寫還是放不下（例如泰文）：最後把字級縮小一點再試
+    for (const fs of shiftFontSizes) {
+      el.style.setProperty('--shift-fs', fs + 'px')
+      if (tryFitShift(el)) return
+    }
+  } finally {
+    shiftFitting = false
+  }
+}
+let shiftObserver = null
+let shiftWidth = 0
+watch(shiftRef, (el) => {
+  shiftObserver?.disconnect()
+  shiftObserver = null
+  shiftWidth = 0
+  if (!el) return
+  fitShift()
+  if (typeof ResizeObserver !== 'undefined') {
+    // 只在寬度變動時重排，避免換字後高度改變又觸發自己
+    shiftObserver = new ResizeObserver(([e]) => {
+      const w = Math.round(e.contentRect.width)
+      if (w === shiftWidth) return
+      shiftWidth = w
+      fitShift()
+    })
+    shiftObserver.observe(el)
+  }
+  document.fonts?.ready?.then(fitShift)
+})
+watch(
+  () => i18n.global.locale.value,
+  () => nextTick(fitShift),
+)
+onBeforeUnmount(() => shiftObserver?.disconnect())
 function shiftHM(hm, delta) {
   const [h, m] = String(hm || '00:00').split(':').map(Number)
   const raw = h * 60 + m + delta
@@ -332,8 +421,8 @@ watch(
 </script>
 
 <template>
-  <div class="page search-page" :class="{ 'has-hero': showHero }">
-    <HomeHero v-if="showHero" />
+  <div class="page search-page" :class="{ 'has-hero': showHero && !isMobile, 'has-hero-m': showHero && isMobile }">
+    <HomeHero v-if="showHero" @now="setNow" />
 
     <!-- 手機模式：查出結果後查詢面板收成一列（起訖站）＋左上角展開鈕 -->
     <div class="query-panel" :class="{ 'is-collapsed': panelCollapsed }">
@@ -425,16 +514,25 @@ watch(
         </train-card>
       </transition>
 
-      <!-- 收合狀態：左上角展開鈕＋一行起訖站 -->
-      <div v-if="panelCollapsed" class="query-collapsed">
+      <!-- 收合狀態：左上角展開鈕＋一行起訖站；點整條（不只箭頭）都會展開 -->
+      <div
+        v-if="panelCollapsed"
+        class="query-collapsed"
+        role="button"
+        tabindex="0"
+        :aria-label="t('search.expand')"
+        :title="t('search.expand')"
+        @click="panelOpen = true"
+        @keydown.enter.prevent="panelOpen = true"
+        @keydown.space.prevent="panelOpen = true"
+      >
         <train-button
           size="small"
           circle
           icon="caret-down"
           class="collapsed-toggle"
-          :aria-label="t('search.expand')"
-          :title="t('search.expand')"
-          @click="panelOpen = true"
+          tabindex="-1"
+          aria-hidden="true"
         />
         <span class="collapsed-route">{{ fromName }} → {{ toName }}</span>
       </div>
@@ -471,16 +569,24 @@ watch(
         }}
       </p>
 
-      <nav class="time-shift" :aria-label="t('search.shift.title')" :title="t('search.shift.title')">
-        <span v-for="n in shiftSteps" :key="n" class="time-shift-pair">
-          <train-link type="primary" :disabled="search.loading" @click="shiftTime(-n)">
-            {{ t('search.shift.before', { min: n }) }}
-          </train-link>
-          <span class="time-shift-sep">|</span>
-          <train-link type="primary" :disabled="search.loading" @click="shiftTime(n)">
-            {{ t('search.shift.after', { min: n }) }}
-          </train-link>
-        </span>
+      <nav ref="shiftRef" class="time-shift" :aria-label="t('search.shift.title')" :title="t('search.shift.title')">
+        <template v-for="(half, h) in shiftHalves" :key="h">
+          <span v-if="h" class="time-shift-sep time-shift-sep--mid">|</span>
+          <span class="time-shift-half">
+            <span v-for="(d, i) in half" :key="d" class="time-shift-item">
+              <span v-if="i" class="time-shift-sep">|</span>
+              <train-link
+                type="primary"
+                :disabled="search.loading"
+                :aria-label="shiftShort ? shiftFullLabel(d) : undefined"
+                :title="shiftShort ? shiftFullLabel(d) : undefined"
+                @click="shiftTime(d)"
+              >
+                {{ shiftLabel(d) }}
+              </train-link>
+            </span>
+          </span>
+        </template>
       </nav>
 
       <train-alert v-if="baseNote" type="warning" simple class="base-note">{{ baseNote }}</train-alert>

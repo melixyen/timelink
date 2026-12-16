@@ -774,9 +774,61 @@ code {
   color: var(--muted);
 }
 
+/* 非中日文語系：按鈕字前面畫和路由圖表欄底同樣的小色塊圖示，當圖示的圖例 */
+.quick-sort-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 13px;
+  height: 13px;
+  margin-right: 2px;
+  border-radius: 3px;
+  background: var(--jd-badge-color);
+  color: #fff;
+  vertical-align: -2px;
+}
+
 /* 字短，按鈕內距也收窄，小手機（320px）也排得下 */
 .quick-sort .train-button--small {
   padding: 0 8px;
+}
+
+/* 有圖例小圖示時按鈕變寬，內距再收一點 */
+.quick-sort.has-icons .train-button--small {
+  padding: 0 5px;
+}
+
+/* 手機：保留左邊的排序符號，間距和內距收小，讓五個按鈕在 375px 寬仍排得進一行；
+   真的太窄時按鈕組本身可左右滑動，不會撐破畫面 */
+@media (max-width: 640px) {
+  .quick-sort {
+    gap: 3px;
+  }
+
+  .quick-sort-icon svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  .quick-sort .train-button--small {
+    padding: 0 6px;
+  }
+
+  .quick-sort.has-icons {
+    gap: 2px;
+  }
+
+  .quick-sort.has-icons .train-button--small {
+    padding: 0 3px;
+    font-size: 12px;
+  }
+
+  .quick-sort.has-icons .quick-sort-badge {
+    width: 11px;
+    height: 11px;
+    margin-right: 1px;
+  }
 }
 
 .route-list {
@@ -995,6 +1047,12 @@ code {
   color: var(--muted);
 }
 
+/* 花費時間比欄寬時（例如韓文「5시간51분」）縮小字級，不超出圓角欄頂 */
+.journey-diagram .jd-duration.is-long {
+  font-size: 10px;
+  letter-spacing: -0.02em;
+}
+
 .journey-diagram .jd-time {
   font-family: var(--train-ui-font-family-mono);
   font-size: var(--train-ui-font-size-md);
@@ -1057,27 +1115,36 @@ code {
   white-space: nowrap;
 }
 
-/* 英文三個字母：字距收緊再水平縮窄（scaleX 依每個縮寫的實際寬度由 JourneyDiagram 算），和一個中文字一樣寬 */
-.journey-diagram .jd-badge-tag.is-latin .jd-badge-tag__text {
-  display: inline-block;
-  font-size: 10px;
-  letter-spacing: -0.04em;
-}
-
-.journey-diagram .jd-badge-tag--Fastest {
+.journey-diagram .jd-badge-tag--Fastest,
+.quick-sort-badge--Fastest,
+.train-tag.jc-best--Fastest {
   --jd-badge-color: #1e88c7;
 }
 
-.journey-diagram .jd-badge-tag--ShortestTime {
+.journey-diagram .jd-badge-tag--ShortestTime,
+.quick-sort-badge--ShortestTime,
+.train-tag.jc-best--ShortestTime {
   --jd-badge-color: #8b5bb5;
 }
 
-.journey-diagram .jd-badge-tag--FewestTransfers {
+.journey-diagram .jd-badge-tag--FewestTransfers,
+.quick-sort-badge--FewestTransfers,
+.train-tag.jc-best--FewestTransfers {
   --jd-badge-color: #3f9a57;
 }
 
-.journey-diagram .jd-badge-tag--Cheapest {
+.journey-diagram .jd-badge-tag--Cheapest,
+.quick-sort-badge--Cheapest,
+.train-tag.jc-best--Cheapest {
   --jd-badge-color: #e0952b;
+}
+
+/* 查詢結果卡片的代表方案標籤（最早到達、最短行車時間…）：底色和路由圖表欄底的標籤同色，方便對照 */
+.train-tag.jc-best--Fastest,
+.train-tag.jc-best--ShortestTime,
+.train-tag.jc-best--FewestTransfers,
+.train-tag.jc-best--Cheapest {
+  --tt-color: var(--jd-badge-color);
 }
 
 /* 票價合計（全票）：欄底抵達時刻下面 */
@@ -1164,8 +1231,27 @@ code {
 
 .journey-card .tags {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   margin-left: auto;
+}
+
+/* 標籤文字長（例如印尼文 Paling sedikit perpindahan）時換行，色塊跟著長高 */
+.journey-card .tags .train-tag,
+.jc-tags .train-tag {
+  height: auto;
+  min-height: 22px;
+  padding-top: 3px;
+  padding-bottom: 3px;
+  line-height: 1.3;
+  white-space: normal;
+}
+
+/* 韓文以詞為單位換行，不從詞中間拆開（例如 홍수린、단수이신이선） */
+html:lang(ko) .journey-card,
+html:lang(ko) .route-text {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 
 .route-text {
@@ -1188,7 +1274,7 @@ code {
 }
 
 .journey-table .sect {
-  width: 42px;
+  width: 52px;
   color: var(--muted);
 }
 
@@ -1197,15 +1283,42 @@ code {
   width: 160px;
 }
 
-.journey-table td.info,
-.journey-table td.line {
+.journey-table td.info {
   overflow-wrap: anywhere;
 }
 
+/* 桌機的列車資訊欄：車頭資訊卡在最上面，其他說明（推算時刻、一張票搭到 X）接在下面 */
+.info-box--ride .train-front {
+  max-width: 300px;
+}
+
+.info-box--ride .derived {
+  margin-top: 4px;
+}
+
+.info-box--ride .leg-fare-through {
+  margin-top: 2px;
+  color: var(--muted);
+}
+
+/* 路線色塊：名稱長（例如 Taiwan High Speed Rail、台灣高鐵線）時換行，色塊跟著長高，字不跑出色塊 */
 .journey-table td.line .train-tag {
   max-width: 100%;
+  height: auto;
+  min-height: 22px;
+  padding-top: 3px;
+  padding-bottom: 3px;
+  line-height: 1.3;
   white-space: normal;
   text-align: center;
+}
+
+/* 表頭：翻譯較長的語系（印尼文 Segmen、西班牙文 Hora del tren）換行顯示，不疊到隔壁欄 */
+.journey-table th {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+  vertical-align: bottom;
 }
 
 /* 時刻與車站欄為垂直排版，欄寬固定縮小、內容置中 */
@@ -2059,29 +2172,7 @@ td.time .stops-trigger {
     margin-left: 0;
   }
 
-  /* 手機：欄寬縮小，表格最少 460px（更窄時左右捲動）；車站欄放得下五個字（南港展覽館） */
-  .journey-table {
-    min-width: 460px;
-  }
-
-  .journey-table .sect {
-    width: 30px;
-  }
-
-  .journey-table th.time,
-  .journey-table td.time {
-    width: 72px;
-  }
-
-  .journey-table th.station,
-  .journey-table td.station {
-    width: 92px;
-  }
-
-  .journey-table th.line,
-  .journey-table td.line {
-    width: 96px;
-  }
+  /* 手機不用表格：每個方案改成直式卡片（JourneyCard.vue 的 is-compact，樣式見「方案卡片的手機版」） */
 
   .app-main {
     padding: 12px 10px 30px;
@@ -2266,6 +2357,13 @@ td.time .stops-trigger {
     border: 1px solid var(--border);
     border-radius: var(--radius);
     box-shadow: var(--train-ui-shadow-light);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .query-collapsed:focus-visible {
+    outline: 2px solid var(--primary, #1e88c7);
+    outline-offset: 2px;
   }
 
   .query-collapsed .collapsed-route {
@@ -2300,12 +2398,20 @@ td.time .stops-trigger {
 .time-shift {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 18px;
+  gap: 6px;
   margin: 4px 0 10px;
   font-size: var(--train-ui-font-size-sm);
 }
 
-.time-shift-pair {
+/* 一行排：60 分鐘前 | 30 分鐘前 | 10 分鐘前 | 10 分鐘後 | 30 分鐘後 | 60 分鐘後 */
+.time-shift-half {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.time-shift-item {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -2314,6 +2420,44 @@ td.time .stops-trigger {
 
 .time-shift-sep {
   color: var(--muted);
+}
+
+/* 手機：六個連結用 flex 排成一行六個等寬，直線改成每格左邊的細線。
+   放不下時由 SearchView 的 fitShift 收窄字距（--shift-ls），再不行就換正負號短寫 */
+@media (max-width: 640px) {
+  .time-shift {
+    flex-wrap: nowrap;
+    gap: 0;
+    white-space: nowrap;
+    letter-spacing: var(--shift-ls, normal);
+    font-size: var(--shift-fs, var(--train-ui-font-size-sm));
+  }
+
+  .time-shift-half {
+    display: contents;
+  }
+
+  .time-shift-sep {
+    display: none;
+  }
+
+  .time-shift-item {
+    flex: 1 1 0;
+    min-width: 0;
+    justify-content: center;
+    gap: 0;
+    border-left: 1px solid var(--muted);
+  }
+
+  .time-shift > .time-shift-half:first-child > .time-shift-item:first-child {
+    border-left: 0;
+  }
+
+  /* 連結是 button，瀏覽器預設不繼承字距；左右留 2px，字才不會貼到分隔線 */
+  .time-shift .train-link {
+    letter-spacing: inherit;
+    padding: 0 2px;
+  }
 }
 
 .base-note {
@@ -2575,6 +2719,445 @@ html:lang(th) .home-hero__eyebrow {
     margin-top: calc(-1 * var(--hero-overlap));
     padding: 0 8px;
   }
+}
+
+/*
+ * 首頁主視覺的手機精簡版（HomeHero.vue，≤640px）：一行標題＋「?」、現在時刻膠囊、4px 路線色條，總高約 100px，
+ * 查詢面板直接接在後面（不疊放），出發站、到達站、時刻和「尋找」都在第一屏
+ */
+.home-hero-m {
+  position: relative;
+  overflow: hidden;
+  margin-bottom: 10px;
+  padding: 10px 12px 14px;
+  border-radius: var(--radius);
+  color: var(--train-ui-color-white);
+  background: linear-gradient(135deg, var(--train-ui-color-primary-active) 0%, var(--train-ui-color-primary) 70%, var(--train-ui-color-primary-hover) 100%);
+}
+
+.home-hero-m__row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.home-hero-m__title {
+  flex: 1 1 auto;
+  margin: 0;
+  font-size: 19px;
+  line-height: 1.3;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+html:lang(ko) .home-hero-m__title {
+  word-break: keep-all;
+}
+
+.home-hero-m__help {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin: -4px -2px 0 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--train-ui-color-white) 18%, transparent);
+  color: var(--train-ui-color-white);
+  font-weight: 700;
+  font-size: 16px;
+  text-decoration: none;
+}
+
+.home-hero-m__now {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  min-height: 32px;
+  margin-top: 8px;
+  padding: 4px 12px;
+  border: 0;
+  border-radius: var(--train-ui-radius-round);
+  background: var(--train-ui-text-color-primary);
+  color: var(--train-ui-color-white);
+  font: inherit;
+  font-size: var(--train-ui-font-size-sm);
+  cursor: pointer;
+}
+
+.home-hero-m__now .time {
+  font-family: var(--train-ui-font-family-mono);
+  font-size: var(--train-ui-font-size-lg);
+  color: var(--train-ui-color-warning);
+  font-variant-numeric: tabular-nums;
+}
+
+.home-hero-m__now .label,
+.home-hero-m__now .week {
+  opacity: 0.85;
+}
+
+.home-hero-m__track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  height: 4px;
+  background: color-mix(in srgb, var(--train-ui-color-white) 38%, transparent);
+}
+
+.home-hero-m__track span {
+  flex: 1;
+}
+
+/*
+ * 方案卡片的手機版（JourneyCard.vue，≤640px）：標頭（起訖、大字時間、摘要、標籤）＋分段列表。
+ * 搭乘段左邊是路線代表色的直條（臺鐵、高鐵加白色虛線，同桌機的車站欄），步行段是灰色虛線；
+ * 所有文字換行、不用 ellipsis，路線色塊可換成多行
+ */
+.jc-head {
+  padding: 10px 12px;
+  background: var(--train-ui-fill-color);
+  border-bottom: 1px solid var(--border);
+}
+
+.jc-od {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: var(--train-ui-font-size-sm);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.jc-no {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 4px;
+  border-radius: 10px;
+  background: var(--train-ui-text-color-primary);
+  color: var(--train-ui-color-white);
+  font-size: var(--train-ui-font-size-xs);
+  font-weight: 700;
+}
+
+.jc-time {
+  margin-top: 4px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.jc-time b {
+  font-size: 24px;
+  font-weight: 800;
+  color: var(--fg);
+}
+
+.jc-arrow {
+  margin: 0 8px;
+  color: var(--muted);
+}
+
+.jc-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin-top: 4px;
+  font-size: var(--train-ui-font-size-sm);
+  color: var(--muted);
+}
+
+.jc-summary b {
+  color: var(--fg);
+  font-weight: 700;
+}
+
+.jc-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.jc-legs {
+  margin: 0;
+  padding: 10px 12px 12px;
+  list-style: none;
+}
+
+.jc-leg.is-ride {
+  position: relative;
+}
+
+/* 搭乘段的路線色直條：從上車站的圓點到下車站的圓點 */
+.jc-leg.is-ride::before {
+  content: '';
+  position: absolute;
+  left: 58px;
+  top: 9px;
+  bottom: 9px;
+  width: 6px;
+  border-radius: 3px;
+  background: var(--leg-color);
+}
+
+.jc-leg.is-ride.is-rail::after {
+  content: '';
+  position: absolute;
+  left: 60px;
+  top: 18px;
+  bottom: 18px;
+  width: 2px;
+  background: repeating-linear-gradient(180deg, #fff 0 6px, transparent 6px 11px);
+}
+
+.jc-stop {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  line-height: 1.35;
+}
+
+.jc-stop__time {
+  flex: 0 0 52px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.jc-stop__time .day-mark {
+  display: block;
+  margin-left: 0;
+}
+
+.jc-stop__name {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-left: 22px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.jc-stop__name::before {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  left: 3px;
+  top: 3px;
+  width: 12px;
+  height: 12px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 3px solid var(--leg-color);
+  background: var(--card);
+}
+
+.jc-ride {
+  position: relative;
+  margin-left: 74px;
+  padding: 4px 0 8px;
+  font-size: var(--train-ui-font-size-sm);
+  color: var(--train-ui-text-color-regular);
+  overflow-wrap: anywhere;
+}
+
+/* 行車分鐘數：放回左欄兩站時刻之間（同桌機的時刻欄），垂直置中 */
+.jc-ride__dur {
+  position: absolute;
+  left: -74px;
+  top: 0;
+  bottom: 0;
+  width: 52px;
+  display: flex;
+  align-items: center;
+  font-size: var(--train-ui-font-size-xs);
+  line-height: 1.2;
+  word-break: keep-all;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.jc-ride .derived {
+  margin-top: 4px;
+  color: var(--train-ui-color-warning);
+}
+
+.jc-ride .leg-fare-through {
+  margin-top: 2px;
+  color: var(--muted);
+}
+
+/*
+ * 車頭資訊卡（TrainFront.vue，手機與桌機共用）：銀灰車身（上緣亮、下緣暗，沒有外框），
+ * 行先牌、路線色帶（兩端頭燈）、經過的其他路線小色帶、底下一列「停靠站數／名牌／票價」。
+ * 這裡的顏色是車子的實物配色，深色模式也不變
+ */
+.train-front {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 5px 8px 6px;
+  border-radius: 16px 16px 6px 6px;
+  background: #d1d1d1;
+  border-top: 2px solid #efefef;
+  border-bottom: 2px solid #878787;
+  color: #2c2c2c;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.tf-sign {
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #2c2c2c;
+  border-bottom: 1px solid #5e5e5e;
+  color: #fac775;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.tf-band {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px -8px;
+  padding: 1px 8px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.tf-band__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: center;
+}
+
+.tf-light {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #faeeda;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 15%);
+}
+
+/* 經過的其他路線：貼在主色帶下面，較小的字、較矮，依字數決定寬度，放得下就排同一列 */
+.tf-sublines {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 3px;
+  margin: -2px 0 4px;
+}
+
+.tf-subline {
+  padding: 0 6px;
+  border-radius: 2px;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.tf-bottom {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.tf-corner {
+  flex: 1 0 auto;
+  min-width: 2.5em;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+
+.tf-corner--right {
+  align-items: flex-end;
+  text-align: right;
+}
+
+.tf-label {
+  font-size: 11px;
+  color: #444;
+}
+
+.tf-value {
+  font-size: 15px;
+  font-weight: 600;
+  color: #2c2c2c;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.tf-value.is-joined {
+  color: #878787;
+}
+
+/* 名牌：深灰、無外框，上亮下暗做出凸起的立體感；按下去開這班車的停靠站與時刻 */
+.tf-plate {
+  flex: 0 1 48%;
+  min-width: 0;
+  min-height: 30px;
+  margin: 0;
+  padding: 3px 6px;
+  border: none;
+  border-top: 1px solid #878787;
+  border-bottom: 3px solid #2c2c2c;
+  border-radius: 3px;
+  background: #444;
+  color: #efefef;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.3;
+  text-align: center;
+  cursor: pointer;
+}
+
+.tf-plate:hover {
+  background: #4e4e4e;
+}
+
+.tf-plate:active {
+  transform: translateY(1px);
+  border-bottom-width: 2px;
+}
+
+.tf-plate:focus-visible {
+  outline: none;
+  box-shadow: var(--train-ui-focus-ring);
+}
+
+/* 步行段：灰色虛線接起前後兩段 */
+.jc-walk {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 4px 0 4px 60px;
+  padding: 6px 0 6px 12px;
+  border-left: 2px dashed var(--train-ui-text-color-secondary);
+  font-size: var(--train-ui-font-size-sm);
+  color: var(--train-ui-text-color-regular);
+  overflow-wrap: anywhere;
+}
+
+.jc-walk__icon {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  object-fit: contain;
+}
+
+.jc-walk .walk-target {
+  color: var(--muted);
 }
 
 /* 手機：卡片捲動邊距要讓出收合後黏在上方的查詢列；結果總覽（路由圖表）左右多用一點寬度 */
