@@ -4,7 +4,7 @@
  * 不看時刻、不打 API，換一條代碼外型就跟著變，可單獨拿來驗證代碼（代碼錯了畫成錯誤欄並標出第幾個元素）。
  *
  * 畫法沿用路由圖表（JourneyDiagram）：
- * - 搭乘段：路線色線條＋路線標誌（捷運、輕軌圓形寫路線代號；臺鐵方形寫區間／對號／臺鐵，高鐵方形寫「高鐵」），
+ * - 搭乘段：路線色線條＋路線標誌（捷運、輕軌圓形寫路線代號；臺鐵方形寫區間／對號／臺鐵，對號是橘紅色字代表特快車；高鐵方形寫「高鐵」），
  *   線條長度固定、只留得下標誌和上下各一小段線（沒有時刻，不依分鐘數）
  * - 站名寫在兩段之間；步行是灰色虛線＋走路小人（有分鐘數才寫分鐘）
  *
@@ -128,6 +128,8 @@ const layout = computed(() => {
         color: colorOf(leg.line),
         rail,
         text,
+        // 臺鐵對號（特快車）：標誌字用橘紅色
+        express: leg.cls === 'express' && systemOfLine(leg.line) === 'TRA',
         ...badgeSize(text, rail),
         title: `${text}：${nameOf(leg.from)} → ${nameOf(leg.to)}`,
       })
@@ -183,7 +185,7 @@ const errorText = computed(() => {
             class="rs-badge" :stroke="it.color"
           />
           <circle v-else :cx="CX" :cy="it.cy" :r="BADGE / 2 - 1.5" class="rs-badge" :stroke="it.color" />
-          <text :x="CX" :y="it.cy + it.size * 0.36" :font-size="it.size" class="rs-badge-text">{{ it.shown ?? it.text }}</text>
+          <text :x="CX" :y="it.cy + it.size * 0.36" :font-size="it.size" class="rs-badge-text" :class="{ 'is-express': it.express }">{{ it.shown ?? it.text }}</text>
         </g>
         <g v-else>
           <title>{{ it.title }}</title>

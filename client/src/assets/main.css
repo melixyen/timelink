@@ -895,6 +895,11 @@ code {
   text-anchor: middle;
 }
 
+/* 臺鐵對號（特快車）的標誌字：橘紅色 */
+.route-strip .rs-badge-text.is-express {
+  fill: #e8461e;
+}
+
 .route-strip .rs-rail {
   stroke: var(--train-ui-color-white);
   stroke-width: 2;
