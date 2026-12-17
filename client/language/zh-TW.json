@@ -328,6 +328,7 @@
   "v3.deck.end": "— 這個組合到這裡 —",
   "v3.deck.last": "這是最後一張",
   "v3.deck.next": "下一張",
+  "v3.deck.prev": "上一張",
   "v3.deck.releaseNext": "放開，再往上滑一次換下一張",
   "v3.deck.releasePrev": "放開，再往下滑一次回上一張",
   "v3.deck.title": "乘車資訊",

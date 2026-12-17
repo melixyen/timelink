@@ -67,7 +67,7 @@ const rubber = (d) => Math.sign(d) * Math.min(64, Math.abs(d) * 0.35)
 
 let active = false
 function onStart(e) {
-  if (e.touches.length !== 1 || e.target.closest?.('.v3-deck__peek')) return
+  if (e.touches.length !== 1 || e.target.closest?.('.v3-deck__foot')) return
   active = true
   scroller = e.target.closest?.('.v3-deck__scroll') || null
   y0 = lastY = e.touches[0].clientY
@@ -246,13 +246,40 @@ watch(
         </div>
       </transition>
 
-      <button v-if="next" type="button" class="v3-deck__peek" @click="go(index + 1)">
-        <span class="v3-deck__peekno bc">{{ index + 2 }}</span>
-        <span class="v3-deck__peektime bc">{{ next.DepartureTime }} → {{ next.ArrivalTime }}</span>
-        <span class="v3-deck__peekmeta">{{ peekText(next) }}</span>
-        <span class="v3-deck__peekgo">{{ t('v3.deck.next') }}<V3Icon name="chevu" :size="14" /></span>
-      </button>
-      <p v-else class="v3-deck__last">{{ t('v3.deck.last') }}</p>
+      <div class="v3-deck__foot">
+        <button
+          type="button"
+          class="v3-deck__nav"
+          :disabled="index <= 0"
+          :aria-label="t('v3.deck.prev')"
+          :title="t('v3.deck.prev')"
+          @click="go(index - 1)"
+        >
+          <V3Icon name="dbld" :size="18" />
+        </button>
+        <button
+          v-if="next"
+          type="button"
+          class="v3-deck__peek"
+          :aria-label="`${t('v3.deck.next')}：${next.DepartureTime} → ${next.ArrivalTime}`"
+          @click="go(index + 1)"
+        >
+          <span class="v3-deck__peekno bc">{{ index + 2 }}</span>
+          <span class="v3-deck__peektime bc">{{ next.DepartureTime }} → {{ next.ArrivalTime }}</span>
+          <span class="v3-deck__peekmeta">{{ peekText(next) }}</span>
+        </button>
+        <p v-else class="v3-deck__last">{{ t('v3.deck.last') }}</p>
+        <button
+          type="button"
+          class="v3-deck__nav"
+          :disabled="!next"
+          :aria-label="t('v3.deck.next')"
+          :title="t('v3.deck.next')"
+          @click="go(index + 1)"
+        >
+          <V3Icon name="dblu" :size="18" />
+        </button>
+      </div>
     </div>
   </div>
 </template>

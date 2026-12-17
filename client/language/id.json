@@ -328,6 +328,7 @@
   "v3.deck.end": "— Akhir pilihan ini —",
   "v3.deck.last": "Ini kartu terakhir",
   "v3.deck.next": "Berikutnya",
+  "v3.deck.prev": "Sebelumnya",
   "v3.deck.releaseNext": "Lepaskan, lalu geser ke atas sekali lagi untuk kartu berikutnya",
   "v3.deck.releasePrev": "Lepaskan, lalu geser ke bawah sekali lagi untuk kartu sebelumnya",
   "v3.deck.title": "Info perjalanan",

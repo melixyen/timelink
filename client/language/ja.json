@@ -328,6 +328,7 @@
   "v3.deck.end": "— この経路はここまで —",
   "v3.deck.last": "これが最後です",
   "v3.deck.next": "次へ",
+  "v3.deck.prev": "前へ",
   "v3.deck.releaseNext": "指を離して、もう一度上にスワイプで次へ",
   "v3.deck.releasePrev": "指を離して、もう一度下にスワイプで前へ",
   "v3.deck.title": "乗車案内",

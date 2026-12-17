@@ -328,6 +328,7 @@
   "v3.deck.end": "— Fin de esta opción —",
   "v3.deck.last": "Esta es la última",
   "v3.deck.next": "Siguiente",
+  "v3.deck.prev": "Anterior",
   "v3.deck.releaseNext": "Suelta y desliza hacia arriba otra vez para la siguiente",
   "v3.deck.releasePrev": "Suelta y desliza hacia abajo otra vez para la anterior",
   "v3.deck.title": "Detalles del viaje",

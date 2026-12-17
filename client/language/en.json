@@ -328,6 +328,7 @@
   "v3.deck.end": "— End of this option —",
   "v3.deck.last": "This is the last one",
   "v3.deck.next": "Next",
+  "v3.deck.prev": "Previous",
   "v3.deck.releaseNext": "Release, then swipe up again for the next one",
   "v3.deck.releasePrev": "Release, then swipe down again for the previous one",
   "v3.deck.title": "Trip details",

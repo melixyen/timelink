@@ -328,6 +328,7 @@
   "v3.deck.end": "— 这个组合到这里 —",
   "v3.deck.last": "这是最后一张",
   "v3.deck.next": "下一张",
+  "v3.deck.prev": "上一张",
   "v3.deck.releaseNext": "松开，再往上滑一次换下一张",
   "v3.deck.releasePrev": "松开，再往下滑一次回上一张",
   "v3.deck.title": "乘车信息",

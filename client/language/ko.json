@@ -328,6 +328,7 @@
   "v3.deck.end": "— 이 경로는 여기까지 —",
   "v3.deck.last": "마지막 카드입니다",
   "v3.deck.next": "다음",
+  "v3.deck.prev": "이전",
   "v3.deck.releaseNext": "손을 뗀 뒤 한 번 더 위로 밀면 다음 카드",
   "v3.deck.releasePrev": "손을 뗀 뒤 한 번 더 아래로 밀면 이전 카드",
   "v3.deck.title": "승차 정보",
