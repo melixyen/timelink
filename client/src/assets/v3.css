@@ -518,14 +518,14 @@
 
 :root {
   /* 桌機右側圖表欄／滑出面板最寬（約 6 個路由） */
-  --v3-chart-max: 600px;
+  --v3-chart-max: 580px;
 }
 
 /* ---------------- 路由圖表（第三版：白色欄底板） ---------------- */
 .journey-diagram.is-v3 {
   --fg: var(--v3-text);
   /* 約 6 欄寬，超過就左右捲動 */
-  max-width: 560px;
+  max-width: 534px;
 }
 .journey-diagram.is-v3 .journey-diagram__scroll {
   gap: 10px;
@@ -2177,7 +2177,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  max-width: 560px;
+  max-width: 534px;
   margin: 0 auto;
 }
 .v3-m-start__title {
@@ -2195,7 +2195,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-width: 560px;
+  max-width: 534px;
   margin: 0 auto;
 }
 .v3-sv.is-mobile .v3-band {
@@ -2289,7 +2289,7 @@ body {
   flex: 1;
   min-height: 0;
   overflow: hidden;
-  max-width: 560px;
+  max-width: 534px;
   width: 100%;
   margin: 0 auto;
 }
