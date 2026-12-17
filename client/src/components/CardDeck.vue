@@ -255,7 +255,7 @@ watch(
           :title="t('v3.deck.prev')"
           @click="go(index - 1)"
         >
-          <V3Icon name="dbld" :size="18" />
+          <V3Icon name="dbll" :size="18" />
         </button>
         <button
           v-if="next"
@@ -277,7 +277,7 @@ watch(
           :title="t('v3.deck.next')"
           @click="go(index + 1)"
         >
-          <V3Icon name="dblu" :size="18" />
+          <V3Icon name="dblr" :size="18" />
         </button>
       </div>
     </div>
