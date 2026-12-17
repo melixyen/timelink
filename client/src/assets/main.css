@@ -903,7 +903,7 @@ code {
 .route-strip .rs-ring {
   position: absolute;
   left: 0;
-  perspective: 160px;
+  perspective: 180px;
   pointer-events: none;
 }
 
@@ -916,6 +916,12 @@ code {
 
 .route-strip .rs-ring__spin {
   animation: rs-ring-spin linear infinite;
+  animation-play-state: paused;
+}
+
+/* 只在看得到時轉（RouteStrip 依可視範圍與分頁前景加 is-running），其他時候停住 */
+.route-strip.is-running .rs-ring__spin {
+  animation-play-state: running;
   will-change: transform;
 }
 
@@ -923,9 +929,9 @@ code {
   position: absolute;
   left: 50%;
   top: 50%;
-  height: 16px;
-  margin-top: -8px;
-  line-height: 16px;
+  height: 18px;
+  margin-top: -9px;
+  line-height: 18px;
   text-align: center;
   white-space: pre;
   font-weight: 700;
@@ -988,7 +994,7 @@ code {
 }
 
 /* 滑鼠停在欄上、或這條路徑被勾掉時，跑馬燈暫停 */
-.route-strip:hover .rs-ring__spin,
+.route-strip.is-running:hover .rs-ring__spin,
 .route-columns__col.is-off .rs-ring__spin {
   animation-play-state: paused;
 }

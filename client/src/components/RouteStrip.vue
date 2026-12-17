@@ -12,7 +12,8 @@
  * - badge：只有圓形代號標誌（欄寬 56px）
  * - side：代號標誌下方，完整路線名稱繞著路線線段轉的 3D 跑馬燈（欄寬 64px，同路由圖表）。
  *   旋轉軸就是那段直的路線線段，字排成一圈繞著它轉，轉到背後看不見（backface-visibility），
- *   轉到前面放大、清楚；名稱短就重複幾次排滿一圈（字距不拉開，多的空白留在名稱之間），名稱長（外語）先縮字（12→10px），再長就把字距壓緊塞進一圈。
+ *   轉到前面放大、清楚；名稱短就重複幾次排滿一圈（字距不拉開，多的空白留在名稱之間），名稱長（外語）先縮字（14→11px），再長就把字距壓緊塞進一圈。
+ *   只在元件出現在畫面可視範圍、且分頁在前景時才轉（IntersectionObserver＋visibilitychange），其他時候停住。
  *   使用者設定「減少動態效果」（prefers-reduced-motion）或 motion="static" 時不轉，改成靜態文字
  *  （一行放不下縮字、再換兩行，兩行還放不下才加「…」），字有底色描邊，不再用白色橫條。
  * 完整名稱一律放在 <title>（滑鼠移上去）與讀屏文字裡。沒有名稱時退回代號標誌。
@@ -20,7 +21,7 @@
  * 名稱、顏色由使用的地方提供（不提供就用代碼本身）：
  *   stationName(code) → 站名；lineColor(code) → 路線色；lineLabel(code) → 圓形標誌上的路線代號；lineName(code) → 完整路線名稱
  */
-import { computed } from 'vue'
+import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
 import walkerIcon from '@/assets/icons/walker.webp'
 import { parseRouteCode, systemOfLine, lineIdOf } from '@/utils/routeCode'
@@ -53,15 +54,15 @@ const FONT = 11
 const LINE_H = 12
 const LABEL_PAD = 5
 /** 跑馬燈：繞線段一圈的半徑、字級（先試大的）、整條帶子的高度、每秒轉過的弧長 */
-const RING_R = 22
-const RING_SIZES = [12, 11, 10]
-const RING_BAND = 26
+const RING_R = 24
+const RING_SIZES = [14, 13, 12, 11]
+const RING_BAND = 30
 const RING_SPEED = 28
 /** 跑馬燈往下偏一點的軌道線（襯在字下方，看得出是一圈） */
 const RING_TILT = 10
-const TRACK_DY = 7
+const TRACK_DY = 8
 /** 靜態名稱的字級（減少動態效果時） */
-const STATIC_SIZES = [12, 11, 10, 9]
+const STATIC_SIZES = [14, 13, 12, 11, 10]
 const SEP = ' · '
 const RAIL = ['TRA', 'THSR']
 /** 沒有路線色時的預設色：臺鐵、高鐵直達段（業者代碼）沒有自己的路線色 */
@@ -273,6 +274,31 @@ const layout = computed(() => {
 /** 有跑馬燈的搭乘段 */
 const rings = computed(() => (layout.value ? layout.value.items.filter((it) => it.mode === 'side') : []))
 
+/**
+ * 跑馬燈只在看得到時轉：元件在可視範圍內（捲走、所在頁籤沒顯示都算看不到）且分頁在前景。
+ * 不支援 IntersectionObserver 的環境就一直轉。
+ */
+const root = ref(null)
+const inView = ref(typeof IntersectionObserver === 'undefined')
+const pageVisible = ref(typeof document === 'undefined' || document.visibilityState !== 'hidden')
+const running = computed(() => inView.value && pageVisible.value && props.motion !== 'static')
+let observer = null
+const onVisibility = () => {
+  pageVisible.value = document.visibilityState !== 'hidden'
+}
+onMounted(() => {
+  document.addEventListener('visibilitychange', onVisibility)
+  if (typeof IntersectionObserver === 'undefined' || !root.value) return
+  observer = new IntersectionObserver((entries) => {
+    inView.value = entries.some((e) => e.isIntersecting)
+  })
+  observer.observe(root.value)
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', onVisibility)
+  observer?.disconnect()
+})
+
 /** 讀屏用的整段說明：起站、每段路線（有名稱用名稱）、轉乘站、迄站 */
 const ariaText = computed(() => {
   const r = parsed.value
@@ -292,7 +318,7 @@ const errorText = computed(() => {
 </script>
 
 <template>
-  <div class="route-strip" :class="{ 'is-invalid': !parsed.ok, 'is-static': motion === 'static' }" role="img" :aria-label="ariaText" :title="parsed.ok ? '' : `${errorText}\n${code}`">
+  <div ref="root" class="route-strip" :class="{ 'is-invalid': !parsed.ok, 'is-static': motion === 'static', 'is-running': running }" role="img" :aria-label="ariaText" :title="parsed.ok ? '' : `${errorText}\n${code}`">
     <svg v-if="layout" :width="W" :height="layout.height" :viewBox="`0 0 ${W} ${layout.height}`" aria-hidden="true">
       <template v-for="(it, n) in layout.items" :key="n">
         <g v-if="it.kind === 'station'">
