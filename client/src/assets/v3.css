@@ -3028,3 +3028,37 @@ html {
     column-gap: 6px;
   }
 }
+
+/* 路由圖表：外框不可比容器寬（置中時左邊才不會被推出畫面），多的欄在圖表裡捲動 */
+.v3-ov__chart {
+  justify-content: safe center;
+}
+.v3-ov__chart > .journey-diagram.is-v3 {
+  max-width: min(534px, 100%);
+  min-width: 0;
+}
+/* 換時間列：放不下時縮小，再放不下就左右捲，不切掉頭尾 */
+.v3-shift {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.v3-shift::-webkit-scrollbar {
+  display: none;
+}
+.v3-shift button {
+  flex: 0 1 auto;
+}
+@media (max-width: 380px) {
+  .v3-shift {
+    padding: 4px 3px;
+    gap: 0;
+  }
+  .v3-shift button {
+    font-size: 11.5px;
+    padding: 4px 3px;
+    gap: 1px;
+  }
+  .v3-shift i {
+    margin: 0 1px;
+  }
+}
