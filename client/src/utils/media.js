@@ -1,4 +1,4 @@
-import { getCurrentScope, onScopeDispose, readonly, ref } from 'vue'
+import { computed, getCurrentScope, onScopeDispose, readonly, ref } from 'vue'
 
 /** 同一個媒體查詢字串共用一個 MediaQueryList 與監聽（依使用數量決定何時移除） */
 const shared = new Map()
@@ -51,4 +51,22 @@ export function useMediaQuery(query) {
 /** 手機模式（與 main.css 的 breakpoints 一致） */
 export function useIsMobile() {
   return useMediaQuery('(max-width: 640px)')
+}
+
+/**
+ * 第三版版面：
+ *   mobile ≤1023px：手機三層（641–1023 的卡片寬度上限 560 置中）
+ *   mid 1024–1599px：左表單＋單欄卡片＋右上兩個直立分頁從右側滑出面板
+ *   wide ≥1600px：左表單＋單欄卡片＋右側常駐的路由圖表
+ * @returns {import('vue').ComputedRef<'mobile'|'mid'|'wide'>}
+ */
+export function useLayout() {
+  const mobile = useMediaQuery('(max-width: 1023px)')
+  const wide = useMediaQuery('(min-width: 1600px)')
+  return computed(() => (mobile.value ? 'mobile' : wide.value ? 'wide' : 'mid'))
+}
+
+/** 使用者是否要求減少動態效果 */
+export function useReducedMotion() {
+  return useMediaQuery('(prefers-reduced-motion: reduce)')
 }

@@ -7,6 +7,7 @@ import { config } from './config'
 import TrainUI from './train_ui_frame'
 import { loadNameRules } from './i18n/nameRules'
 import './assets/main.css'
+import './assets/v3.css'
 
 // 選用的流量分析（VITE_GA_ID 有設定才載入）
 if (config.gaId && typeof document !== 'undefined') {
