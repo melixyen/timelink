@@ -895,6 +895,23 @@ code {
   text-anchor: middle;
 }
 
+/* 捷運路線名稱：name＝方框裡的完整名稱，side＝代號標誌下方白底小字 */
+.route-strip .rs-name {
+  fill: var(--train-ui-text-color-primary);
+  font-weight: 700;
+  text-anchor: middle;
+}
+
+.route-strip .rs-name-bg {
+  fill: var(--train-ui-bg-color);
+}
+
+.route-strip .rs-name-small {
+  fill: var(--train-ui-text-color-regular);
+  font-weight: 600;
+  text-anchor: middle;
+}
+
 /* 臺鐵對號（特快車）的標誌字：橘紅色 */
 .route-strip .rs-badge-text.is-express {
   fill: #e8461e;

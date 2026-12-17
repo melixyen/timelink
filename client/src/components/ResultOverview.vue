@@ -62,6 +62,7 @@ const lookup = computed(() => {
 const stationName = (code) => lookup.value.stations.get(code) || ''
 const lineColor = (code) => lookup.value.colors.get(code) || (lineStore.lineMap.has(code) ? lineStore.lineColor(code) : '')
 const lineLabel = (code) => lineStore.lineMap.get(code)?.LineID || ''
+const lineName = (code) => (lineStore.lineMap.has(code) ? lineStore.lineName(code) : '')
 
 const tabs = computed(() => [
   { name: 'diagram', label: t('diagram.title') },
@@ -94,6 +95,7 @@ const tabs = computed(() => [
         :station-name="stationName"
         :line-color="lineColor"
         :line-label="lineLabel"
+        :line-name="lineName"
         @toggle="search.toggleRoute"
         @fastest="search.showFastestRoutes"
       />

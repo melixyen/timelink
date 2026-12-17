@@ -23,16 +23,34 @@ const NAMES = {
   'TRTC-BR24': { zh: '南港展覽館', en: 'Taipei Nangang Exhibition Center', ja: '南港展覧館' },
   'TRTC-R10': { zh: '台北車站', en: 'Taipei Main Station', ja: '台北駅' },
   'TRTC-R07': { zh: '東門', en: 'Dongmen', ja: '東門' },
+  'TYMC-A1': { zh: '台北車站', en: 'Taipei Main Station', ja: '台北駅' },
+  'TYMC-A12': { zh: '機場第一航廈', en: 'Airport Terminal 1', ja: '空港第一ターミナル' },
 }
 const COLORS = {
   'TRTC-BL': '#0070bd',
   'TRTC-BR': '#c48c31',
   'TRTC-R': '#e3002c',
+  'TYMC-A': '#8246af',
+}
+const LINE_NAMES = {
+  'TRTC-BL': { zh: '板南線', en: 'Bannan Line', ja: '板南線', ko: '반난선' },
+  'TRTC-BR': { zh: '文湖線', en: 'Wenhu Line', ja: '文湖線', ko: '원후선' },
+  'TRTC-R': { zh: '淡水信義線', en: 'Tamsui-Xinyi Line', ja: '淡水信義線', ko: '단수이신이선' },
+  'TYMC-A': { zh: '桃園機場捷運', en: 'Taoyuan Airport MRT', ja: '桃園空港MRT', ko: '타오위안 공항 MRT' },
 }
 
-const lang = computed(() => (locale.value.startsWith('zh') ? 'zh' : locale.value === 'ja' ? 'ja' : 'en'))
-const stationName = (code) => NAMES[code]?.[lang.value] || ''
+const lang = computed(() => (locale.value.startsWith('zh') ? 'zh' : locale.value === 'ja' ? 'ja' : locale.value === 'ko-KR' ? 'ko' : 'en'))
+const stationName = (code) => NAMES[code]?.[lang.value] || NAMES[code]?.en || ''
 const lineColor = (code) => COLORS[code] || ''
+const lineName = (code) => LINE_NAMES[code]?.[lang.value] || ''
+
+// 捷運路線的標法：badge（只有代號）、side（A：代號＋小字名稱）、name（B：完整名稱）
+const VARIANTS = [
+  { value: 'badge', label: '只有代號' },
+  { value: 'side', label: 'A 代號＋小字' },
+  { value: 'name', label: 'B 完整名稱' },
+]
+const variant = ref('side')
 
 const SAMPLES = [
   'TRA-0950.TRA.local.TRA-1000.TRA.express.TRA-3300',
@@ -41,7 +59,10 @@ const SAMPLES = [
   'TRA-0900.TRA-WL.TRA-1000.walk.TRTC-BL12.TRTC-BL.TRTC-BL15.TRTC-BR.TRTC-BR22',
   'TRTC-BL12.TRTC-BL.TRTC-BL15.TRTC-BR.TRTC-BR24',
   'TRA-0950.TRA.local.TRA-1000.walk-4.TRTC-R10.TRTC-R.TRTC-R07',
+  'TRA-1000.walk-3.TYMC-A1.TYMC-A.TYMC-A12',
 ]
+// 並排比較用：捷運名稱有長有短
+const COMPARE = [SAMPLES[3], SAMPLES[5], SAMPLES[6]].map((code) => ({ key: code, code }))
 const BAD = ['TRA-1000.TRA.express', 'TRA-1000..TRA-3300', '臺北.TRA.TRA-3300', 'TRA-1000.local.TRA-3300']
 
 // 1. 查詢結果的路徑頁籤：勾選與「只看最快 n 條」（demo 依清單順序當作快慢）
@@ -73,6 +94,7 @@ const LOCALES = [
   { code: 'zh-TW', label: '中文' },
   { code: 'ja', label: '日本語' },
   { code: 'en', label: 'English' },
+  { code: 'ko-KR', label: '한국어' },
 ]
 </script>
 
@@ -89,8 +111,18 @@ const LOCALES = [
           @click="locale = l.code"
         >{{ l.label }}</button>
       </div>
+      <div class="strip-demo__lang strip-demo__variant">
+        <button
+          v-for="v in VARIANTS"
+          :key="v.value"
+          type="button"
+          :class="{ 'is-on': variant === v.value }"
+          @click="variant = v.value"
+        >{{ v.label }}</button>
+      </div>
       <p>
-        每欄只靠一條路由代碼畫出來，換代碼外型就跟著變。欄寬 56px，比路由圖表的 64px 窄；超出畫面左右捲動。
+        每欄只靠一條路由代碼畫出來，換代碼外型就跟著變。只有代號時欄寬 56px，寫路線名稱時 64px（和路由圖表一樣）；超出畫面左右捲動。
+        路線名稱放不下時先縮字（最小 8px），再換兩行，兩行還放不下才加「…」，完整名稱在滑鼠提示裡。臺鐵、高鐵不受影響。
         站名與路線色在這頁用小對照表，正式頁面從查詢結果取得。
       </p>
     </header>
@@ -105,6 +137,8 @@ const LOCALES = [
             :hidden="hidden"
             :station-name="stationName"
             :line-color="lineColor"
+            :line-name="lineName"
+            :variant="variant"
             @toggle="toggle"
             @fastest="fastest"
           />
@@ -122,6 +156,8 @@ const LOCALES = [
             :quick="false"
             :station-name="stationName"
             :line-color="lineColor"
+            :line-name="lineName"
+            :variant="variant"
           />
         </div>
         <ul class="strip-demo__codes">
@@ -134,7 +170,22 @@ const LOCALES = [
       </section>
 
       <section class="strip-demo__card">
-        <h2>3. 代碼錯誤時</h2>
+        <h2>3. A 與 B 並排</h2>
+        <p class="strip-demo__note">同三條路徑，A（代號＋小字名稱）和 B（完整名稱）。換語言看長名稱怎麼收。</p>
+        <div class="strip-demo__pair">
+          <div>
+            <h3>A 代號＋小字</h3>
+            <RouteColumns :routes="COMPARE" :hidden="noneHidden" :quick="false" :station-name="stationName" :line-color="lineColor" :line-name="lineName" variant="side" />
+          </div>
+          <div>
+            <h3>B 完整名稱</h3>
+            <RouteColumns :routes="COMPARE" :hidden="noneHidden" :quick="false" :station-name="stationName" :line-color="lineColor" :line-name="lineName" variant="name" />
+          </div>
+        </div>
+      </section>
+
+      <section class="strip-demo__card">
+        <h2>4. 代碼錯誤時</h2>
         <p class="strip-demo__note">同寬的紅色虛線欄，滑鼠移上去看第幾個元素錯。</p>
         <div class="strip-demo__box">
           <RouteColumns :routes="badRoutes" :hidden="noneHidden" :quick="false" />
@@ -186,6 +237,19 @@ body {
   border-color: var(--train-ui-color-primary, #1e88c7);
   background: var(--train-ui-color-primary, #1e88c7);
   color: #fff;
+}
+.strip-demo__variant {
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+.strip-demo__pair {
+  display: grid;
+  gap: 4px;
+}
+.strip-demo__pair h3 {
+  margin: 4px 12px;
+  font-size: 13px;
+  color: var(--train-ui-text-color-secondary, #6b7a90);
 }
 .strip-demo__grid {
   display: grid;
@@ -248,6 +312,9 @@ body {
   }
   .strip-demo__card:first-child {
     grid-column: 1 / -1;
+  }
+  .strip-demo__pair {
+    grid-template-columns: 1fr 1fr;
   }
 }
 </style>
