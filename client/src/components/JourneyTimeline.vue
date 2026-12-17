@@ -100,7 +100,16 @@ function openStops(leg) {
         <div class="rail is-line" :class="{ 'is-rail': it.r.rail }" :style="{ '--c': it.r.color }"></div>
         <div class="ride-body">
           <!-- 手機：直立的車頭卡 -->
-          <div v-if="!isDesktop" class="tf">
+          <div
+            v-if="!isDesktop"
+            class="tf is-tap"
+            role="button"
+            tabindex="0"
+            :aria-label="`${it.r.plate}：${t('journey.openStops')}`"
+            @click="openStops(it.leg)"
+            @keydown.enter.prevent="openStops(it.leg)"
+            @keydown.space.prevent="openStops(it.leg)"
+          >
             <div class="np">{{ it.r.sign }}</div>
             <div class="st" :style="{ background: it.r.color, color: it.r.fg }">{{ it.r.line }}</div>
             <div v-if="it.r.others.length" class="subs">
@@ -111,7 +120,7 @@ function openStops(leg) {
                 <div class="k">{{ t('train.stopsLabel') }}</div>
                 <div class="v">{{ it.r.stops === '' ? '—' : it.r.stops }}</div>
               </div>
-              <button type="button" class="no" :title="t('journey.openStops')" :aria-label="`${it.r.plate}：${t('journey.openStops')}`" @click="openStops(it.leg)">
+              <button type="button" class="no" :title="t('journey.openStops')" :aria-label="`${it.r.plate}：${t('journey.openStops')}`" tabindex="-1" @click.stop="openStops(it.leg)">
                 {{ it.r.plate }}
               </button>
               <div class="fare">
@@ -122,13 +131,23 @@ function openStops(leg) {
             </div>
           </div>
           <!-- 桌機：橫躺的車頭卡 -->
-          <div v-else class="hp">
+          <div
+            v-else
+            class="hp is-tap"
+            role="button"
+            tabindex="0"
+            :title="t('journey.openStops')"
+            :aria-label="`${it.r.plate}：${t('journey.openStops')}`"
+            @click="openStops(it.leg)"
+            @keydown.enter.prevent="openStops(it.leg)"
+            @keydown.space.prevent="openStops(it.leg)"
+          >
             <div class="np">{{ it.r.sign }}</div>
             <div class="mid">
               <div class="ls" :style="{ background: it.r.color, color: it.r.fg }">{{ it.r.line }}</div>
               <div class="row">
                 <span><span class="k">{{ t('train.stopsLabel') }}</span><b class="v">{{ it.r.stops === '' ? '—' : it.r.stops }}</b></span>
-                <button type="button" class="no" :title="t('journey.openStops')" :aria-label="`${it.r.plate}：${t('journey.openStops')}`" @click="openStops(it.leg)">
+                <button type="button" class="no" :title="t('journey.openStops')" :aria-label="`${it.r.plate}：${t('journey.openStops')}`" tabindex="-1" @click.stop="openStops(it.leg)">
                   {{ it.r.plate }}
                 </button>
                 <span v-if="it.r.fare">

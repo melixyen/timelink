@@ -516,9 +516,16 @@
   padding: 10px 16px 12px 6px;
 }
 
+:root {
+  /* 桌機右側圖表欄／滑出面板最寬（約 6 個路由） */
+  --v3-chart-max: 600px;
+}
+
 /* ---------------- 路由圖表（第三版：白色欄底板） ---------------- */
 .journey-diagram.is-v3 {
   --fg: var(--v3-text);
+  /* 約 6 欄寬，超過就左右捲動 */
+  max-width: 560px;
 }
 .journey-diagram.is-v3 .journey-diagram__scroll {
   gap: 10px;
@@ -2677,7 +2684,8 @@ body {
   margin: 0 auto;
   padding: 22px 28px 40px;
   display: grid;
-  grid-template-columns: 350px minmax(0, 1fr) minmax(360px, auto);
+  /* 卡片欄至少 40vw；右側圖表欄最寬約 6 個路由（再多就在圖表裡左右捲動） */
+  grid-template-columns: 350px minmax(40vw, 1fr) fit-content(var(--v3-chart-max));
   gap: 22px;
   align-items: start;
 }
@@ -2769,7 +2777,8 @@ body {
 .v3-desk__chart {
   position: sticky;
   top: 76px;
-  min-width: 0;
+  min-width: 360px;
+  max-width: var(--v3-chart-max);
 }
 .v3-desk__panel {
   background: #fff;
@@ -2799,7 +2808,7 @@ body {
   z-index: 31;
   width: max-content;
   min-width: 380px;
-  max-width: calc(100vw - 120px);
+  max-width: min(var(--v3-chart-max), calc(100vw - 120px));
   background: #fff;
   box-shadow: -12px 0 34px rgba(15, 40, 80, 0.3);
   display: flex;
@@ -2900,4 +2909,24 @@ body {
   .v3-lt {
     transition: none !important;
   }
+}
+
+/* 卡片右邊的車頭資訊欄：整塊都能點開列車時刻表 */
+.v3-tl .hp.is-tap,
+.v3-tl .tf.is-tap {
+  cursor: pointer;
+  transition: box-shadow 0.2s var(--v3-ease), transform 0.12s;
+}
+.v3-tl .hp.is-tap:hover,
+.v3-tl .tf.is-tap:hover {
+  box-shadow: 0 0 0 2px var(--v3-blue);
+}
+.v3-tl .hp.is-tap:active,
+.v3-tl .tf.is-tap:active {
+  transform: translateY(1px);
+}
+.v3-tl .hp.is-tap:focus-visible,
+.v3-tl .tf.is-tap:focus-visible {
+  outline: 2.5px solid var(--v3-blue);
+  outline-offset: 2px;
 }
