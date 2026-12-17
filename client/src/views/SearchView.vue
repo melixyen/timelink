@@ -314,6 +314,48 @@ function onScroll() {
     current.value = pick
   })
 }
+/* ---------- 桌機左側表單：比視窗高時跟著捲動方向走（往下捲露出搜尋按鈕，往上捲露出車站） ---------- */
+const FORM_TOP = 76
+const FORM_BOTTOM = 16
+const formEl = ref(null)
+const formTop = ref(FORM_TOP)
+let formH = 0
+let lastY = 0
+let formRO = null
+function formMinTop() {
+  return Math.min(FORM_TOP, window.innerHeight - formH - FORM_BOTTOM)
+}
+function onFormScroll() {
+  const y = window.scrollY
+  const dy = y - lastY
+  lastY = y
+  if (!formEl.value) return
+  formTop.value = Math.max(formMinTop(), Math.min(FORM_TOP, formTop.value - dy))
+}
+function measureForm() {
+  formH = formEl.value ? formEl.value.offsetHeight : 0
+  formTop.value = Math.max(formMinTop(), Math.min(FORM_TOP, formTop.value))
+}
+watch(formEl, (el) => {
+  formRO?.disconnect()
+  formRO = null
+  if (el && typeof ResizeObserver !== 'undefined') {
+    formRO = new ResizeObserver(measureForm)
+    formRO.observe(el)
+  }
+  measureForm()
+})
+onMounted(() => {
+  lastY = window.scrollY
+  window.addEventListener('scroll', onFormScroll, { passive: true })
+  window.addEventListener('resize', measureForm)
+})
+onBeforeUnmount(() => {
+  formRO?.disconnect()
+  window.removeEventListener('scroll', onFormScroll)
+  window.removeEventListener('resize', measureForm)
+})
+
 onMounted(() => window.addEventListener('scroll', onScroll, { passive: true }))
 onBeforeUnmount(() => {
   window.removeEventListener('scroll', onScroll)
@@ -472,7 +514,7 @@ const byKey = computed(() => (search.meta?.by === 'arr' ? 'arr' : 'dep'))
 
     <!-- ================= 桌機 ================= -->
     <div v-else class="v3-desk">
-      <aside class="v3-desk__form">
+      <aside ref="formEl" class="v3-desk__form" :style="{ top: `${formTop}px` }">
         <SearchForm variant="panel" @submit="doSearch" />
       </aside>
 
