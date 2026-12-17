@@ -44,11 +44,10 @@ const stationName = (code) => NAMES[code]?.[lang.value] || NAMES[code]?.en || ''
 const lineColor = (code) => COLORS[code] || ''
 const lineName = (code) => LINE_NAMES[code]?.[lang.value] || ''
 
-// 捷運路線的標法：badge（只有代號）、side（A：代號＋小字名稱）、name（B：完整名稱）
+// 捷運路線的標法：badge（只有代號）、side（代號＋繞著線段轉的路線名稱）
 const VARIANTS = [
+  { value: 'side', label: '代號＋旋轉名稱' },
   { value: 'badge', label: '只有代號' },
-  { value: 'side', label: 'A 代號＋小字' },
-  { value: 'name', label: 'B 完整名稱' },
 ]
 const variant = ref('side')
 
@@ -121,8 +120,9 @@ const LOCALES = [
         >{{ v.label }}</button>
       </div>
       <p>
-        每欄只靠一條路由代碼畫出來，換代碼外型就跟著變。只有代號時欄寬 56px，寫路線名稱時 64px（和路由圖表一樣）；超出畫面左右捲動。
-        路線名稱放不下時先縮字（最小 8px），再換兩行，兩行還放不下才加「…」，完整名稱在滑鼠提示裡。臺鐵、高鐵不受影響。
+        每欄只靠一條路由代碼畫出來，換代碼外型就跟著變。只有代號時欄寬 56px，加路線名稱時 64px（和路由圖表一樣）；超出畫面左右捲動。
+        捷運路線名稱繞著路線線段轉，轉到背後看不見；名稱短就重複排滿一圈，外語長名稱先縮字（12→10px）再壓緊字距。
+        滑鼠停在欄上會暫停。系統設定「減少動態效果」時不轉，改成靜態文字。臺鐵、高鐵不受影響。
         站名與路線色在這頁用小對照表，正式頁面從查詢結果取得。
       </p>
     </header>
@@ -170,16 +170,16 @@ const LOCALES = [
       </section>
 
       <section class="strip-demo__card">
-        <h2>3. A 與 B 並排</h2>
-        <p class="strip-demo__note">同三條路徑，A（代號＋小字名稱）和 B（完整名稱）。換語言看長名稱怎麼收。</p>
+        <h2>3. 會轉的與靜態的</h2>
+        <p class="strip-demo__note">同三條路徑。右邊是系統設定「減少動態效果」時看到的樣子。換語言看長名稱怎麼收。</p>
         <div class="strip-demo__pair">
           <div>
-            <h3>A 代號＋小字</h3>
+            <h3>會轉</h3>
             <RouteColumns :routes="COMPARE" :hidden="noneHidden" :quick="false" :station-name="stationName" :line-color="lineColor" :line-name="lineName" variant="side" />
           </div>
           <div>
-            <h3>B 完整名稱</h3>
-            <RouteColumns :routes="COMPARE" :hidden="noneHidden" :quick="false" :station-name="stationName" :line-color="lineColor" :line-name="lineName" variant="name" />
+            <h3>靜態</h3>
+            <RouteColumns :routes="COMPARE" :hidden="noneHidden" :quick="false" :station-name="stationName" :line-color="lineColor" :line-name="lineName" variant="side" motion="static" />
           </div>
         </div>
       </section>

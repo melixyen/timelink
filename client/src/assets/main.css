@@ -895,21 +895,102 @@ code {
   text-anchor: middle;
 }
 
-/* 捷運路線名稱：name＝方框裡的完整名稱，side＝代號標誌下方白底小字 */
-.route-strip .rs-name {
+/* 捷運路線名稱（side）：繞著路線線段轉的 3D 跑馬燈。字疊在 SVG 上（HTML），轉到背面的字隱藏 */
+.route-strip {
+  position: relative;
+}
+
+.route-strip .rs-ring {
+  position: absolute;
+  left: 0;
+  perspective: 160px;
+  pointer-events: none;
+}
+
+.route-strip .rs-ring__tilt,
+.route-strip .rs-ring__spin {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+}
+
+.route-strip .rs-ring__spin {
+  animation: rs-ring-spin linear infinite;
+  will-change: transform;
+}
+
+.route-strip .rs-ring__glyph {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  height: 16px;
+  margin-top: -8px;
+  line-height: 16px;
+  text-align: center;
+  white-space: pre;
+  font-weight: 700;
+  color: var(--train-ui-text-color-primary);
+  /* 字壓在路線色線條上也看得清楚：底色描邊，不用整條白底 */
+  text-shadow:
+    0 0 2px var(--train-ui-bg-color),
+    0 0 2px var(--train-ui-bg-color),
+    0 0 3px var(--train-ui-bg-color);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+@keyframes rs-ring-spin {
+  from {
+    transform: rotateY(0deg);
+  }
+  to {
+    transform: rotateY(-360deg);
+  }
+}
+
+/* 跑馬燈軌道：路線色細橢圓，後半圈在線條後、前半圈在線條前 */
+.route-strip .rs-ring-track {
+  fill: none;
+  stroke-width: 1.5;
+  opacity: 0.45;
+}
+
+/* 減少動態效果時的靜態名稱（平常隱藏） */
+.route-strip .rs-ring-static {
+  display: none;
   fill: var(--train-ui-text-color-primary);
   font-weight: 700;
   text-anchor: middle;
+  stroke: var(--train-ui-bg-color);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  paint-order: stroke;
 }
 
-.route-strip .rs-name-bg {
-  fill: var(--train-ui-bg-color);
+.route-strip.is-static .rs-ring,
+.route-strip.is-static .rs-ring-track {
+  display: none;
 }
 
-.route-strip .rs-name-small {
-  fill: var(--train-ui-text-color-regular);
-  font-weight: 600;
-  text-anchor: middle;
+.route-strip.is-static .rs-ring-static {
+  display: inline;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .route-strip .rs-ring,
+  .route-strip .rs-ring-track {
+    display: none;
+  }
+
+  .route-strip .rs-ring-static {
+    display: inline;
+  }
+}
+
+/* 滑鼠停在欄上、或這條路徑被勾掉時，跑馬燈暫停 */
+.route-strip:hover .rs-ring__spin,
+.route-columns__col.is-off .rs-ring__spin {
+  animation-play-state: paused;
 }
 
 /* 臺鐵對號（特快車）的標誌字：橘紅色 */

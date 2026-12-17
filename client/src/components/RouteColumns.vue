@@ -7,7 +7,8 @@
  *   routes       [{ key, code }]：key 是勾選用的識別（查詢頁用路由代碼），code 是路由代碼
  *   hidden       Set：被勾掉（不顯示）的 key
  *   stationName、lineColor、lineLabel、lineName：傳給 RouteStrip 的名稱、顏色查詢（不給就顯示代碼本身）
- *   variant      捷運路線怎麼標：badge（代號）、side（代號＋小字名稱）、name（完整名稱）
+ *   variant      捷運路線怎麼標：badge（代號）、side（代號＋繞著線段轉的完整路線名稱）
+ *   motion       side 的名稱要不要轉：auto（會轉，系統設定減少動態效果時靜態）、static（一律靜態）
  *   quick        路徑多於 4 條時顯示「只看最快 1～3 條」快速切換（查詢頁用；demo 可關掉）
  * Emits:
  *   toggle(key)  勾選或勾掉一條
@@ -25,8 +26,9 @@ defineProps({
   lineColor: { type: Function, default: null },
   lineLabel: { type: Function, default: null },
   lineName: { type: Function, default: null },
-  /** 捷運路線怎麼標（見 RouteStrip）：badge、side、name */
+  /** 捷運路線怎麼標（見 RouteStrip）：badge、side */
   variant: { type: String, default: 'badge' },
+  motion: { type: String, default: 'auto' },
   quick: { type: Boolean, default: true },
 })
 
@@ -58,6 +60,7 @@ const { t } = useI18n()
           :line-label="lineLabel"
           :line-name="lineName"
           :variant="variant"
+          :motion="motion"
         />
       </train-checkbox>
     </div>

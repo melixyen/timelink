@@ -96,6 +96,7 @@ const tabs = computed(() => [
         :line-color="lineColor"
         :line-label="lineLabel"
         :line-name="lineName"
+        variant="side"
         @toggle="search.toggleRoute"
         @fastest="search.showFastestRoutes"
       />

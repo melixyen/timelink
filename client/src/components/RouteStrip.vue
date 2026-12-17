@@ -10,10 +10,12 @@
  *
  * 捷運、輕軌的路線名稱（variant，臺鐵、高鐵不受影響，一律寫車種等級）：
  * - badge：只有圓形代號標誌（欄寬 56px）
- * - side：代號標誌下方加小字完整路線名稱（欄寬 64px，同路由圖表）
- * - name：不用代號，方框直接寫完整路線名稱（欄寬 64px）
- * 名稱放不下時：先在一行內把字縮小（最小 8px），再換成兩行（中日韓文逐字、其他語系在空白或連字號處），
- * 兩行還放不下才截斷加「…」；完整名稱一律放在 <title>（滑鼠移上去）與讀屏文字裡。沒有名稱時退回代號標誌。
+ * - side：代號標誌下方，完整路線名稱繞著路線線段轉的 3D 跑馬燈（欄寬 64px，同路由圖表）。
+ *   旋轉軸就是那段直的路線線段，字排成一圈繞著它轉，轉到背後看不見（backface-visibility），
+ *   轉到前面放大、清楚；名稱短就重複幾次排滿一圈（字距不拉開，多的空白留在名稱之間），名稱長（外語）先縮字（12→10px），再長就把字距壓緊塞進一圈。
+ *   使用者設定「減少動態效果」（prefers-reduced-motion）或 motion="static" 時不轉，改成靜態文字
+ *  （一行放不下縮字、再換兩行，兩行還放不下才加「…」），字有底色描邊，不再用白色橫條。
+ * 完整名稱一律放在 <title>（滑鼠移上去）與讀屏文字裡。沒有名稱時退回代號標誌。
  *
  * 名稱、顏色由使用的地方提供（不提供就用代碼本身）：
  *   stationName(code) → 站名；lineColor(code) → 路線色；lineLabel(code) → 圓形標誌上的路線代號；lineName(code) → 完整路線名稱
@@ -30,8 +32,10 @@ const props = defineProps({
   lineColor: { type: Function, default: null },
   lineLabel: { type: Function, default: null },
   lineName: { type: Function, default: null },
-  /** 捷運、輕軌路線怎麼標：badge（代號）、side（代號＋小字名稱）、name（完整名稱） */
+  /** 捷運、輕軌路線怎麼標：badge（代號）、side（代號＋旋轉的完整路線名稱） */
   variant: { type: String, default: 'badge' },
+  /** side 的名稱：auto（會轉；系統設定減少動態效果時自動變靜態）、static（一律靜態） */
+  motion: { type: String, default: 'auto' },
 })
 
 const { t } = useI18n()
@@ -48,8 +52,17 @@ const WALK_H = 26
 const FONT = 11
 const LINE_H = 12
 const LABEL_PAD = 5
-/** 路線名稱字級：先試大的，放不下再縮 */
-const NAME_SIZES = { side: [9, 8.5, 8], name: [10, 9, 8] }
+/** 跑馬燈：繞線段一圈的半徑、字級（先試大的）、整條帶子的高度、每秒轉過的弧長 */
+const RING_R = 22
+const RING_SIZES = [12, 11, 10]
+const RING_BAND = 26
+const RING_SPEED = 28
+/** 跑馬燈往下偏一點的軌道線（襯在字下方，看得出是一圈） */
+const RING_TILT = 10
+const TRACK_DY = 7
+/** 靜態名稱的字級（減少動態效果時） */
+const STATIC_SIZES = [12, 11, 10, 9]
+const SEP = ' · '
 const RAIL = ['TRA', 'THSR']
 /** 沒有路線色時的預設色：臺鐵、高鐵直達段（業者代碼）沒有自己的路線色 */
 const SYSTEM_COLOR = { TRA: '#2d5a9e', THSR: '#e0702a' }
@@ -133,7 +146,57 @@ function badgeSize(text, rail) {
   return { size, shown, w: Math.max(BADGE + 4, textWidth(shown, size, 0.68) + 10) }
 }
 
-/** 一段搭乘：rail（臺鐵、高鐵）與沒有名稱時用標誌；side 在標誌下加小字名稱；name 用名稱方框取代標誌 */
+/** 單一字的寬度估計（跑馬燈逐字排列用） */
+const NARROW = new Set("iljI.,:;'|!·-()[]")
+function glyphW(ch, size) {
+  if (ch.charCodeAt(0) > 0x2e80) return size
+  if (ch === ' ') return size * 0.3
+  if (NARROW.has(ch)) return size * 0.32
+  if (/[MW]/.test(ch)) return size * 0.9
+  if (/[mw]/.test(ch)) return size * 0.84
+  if (/[A-Z]/.test(ch)) return size * 0.68
+  return size * 0.56
+}
+
+/**
+ * 跑馬燈的一圈字：每個字放在圓周上的角度（度），名稱短就重複排滿一圈，名稱長就縮字或壓緊字距。
+ * 第一次出現的名稱置中在正前方。
+ */
+function ringGlyphs(name) {
+  const circ = 2 * Math.PI * RING_R
+  const widthOf = (s, size) => [...s].reduce((w, ch) => w + glyphW(ch, size), 0)
+  let size = RING_SIZES[RING_SIZES.length - 1]
+  for (const sz of RING_SIZES) {
+    if (widthOf(name + SEP, sz) <= circ) {
+      size = sz
+      break
+    }
+  }
+  const unitW = widthOf(name + SEP, size)
+  const copies = Math.max(1, Math.floor(circ / unitW))
+  // 太長塞不下一圈就壓緊字距；放得下就保持原字距，多出來的空白放在每次名稱之後
+  const scale = Math.min(1, circ / (unitW * copies))
+  const gap = Math.max(0, circ - unitW * copies) / copies
+  const glyphs = []
+  let pos = 0
+  for (let c = 0; c < copies; c++) {
+    for (const ch of name + SEP) {
+      const w = glyphW(ch, size) * scale
+      if (ch !== ' ') glyphs.push({ ch, w: glyphW(ch, size), at: pos + w / 2 })
+      pos += w
+    }
+    pos += gap
+  }
+  const nameW = widthOf(name, size) * scale
+  const deg = 180 / Math.PI / RING_R
+  return {
+    size,
+    glyphs: glyphs.map((g) => ({ ch: g.ch, w: g.w, a: Math.round((g.at - nameW / 2) * deg * 100) / 100 })),
+    dur: Math.round((circ / RING_SPEED) * 10) / 10,
+  }
+}
+
+/** 一段搭乘：rail（臺鐵、高鐵）與沒有名稱時用標誌；side 在標誌下加繞著線段轉的路線名稱 */
 function rideItem(leg, y) {
   const rail = RAIL.includes(systemOfLine(leg.line))
   const text = badgeText(leg)
@@ -148,31 +211,23 @@ function rideItem(leg, y) {
     express: leg.cls === 'express' && systemOfLine(leg.line) === 'TRA',
     title: `${full || text}：${nameOf(leg.from)} → ${nameOf(leg.to)}`,
   }
-  const mode = full && props.variant !== 'badge' ? props.variant : 'badge'
-  if (mode === 'name') {
-    const fit = fitName(full, W.value - 12, NAME_SIZES.name)
-    const lh = fit.size * 1.15
-    const boxH = Math.round(fit.lines.length * lh + 9)
-    const boxW = Math.min(W.value - 2, Math.max(BADGE + 6, Math.max(...fit.lines.map((l) => textWidth(l, fit.size))) + 12))
-    const h = boxH + STUB * 2
-    return { ...base, mode, h, box: { y: y + STUB, w: boxW, h: boxH }, name: fit, nameY: y + STUB + 4.5 + fit.size * 0.92, lh }
-  }
+  const mode = full && props.variant === 'side' ? 'side' : 'badge'
   const badge = { ...badgeSize(text, rail) }
   if (mode === 'side') {
-    const fit = fitName(full, W.value - 8, NAME_SIZES.side)
-    const lh = fit.size * 1.15
-    const labelH = Math.round(fit.lines.length * lh + 5)
-    const labelW = Math.min(W.value - 2, Math.max(...fit.lines.map((l) => textWidth(l, fit.size))) + 8)
-    const h = STUB + BADGE + 3 + labelH + STUB
+    const still = fitName(full, W.value - 4, STATIC_SIZES)
+    const lh = still.size * 1.15
+    const band = Math.max(RING_BAND, Math.round(still.lines.length * lh + 6))
+    const top = y + STUB + BADGE + 3
+    const mid = top + band / 2
     return {
       ...base,
       ...badge,
       mode,
-      h,
+      h: STUB + BADGE + 3 + band + STUB - 2,
       cy: y + STUB + BADGE / 2,
-      label: { y: y + STUB + BADGE + 3, w: labelW, h: labelH },
-      name: fit,
-      nameY: y + STUB + BADGE + 3 + 2.5 + fit.size * 0.92,
+      ring: { top, band, mid, trackY: mid + TRACK_DY, ry: RING_R * Math.sin((RING_TILT * Math.PI) / 180), ...ringGlyphs(full) },
+      still,
+      stillY: mid - ((still.lines.length - 1) * lh) / 2 + still.size * 0.36,
       lh,
     }
   }
@@ -215,6 +270,9 @@ const layout = computed(() => {
   return { items, height: y + 2 }
 })
 
+/** 有跑馬燈的搭乘段 */
+const rings = computed(() => (layout.value ? layout.value.items.filter((it) => it.mode === 'side') : []))
+
 /** 讀屏用的整段說明：起站、每段路線（有名稱用名稱）、轉乘站、迄站 */
 const ariaText = computed(() => {
   const r = parsed.value
@@ -234,7 +292,7 @@ const errorText = computed(() => {
 </script>
 
 <template>
-  <div class="route-strip" :class="{ 'is-invalid': !parsed.ok }" role="img" :aria-label="ariaText" :title="parsed.ok ? '' : `${errorText}\n${code}`">
+  <div class="route-strip" :class="{ 'is-invalid': !parsed.ok, 'is-static': motion === 'static' }" role="img" :aria-label="ariaText" :title="parsed.ok ? '' : `${errorText}\n${code}`">
     <svg v-if="layout" :width="W" :height="layout.height" :viewBox="`0 0 ${W} ${layout.height}`" aria-hidden="true">
       <template v-for="(it, n) in layout.items" :key="n">
         <g v-if="it.kind === 'station'">
@@ -245,30 +303,30 @@ const errorText = computed(() => {
         </g>
         <g v-else-if="it.kind === 'ride'">
           <title>{{ it.title }}</title>
+          <!-- side：跑馬燈軌道的後半圈（在線條後面） -->
+          <path
+            v-if="it.mode === 'side'"
+            :d="`M ${CX - RING_R} ${it.ring.trackY} A ${RING_R} ${it.ring.ry} 0 0 1 ${CX + RING_R} ${it.ring.trackY}`"
+            class="rs-ring-track" :stroke="it.color"
+          />
           <rect :x="CX - BAR_W / 2" :y="it.y" :width="BAR_W" :height="it.h" :rx="BAR_W / 2" :fill="it.color" />
-          <!-- name：完整路線名稱的方框取代標誌 -->
-          <template v-if="it.mode === 'name'">
-            <rect :x="CX - it.box.w / 2" :y="it.box.y" :width="it.box.w" :height="it.box.h" rx="7" class="rs-badge" :stroke="it.color" />
-            <text :x="CX" :font-size="it.name.size" class="rs-name">
-              <tspan v-for="(ln, m) in it.name.lines" :key="m" :x="CX" :y="it.nameY + m * it.lh">{{ ln }}</tspan>
-            </text>
-          </template>
-          <template v-else>
-            <line v-if="it.rail" :x1="CX" :x2="CX" :y1="it.y + 3" :y2="it.y + it.h - 3" class="rs-rail" stroke-dasharray="5 4" />
-            <rect
-              v-if="it.rail"
-              :x="CX - it.w / 2" :y="it.cy - BADGE / 2 + 1" :width="it.w" :height="BADGE - 2" rx="4"
-              class="rs-badge" :stroke="it.color"
+          <line v-if="it.rail" :x1="CX" :x2="CX" :y1="it.y + 3" :y2="it.y + it.h - 3" class="rs-rail" stroke-dasharray="5 4" />
+          <rect
+            v-if="it.rail"
+            :x="CX - it.w / 2" :y="it.cy - BADGE / 2 + 1" :width="it.w" :height="BADGE - 2" rx="4"
+            class="rs-badge" :stroke="it.color"
+          />
+          <circle v-else :cx="CX" :cy="it.cy" :r="BADGE / 2 - 1.5" class="rs-badge" :stroke="it.color" />
+          <text :x="CX" :y="it.cy + it.size * 0.36" :font-size="it.size" class="rs-badge-text" :class="{ 'is-express': it.express }">{{ it.shown ?? it.text }}</text>
+          <!-- side：軌道的前半圈，與減少動態效果時的靜態名稱（底色描邊，不用白色橫條） -->
+          <template v-if="it.mode === 'side'">
+            <path
+              :d="`M ${CX - RING_R} ${it.ring.trackY} A ${RING_R} ${it.ring.ry} 0 0 0 ${CX + RING_R} ${it.ring.trackY}`"
+              class="rs-ring-track" :stroke="it.color"
             />
-            <circle v-else :cx="CX" :cy="it.cy" :r="BADGE / 2 - 1.5" class="rs-badge" :stroke="it.color" />
-            <text :x="CX" :y="it.cy + it.size * 0.36" :font-size="it.size" class="rs-badge-text" :class="{ 'is-express': it.express }">{{ it.shown ?? it.text }}</text>
-            <!-- side：代號標誌下方的小字路線名稱（白底襯在線條上） -->
-            <template v-if="it.mode === 'side'">
-              <rect :x="CX - it.label.w / 2" :y="it.label.y" :width="it.label.w" :height="it.label.h" rx="4" class="rs-name-bg" />
-              <text :x="CX" :font-size="it.name.size" class="rs-name-small">
-                <tspan v-for="(ln, m) in it.name.lines" :key="m" :x="CX" :y="it.nameY + m * it.lh">{{ ln }}</tspan>
-              </text>
-            </template>
+            <text :x="CX" :font-size="it.still.size" class="rs-ring-static">
+              <tspan v-for="(ln, m) in it.still.lines" :key="m" :x="CX" :y="it.stillY + m * it.lh">{{ ln }}</tspan>
+            </text>
           </template>
         </g>
         <g v-else>
@@ -281,5 +339,31 @@ const errorText = computed(() => {
       </template>
     </svg>
     <span v-else class="rs-error">{{ errorText }}</span>
+    <!-- side：繞著路線線段轉的路線名稱（HTML 疊在 SVG 上，用 CSS 3D：轉到背面的字隱藏） -->
+    <template v-if="layout">
+      <div
+        v-for="(it, n) in rings"
+        :key="n"
+        class="rs-ring"
+        aria-hidden="true"
+        :style="{ top: `${it.ring.top}px`, width: `${W}px`, height: `${it.ring.band}px` }"
+      >
+        <div class="rs-ring__tilt" :style="{ transform: `rotateX(${-RING_TILT}deg)` }">
+          <div class="rs-ring__spin" :style="{ animationDuration: `${it.ring.dur}s` }">
+            <span
+              v-for="(g, m) in it.ring.glyphs"
+              :key="m"
+              class="rs-ring__glyph"
+              :style="{
+                width: `${g.w}px`,
+                marginLeft: `${-g.w / 2}px`,
+                fontSize: `${it.ring.size}px`,
+                transform: `rotateY(${g.a}deg) translateZ(${RING_R}px)`,
+              }"
+            >{{ g.ch }}</span>
+          </div>
+        </div>
+      </div>
+    </template>
   </div>
 </template>

@@ -249,7 +249,7 @@ client/
 │  │  ├─ QuickSort.vue     快速排序（排序圖示＋預設／最早到／時間短／懶得轉／最便宜）
 │  │  ├─ TrainStopsModal.vue 列車停靠站與時刻視窗（點「列車時刻」「列車資訊」欄開啟）
 │  │  ├─ RouteColumns.vue  路徑清單：每條路徑一欄直式路徑條，欄頂勾選；最快 1／2／3 切換
-│  │  ├─ RouteStrip.vue    直式路徑條：只靠一條路由代碼畫（站名、路線色由使用的地方提供）
+│  │  ├─ RouteStrip.vue    直式路徑條：只靠一條路由代碼畫（站名、路線色由使用的地方提供；捷運路線名稱繞線段旋轉）
 │  │  └─ LocaleSwitcher.vue 語言切換選單
 │  ├─ views/               SearchView / BusView / AboutView / StationsView / LinesView
 │  ├─ utils/format.js      時間、顏色格式化與多語系名稱欄位挑選
