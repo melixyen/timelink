@@ -56,7 +56,12 @@ const router = createRouter({
   history: createWebHashHistory(),
   routes,
   // 換頁回到頂端；說明頁帶 ?s=（目錄跳到某一節）時由頁面自己捲動，這裡不要拉回頂端
-  scrollBehavior: (to) => (to.name === 'about' && to.query.s ? false : { top: 0 }),
+  // 同一頁只換網址參數（查詢條件、查詢頁的 card／train 畫面狀態）時不動捲動位置，由各頁自己處理
+  scrollBehavior: (to, from) => {
+    if (to.name === 'about' && to.query.s) return false
+    if (from.name && to.name === from.name) return false
+    return { top: 0 }
+  },
 })
 
 router.afterEach((to) => applyTitle(to))

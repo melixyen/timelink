@@ -16,17 +16,23 @@
  *   modelValue  開關（v-model）
  *   leg         查詢結果的搭乘段（Legs 裡 Type＝ride 的那一段）
  *   week        這班所屬營運日的星期（0～6，方案的 Week），帶給 app_train/stops
+ *   v3          第三版樣式：page＝手機第三層（從右邊滑進的整頁），否則是桌機 600 寬的對話視窗；
+ *               上方「只看這段／全線」切換，打開時自動捲到上車站
  */
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { api } from '@/api/txapi'
 import { usePublicLineStore } from '@/stores/publicLine'
-import { isChineseLocale, nameOf } from '@/utils/format'
+import { isChineseLocale, nameOf, textOn } from '@/utils/format'
+import V3Sheet from '@/components/V3Sheet.vue'
+import V3Icon from '@/components/V3Icon.vue'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
   leg: { type: Object, default: null },
   week: { type: [Number, String], default: null },
+  v3: { type: Boolean, default: false },
+  page: { type: Boolean, default: false },
 })
 const emit = defineEmits(['update:modelValue'])
 
@@ -170,6 +176,23 @@ const rows = computed(() => {
   return out
 })
 
+/** 第三版：只看這段（搭乘區間）／全線 */
+const scope = ref('all')
+watch(
+  () => props.modelValue,
+  (v) => {
+    if (v) scope.value = 'all'
+  },
+)
+watch(scope, () => scrollToRide())
+const shownRows = computed(() => (scope.value === 'ride' ? rows.value.filter((r) => r.inRide) : rows.value))
+const stopCount = computed(() => {
+  if (props.leg?.Stops) return props.leg.Stops
+  const n = rows.value.filter((r) => r.inRide && !r.pass).length
+  return n > 1 ? n - 1 : 0
+})
+const lineFg = computed(() => textOn(lineColor.value))
+
 const hasOutside = computed(() => rows.value.some((r) => !r.inRide))
 const hasPass = computed(() => rows.value.some((r) => r.pass))
 const hasEstimate = computed(() => rows.value.some((r) => r.estimate))
@@ -226,7 +249,95 @@ const rideText = computed(() => {
 </script>
 
 <template>
-  <train-modal v-model="open" :close-label="t('common.close')" body-class="train-stops-body" inset="8% 20%">
+  <V3Sheet v-if="v3" v-model="open" :from="page ? 'right' : 'center'" :head="false" :label="t('stops.title')">
+    <div class="v3-ts" :class="page ? 'is-page' : 'is-modal'">
+      <header class="v3-ts__top">
+        <b>{{ t('stops.title') }}</b>
+        <button type="button" class="v3-x" :aria-label="t('common.close')" @click="open = false">
+          <V3Icon name="close" :size="18" />
+        </button>
+      </header>
+      <div v-if="leg" class="v3-ts__head">
+        <div class="v3-ts__name">
+          <span class="v3-lchip" :style="{ background: lineColor, color: lineFg }">{{ lineName }}</span>
+          <b>{{ trainTypeText || lineName }} <span class="bc">{{ leg.TrainNo || train?.TrainNo || '' }}</span></b>
+          <span v-if="directionText" class="v3-ts__dir">{{ directionText }}</span>
+        </div>
+        <div class="v3-ts__chips">
+          <span v-if="!leg.TrainNo && !train?.TrainNo" class="v3-ts__chip">{{ trainNoText }}</span>
+          <span class="v3-ts__chip bc-mix">{{ rideText }}</span>
+          <span v-if="stopCount" class="v3-ts__chip">{{ t('train.stopsLabel') }} {{ stopCount }}</span>
+        </div>
+        <div v-if="hasOutside && !loading" class="v3-seg v3-ts__seg" role="radiogroup" :aria-label="t('stops.title')">
+          <button
+            type="button"
+            role="radio"
+            :class="{ 'is-on': scope === 'ride' }"
+            :aria-checked="scope === 'ride' ? 'true' : 'false'"
+            @click="scope = 'ride'"
+          >
+            {{ t('v3.stops.ride') }}
+          </button>
+          <button
+            type="button"
+            role="radio"
+            :class="{ 'is-on': scope === 'all' }"
+            :aria-checked="scope === 'all' ? 'true' : 'false'"
+            @click="scope = 'all'"
+          >
+            {{ t('v3.stops.all') }}
+          </button>
+        </div>
+      </div>
+
+      <div ref="listEl" class="v3-ts__body">
+        <div v-if="isMetro" class="v3-ts__note is-warn">
+          <div>{{ t('stops.metroEstimated') }}</div>
+          <div v-if="boardEstimated">{{ t('stops.metroSimulated') }}</div>
+        </div>
+        <train-spinner v-if="loading" block :text="t('stops.loading')" />
+        <template v-else>
+          <p v-if="failed" class="v3-ts__note">{{ t('stops.segmentOnly') }}</p>
+          <p v-else-if="hasOutside && scope === 'all'" class="v3-ts__note">{{ t('stops.fullLine') }}</p>
+          <ol class="v3-stp" :style="{ '--rc': lineColor }">
+            <li
+              v-for="(r, i) in shownRows"
+              :key="r.key"
+              :class="{
+                'is-ride': r.inRide,
+                'is-out': !r.inRide,
+                'is-pass': r.pass,
+                'is-board': r.board,
+                'is-alight': r.alight,
+                'is-first': i === 0,
+                'is-last': i === shownRows.length - 1,
+                'rail-ride': r.inRide && !r.alight,
+              }"
+            >
+              <span class="v3-stp__mark" aria-hidden="true"><i class="r" /><i :class="r.pass ? 'p' : 'd'" /></span>
+              <span class="v3-stp__n">
+                {{ r.name }}
+                <em v-if="r.board" class="on-tag">{{ t('stops.board') }}</em>
+                <em v-if="r.alight" class="on-tag">{{ t('stops.alight') }}</em>
+              </span>
+              <span class="v3-stp__t">
+                <span v-if="r.pass" class="v3-stp__pass">{{ t('stops.pass') }}</span>
+                <span v-for="x in times(r)" :key="x.kind" class="v3-stp__time" :class="[`is-${x.kind}`, { estimate: r.estimate }]">
+                  <small>{{ x.label }}</small><b class="bc">{{ x.value }}</b>
+                </span>
+              </span>
+            </li>
+          </ol>
+          <p v-if="hasPass || hasEstimate" class="v3-ts__legend">
+            <span v-if="hasPass">{{ t('stops.passNote') }}</span>
+            <span v-if="hasEstimate">{{ t('stops.estimate') }}</span>
+          </p>
+        </template>
+      </div>
+    </div>
+  </V3Sheet>
+  <train-modal
+    v-else v-model="open" :close-label="t('common.close')" body-class="train-stops-body" inset="8% 20%">
     <template #header>
       <div class="train-stops-head">
         <train-tag :color="lineColor">{{ lineName }}</train-tag>

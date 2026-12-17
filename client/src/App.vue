@@ -1,199 +1,208 @@
 <script setup>
+/**
+ * 第三版的外框（B 色：月台站名牌的藍、深藍、黃）：
+ *   手機（≤1023px）：藍色標題列（品牌＋右上角語言）、底部固定三顆導航（軌道運輸、公車客運、其他），
+ *     「其他」從下方滑出：車站、路線、說明；回到頂端改成右下浮動圓鈕
+ *   桌機：藍色標題列（品牌＋導航＋語言），深藍頁尾
+ * 整頁捲動（不再用中間的獨立捲動區），查詢頁的黏住、捲動跟隨都以視窗為準
+ */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { RouterLink, RouterView, useRoute } from 'vue-router'
+import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import LocaleSwitcher from '@/components/LocaleSwitcher.vue'
+import V3Icon from '@/components/V3Icon.vue'
+import V3Sheet from '@/components/V3Sheet.vue'
 import { config } from '@/config'
+import { SUPPORTED_LOCALES, setLocale } from '@/i18n'
 import { usePublicInfoStore } from '@/stores/publicInfo'
 import { usePublicStationStore } from '@/stores/publicStation'
 import { usePublicLineStore } from '@/stores/publicLine'
-import { useIsMobile } from '@/utils/media'
+import { useLayout, useReducedMotion } from '@/utils/media'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const route = useRoute()
+const router = useRouter()
 const publicInfo = usePublicInfoStore()
 const publicStation = usePublicStationStore()
 const publicLine = usePublicLineStore()
+const layout = useLayout()
+const reduced = useReducedMotion()
+const isMobile = computed(() => layout.value === 'mobile')
 
-// 首頁（/）就是軌道運輸的時刻檢索；公車客運是預留的專區；說明在 /about
+// 桌機導航（首頁 / 就是軌道運輸的時刻檢索；說明在 /about）
 const navItems = [
-  { to: '/search', labelKey: 'nav.search' },
-  { to: '/bus', labelKey: 'nav.bus' },
-  { to: '/stations', labelKey: 'nav.stations' },
-  { to: '/lines', labelKey: 'nav.lines' },
-  // tile：手機版選單磚的底色（說明用淡黃色，其他是淡藍色）
-  { to: '/about', labelKey: 'nav.home', tile: 'help' },
+  { to: '/search', name: 'search', labelKey: 'nav.search' },
+  { to: '/bus', name: 'bus', labelKey: 'nav.bus' },
+  { to: '/stations', name: 'stations', labelKey: 'nav.stations' },
+  { to: '/lines', name: 'lines', labelKey: 'nav.lines' },
+  { to: '/about', name: 'about', labelKey: 'nav.home' },
 ]
-
-// 手機模式：導覽列與語言切換預設收合，點了才展開（切換路由、按 Esc、點選單外面都會收合）
-const navOpen = ref(false)
-const headerEl = ref(null)
-const navToggleEl = ref(null)
-
-/**
- * 手機模式：標題列與底部列固定，只有中間 .app-scroll 捲動（桌面版仍是整頁捲動）。
- * 捲動容器設了 CSS scroll-behavior: smooth，回到頂端不指定 behavior，交給 CSS 滑順捲動。
- */
-const scrollEl = ref(null)
-
-function scrollToTop() {
-  scrollEl.value?.scrollTo({ top: 0 })
+// 手機「其他」裡的三列：圖示底色照設計（車站藍、路線深藍黃字、說明黃）
+const moreItems = [
+  { to: '/stations', name: 'stations', labelKey: 'nav.stations', en: 'STATIONS', icon: 'station', cls: 'is-station' },
+  { to: '/lines', name: 'lines', labelKey: 'nav.lines', en: 'LINES', icon: 'line', cls: 'is-line' },
+  { to: '/about', name: 'about', labelKey: 'nav.home', en: 'HELP', icon: 'help', cls: 'is-help' },
+]
+const moreOpen = ref(false)
+const isMoreRoute = computed(() => moreItems.some((m) => m.name === route.name))
+function goMore(to) {
+  moreOpen.value = false
+  router.push(to)
 }
 
-// 用路由名稱判斷換頁：首頁 / 是 /search 的別名，查詢後網址變成 /search?… 不算換頁
+const localeValue = computed({
+  get: () => locale.value,
+  set: (v) => setLocale(v),
+})
+const localeOptions = computed(() => SUPPORTED_LOCALES.map((item) => ({ value: item.code, label: t(item.labelKey) })))
+const localeShort = computed(() => {
+  const code = locale.value
+  return { 'zh-TW': '繁中', 'zh-CN': '简中', en: 'EN', ja: '日本語', 'th-TH': 'ไทย', 'vi-VN': 'VI', 'id-ID': 'ID', 'es-ES': 'ES', 'ko-KR': '한국어' }[code] || code
+})
+
+// 換頁時收起「其他」並回到頂端（不要動畫）
 watch(
   () => route.name,
   () => {
-    navOpen.value = false
-    // 換頁直接回到頂端（不要滑動動畫）；桌面版由 router 的 scrollBehavior 處理整頁捲動
-    scrollEl.value?.scrollTo({ top: 0, behavior: 'instant' })
+    moreOpen.value = false
+    window.scrollTo({ top: 0, behavior: 'instant' })
   },
 )
 
-function onKeydown(e) {
-  if (e.key !== 'Escape' || !navOpen.value) return
-  navOpen.value = false
-  navToggleEl.value?.$el?.focus?.()
+/** 回到頂端（右下浮動圓鈕）：整頁往下捲超過半個視窗高才出現 */
+const scrolled = ref(false)
+function onScroll() {
+  scrolled.value = window.scrollY > window.innerHeight / 2
 }
-
-function onPointerDown(e) {
-  if (navOpen.value && headerEl.value && !headerEl.value.contains(e.target)) navOpen.value = false
+function toTop() {
+  window.scrollTo({ top: 0, behavior: reduced.value ? 'auto' : 'smooth' })
 }
-
-/**
- * 桌面版的回到頂端：左下角浮動區最上面的白底方形按鈕（手機版用底部列的「回到頂端」）。
- * 只有必要時才顯示：整頁往下捲超過半個視窗高
- */
-const isMobile = useIsMobile()
-const pageScrolled = ref(false)
-const showPageTop = computed(() => !isMobile.value && pageScrolled.value)
-
-function onWindowScroll() {
-  pageScrolled.value = window.scrollY > window.innerHeight / 2
-}
-
-function scrollPageTop() {
-  window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
-}
-
 onMounted(() => {
-  document.addEventListener('keydown', onKeydown)
-  document.addEventListener('pointerdown', onPointerDown)
-  window.addEventListener('scroll', onWindowScroll, { passive: true })
-  onWindowScroll()
-})
-
-onBeforeUnmount(() => {
-  document.removeEventListener('keydown', onKeydown)
-  document.removeEventListener('pointerdown', onPointerDown)
-  window.removeEventListener('scroll', onWindowScroll)
-})
-
-// 公共資料只載入一次，之後切路由不再重新請求
-onMounted(() => {
+  window.addEventListener('scroll', onScroll, { passive: true })
+  onScroll()
+  // 公共資料只載入一次，之後切路由不再重新請求
   publicInfo.ensureLoaded().catch(() => {})
   publicStation.ensureLoaded().catch(() => {})
   publicLine.ensureLoaded().catch(() => {})
 })
+onBeforeUnmount(() => window.removeEventListener('scroll', onScroll))
+
+const isSearch = computed(() => route.name === 'search')
 </script>
 
 <template>
-  <div class="app">
-    <header ref="headerEl" class="app-header" :class="{ 'is-open': navOpen }">
-      <div class="brand">
-        <router-link to="/" class="brand-link">
-          {{ config.appName }} <span class="sub">{{ config.appSubtitle }}</span>
-        </router-link>
-      </div>
-      <train-button
-        ref="navToggleEl"
-        class="nav-toggle"
-        size="small"
-        round
-        icon="menu"
-        aria-controls="app-nav app-header-right"
-        :aria-expanded="navOpen ? 'true' : 'false'"
-        @click="navOpen = !navOpen"
-      >
-        {{ navOpen ? t('nav.close') : t('nav.menu') }}
-      </train-button>
-      <!--
-        桌面版 .nav-panel 是 display: contents，選單與語言切換照舊直接排在標題列裡；
-        手機版展開時它是墨綠底的選單區塊，選單項目排成一排兩個的磚，語言切換在最下面
-      -->
-      <div class="nav-panel">
-        <train-menu id="app-nav" class="app-nav">
-          <train-menu-item
+  <div class="app3" :class="[`is-${layout}`, { 'is-search': isSearch }]">
+    <!-- 手機標題列：品牌＋右上角語言 -->
+    <header v-if="isMobile" class="hd3">
+      <RouterLink to="/" class="hd3__brand">
+        <b>{{ config.appName }}</b><span class="en bc">{{ config.appSubtitle.toUpperCase() }}</span>
+      </RouterLink>
+      <label class="hd3__lang">
+        <V3Icon name="globe" :size="15" />
+        <span>{{ localeShort }}</span>
+        <select v-model="localeValue" :aria-label="t('app.lang')">
+          <option v-for="o in localeOptions" :key="o.value" :value="o.value">{{ o.label }}</option>
+        </select>
+      </label>
+    </header>
+
+    <!-- 桌機標題列：品牌＋導航（目前頁黃色底線）＋語言 -->
+    <header v-else class="dh3">
+      <div class="dh3__in">
+        <RouterLink to="/" class="dh3__brand">
+          <b>{{ config.appName }}</b><span class="en bc">{{ config.appSubtitle.toUpperCase() }}</span>
+        </RouterLink>
+        <nav class="dh3__nav" :aria-label="t('nav.menu')">
+          <RouterLink
             v-for="item in navItems"
             :key="item.to"
             :to="item.to"
-            :class="item.tile ? `nav-tile--${item.tile}` : null"
+            :class="{ 'is-on': route.name === item.name }"
+            :aria-current="route.name === item.name ? 'page' : undefined"
           >
             {{ t(item.labelKey) }}
-          </train-menu-item>
-        </train-menu>
-        <div id="app-header-right" class="header-right">
-          <LocaleSwitcher />
-        </div>
+          </RouterLink>
+        </nav>
+        <label class="dh3__lang">
+          <V3Icon name="globe" :size="18" />
+          <select v-model="localeValue" :aria-label="t('app.lang')">
+            <option v-for="o in localeOptions" :key="o.value" :value="o.value">{{ o.label }}</option>
+          </select>
+          <V3Icon name="chev" :size="12" class="dh3__caret" />
+        </label>
       </div>
     </header>
 
-    <div ref="scrollEl" class="app-scroll">
-      <main class="app-main">
-        <RouterView />
-      </main>
+    <main class="app3-main" :class="isSearch ? 'is-search' : 'app-main'">
+      <RouterView />
+    </main>
 
-      <footer class="app-footer">
-        <i18n-t keypath="footer.notice" tag="p">
+    <footer class="ft3">
+      <div class="ft3__in">
+        <p class="ft3__brand">
+          <b>{{ config.appName }}</b>
+          <span class="bc">{{ config.appSubtitle.toUpperCase() }} v{{ config.appVersion }}</span>
+          <span v-if="config.orgName">・{{ t('v3.footer.by', { org: config.orgName }) }}</span>
+        </p>
+        <i18n-t keypath="footer.notice" tag="p" class="ft3__notice">
           <template #tdx>
-            <train-link :href="config.dataSourceUrl" target="_blank">{{ config.dataSourceName }}</train-link>
+            <a :href="config.dataSourceUrl" target="_blank" rel="noopener">{{ config.dataSourceName }}</a>
           </template>
           <template #license>
-            <train-link :href="config.licenseUrl" target="_blank">{{ config.licenseName }}</train-link>
+            <a :href="config.licenseUrl" target="_blank" rel="noopener">{{ config.licenseName }}</a>
           </template>
         </i18n-t>
-        <p class="meta">
-          <train-link v-if="config.homepageUrl" :href="config.homepageUrl" target="_blank">{{ config.appName }}</train-link>
-          <span v-else>{{ config.appName }}</span>
-          <span v-if="config.orgName">・{{ config.orgName }}</span>
-          <span>・{{ config.appSubtitle }}</span>
-          <span>・v{{ config.appVersion }}</span>
-          <span v-if="config.contactEmail">
-            ・<train-link :href="`mailto:${config.contactEmail}`">{{ config.contactEmail }}</train-link>
-          </span>
+        <p v-if="config.homepageUrl || config.contactEmail" class="ft3__links">
+          <a v-if="config.homepageUrl" :href="config.homepageUrl" target="_blank" rel="noopener">{{ config.appName }}</a>
+          <a v-if="config.contactEmail" :href="`mailto:${config.contactEmail}`">{{ config.contactEmail }}</a>
         </p>
-      </footer>
-    </div>
+      </div>
+    </footer>
 
-    <!--
-      必要時才出現的小按鈕（例如查詢頁的回到路由圖表）放的位置，各頁用 <Teleport defer> 放進來：
-      桌面版是左下角浮動區 #float-dock（最上面是桌面版的回到頂端；按鈕用 data-tip 顯示右側提示）；
-      手機版不浮動，放在底部列「回到頂端」左邊的 #bottom-dock
-    -->
-    <div id="float-dock" class="float-dock">
-      <!-- 桌面版回到頂端：排在最上面，頁面放進來的按鈕接在下面 -->
-      <transition name="float-pop">
+    <!-- 回到頂端：右下浮動圓鈕（手機在底部導航上方） -->
+    <transition name="v3-pop">
+      <button v-if="scrolled" type="button" class="v3-fab" :aria-label="t('footer.backToTop')" :title="t('footer.backToTop')" @click="toTop">
+        <V3Icon name="chevu" :size="20" />
+      </button>
+    </transition>
+
+    <!-- 手機底部導航：軌道運輸、公車客運、其他 -->
+    <nav v-if="isMobile" class="nav3" :aria-label="t('nav.menu')">
+      <RouterLink to="/search" class="nav3__tb" :class="{ 'is-on': isSearch && !moreOpen }">
+        <V3Icon name="train" :size="24" /><span>{{ t('nav.search') }}</span>
+      </RouterLink>
+      <RouterLink to="/bus" class="nav3__tb" :class="{ 'is-on': route.name === 'bus' && !moreOpen }">
+        <V3Icon name="bus" :size="24" /><span>{{ t('nav.bus') }}</span>
+      </RouterLink>
+      <button
+        type="button"
+        class="nav3__tb"
+        :class="{ 'is-on': moreOpen || isMoreRoute }"
+        :aria-expanded="moreOpen ? 'true' : 'false'"
+        @click="moreOpen = !moreOpen"
+      >
+        <V3Icon name="more" :size="24" /><span>{{ t('v3.nav.more') }}</span>
+      </button>
+    </nav>
+
+    <V3Sheet v-if="isMobile" v-model="moreOpen" from="bottom" :title="t('v3.nav.more')">
+      <div class="v3-more">
         <button
-          v-if="showPageTop"
+          v-for="m in moreItems"
+          :key="m.to"
           type="button"
-          class="float-btn float-btn--light"
-          :aria-label="t('footer.backToTop')"
-          :data-tip="t('footer.backToTop')"
-          @click="scrollPageTop"
+          class="v3-mi"
+          :class="{ 'is-current': route.name === m.name }"
+          @click="goMore(m.to)"
         >
-          <train-icon name="caret-up" :size="18" />
+          <span class="v3-mi__ic" :class="m.cls"><V3Icon :name="m.icon" :size="20" /></span>
+          <span class="v3-mi__t"><b>{{ t(m.labelKey) }}</b><small class="bc">{{ m.en }}</small></span>
+          <V3Icon name="chevr" :size="16" class="v3-mi__go" />
         </button>
-      </transition>
-    </div>
-
-    <!-- 手機模式才顯示：固定在最下方的底部列，回到頂端 -->
-    <div class="app-bottom-bar">
-      <span class="back-to-top-wrap">
-        <span id="bottom-dock" class="bottom-dock"></span>
-        <train-button size="small" round icon="caret-up" class="back-to-top" @click="scrollToTop">
-          {{ t('footer.backToTop') }}
-        </train-button>
-      </span>
-    </div>
+        <p class="v3-more__foot">
+          <b>{{ config.appName }}</b> <span class="bc">{{ config.appSubtitle.toUpperCase() }} v{{ config.appVersion }}</span>
+          <template v-if="config.orgName">・{{ t('v3.footer.by', { org: config.orgName }) }}</template>
+        </p>
+      </div>
+    </V3Sheet>
   </div>
 </template>

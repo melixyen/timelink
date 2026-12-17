@@ -328,11 +328,14 @@ onBeforeUnmount(() => {
     <div v-if="fieldLabel" class="field-label">{{ fieldLabel }}</div>
     <train-dropdown v-model="open">
       <template #trigger="{ toggle }">
-        <button type="button" class="trigger" :class="{ open }" @click="toggle">
-          <span :class="{ placeholder: !selected }">{{ selected || t(placeholderKey) }}</span>
-          <span v-if="selected" class="uid">{{ modelValue }}</span>
-          <train-icon :name="open ? 'caret-up' : 'caret-down'" class="caret" />
-        </button>
+        <!-- 第三版的站牌樣式由外面傳 #trigger 插槽換掉按鈕外觀；沒傳時照原本的按鈕 -->
+        <slot name="trigger" :toggle="toggle" :open="open" :selected="selected">
+          <button type="button" class="trigger" :class="{ open }" @click="toggle">
+            <span :class="{ placeholder: !selected }">{{ selected || t(placeholderKey) }}</span>
+            <span v-if="selected" class="uid">{{ modelValue }}</span>
+            <train-icon :name="open ? 'caret-up' : 'caret-down'" class="caret" />
+          </button>
+        </slot>
       </template>
 
       <div ref="panelEl" class="station-panel" :style="panelStyle">

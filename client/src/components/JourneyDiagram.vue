@@ -14,7 +14,7 @@
  * 顏色：路線色來自後端資料，其餘用 --train-ui-* 變數（main.css 的 .journey-diagram）；
  *   欄是無邊框的灰底（同 JR 東日本），轉乘次數、步行膠囊用白底襯在灰底上
  */
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { usePublicLineStore } from '@/stores/publicLine'
 import { dayOffset, formatFare, nameOf } from '@/utils/format'
@@ -29,8 +29,16 @@ const props = defineProps({
   active: { type: Number, default: -1 },
   /** 旅客模式（search_time）以抵達時刻為準（by=arr）時：Fastest 是「最晚出發」（同卡片的 latestFirst） */
   latestFirst: { type: Boolean, default: false },
+  /**
+   * 第三版畫法：白色欄底板、搭乘線條最短 48px、路線標誌一律在線條中間、
+   * 換車空白畫灰色虛線＋步行｜候車分段膠囊；選中的欄改變時橫向平滑捲到中間
+   */
+  v3: { type: Boolean, default: false },
+  /** 太高時壓縮（手機第三版整頁捲動，不壓縮） */
+  compress: { type: Boolean, default: true },
 })
 const emit = defineEmits(['select'])
+const uid = useId()
 
 const { t } = useI18n()
 const lineStore = usePublicLineStore()
@@ -41,6 +49,11 @@ const CX = COL_W / 2
 const BADGE = 26
 const BAR_W = 10
 const MIN_BAR = 26
+/** 第三版：搭乘線條最短 48px（標誌在中間，上下都看得到線） */
+const V3_MIN_BAR = 48
+/** 第三版的步行｜候車分段膠囊：每一格寬、高 */
+const SPLIT_W = 29
+const SPLIT_H = 17
 const LABEL_H = 22
 /** 步行膠囊（含上下間距）的高度 */
 const PILL_H = 20
@@ -233,7 +246,7 @@ function walkPill(leg) {
   if (min <= 0 || !leg.From?.StationUID || leg.From.StationUID === leg.To?.StationUID) return null
   const text = `${min} ${t('time.minuteShort')}`
   const w = WALK_ICON_W + 3 + textWidth(text, 10) + 12
-  return { text, title: t('journey.walkShort', { min }), w }
+  return { text, title: t('journey.walkShort', { min }), w, min }
 }
 
 /** 換車空白的最小高度：站名、步行膠囊要放得下 */
@@ -256,7 +269,7 @@ function buildParts(journey, k = scale.value) {
   let lastName = nameOf(legs[0]?.From?.StationName)
   let seenRide = false
   // 收尾一段換車空白：下一段上車站和上方站名（出發前則是出發站）不同名時，寫在空白下緣
-  const closeGap = (untilMinute, toName) => {
+  const closeGap = (untilMinute, toName, between = false) => {
     if (!gap) return
     if (toName && toName !== (gap.fromFull || lastName)) {
       gap.to = toName
@@ -264,6 +277,16 @@ function buildParts(journey, k = scale.value) {
       gap.toFull = toName
     }
     gap.minutes = Math.max(0, untilMinute - lastTime)
+    if (props.v3) {
+      // 第三版：步行（白）｜候車（黃，2 分鐘以內很趕是橘紅）合成一顆膠囊；候車＝兩段搭乘之間的空檔扣掉步行
+      const walk = gap.pills.reduce((sum, p) => sum + (p.min || 0), 0)
+      const wait = between ? Math.max(0, gap.minutes - walk) : 0
+      const parts = []
+      if (walk) parts.push({ kind: 'w', n: walk })
+      if (wait) parts.push({ kind: 'q', n: wait, tight: wait <= 2 })
+      const title = [walk ? t('v3.xfer.walk', { n: walk }) : '', wait ? t('v3.xfer.wait', { n: wait }) : ''].filter(Boolean).join('・')
+      gap.pills = parts.length ? [{ split: true, parts, w: parts.length * SPLIT_W, title }] : []
+    }
     if (gap.from || gap.to || gap.pills.length || gap.minutes) parts.push(gap)
     gap = null
   }
@@ -273,14 +296,14 @@ function buildParts(journey, k = scale.value) {
       const to = nameOf(leg.To?.StationName)
       // 換車：前一段下車站名在上、這一段上車站名（不同名時）在下
       if (seenRide && !gap) gap = { kind: 'gap', from: lastName, fromLines: wrap2(lastName), fromFull: lastName, to: '', pills: [] }
-      closeGap(leg.DepartureMinute ?? lastTime, from)
+      closeGap(leg.DepartureMinute ?? lastTime, from, seenRide)
       const minutes = rideMinutes(leg)
       const text = badgeText(leg)
       const rail = RAIL_SYSTEMS.includes(systemOf(leg))
       parts.push({
         kind: 'ride',
         minutes,
-        bar: Math.max(MIN_BAR, minutes * k),
+        bar: Math.max(props.v3 ? V3_MIN_BAR : MIN_BAR, minutes * k),
         color: lineStore.lineColor(leg.LineUID) || 'var(--train-ui-text-color-secondary)',
         rail,
         text,
@@ -303,7 +326,7 @@ function buildParts(journey, k = scale.value) {
   // 路線標誌的位置（同 JR 東日本）：第一段在線條最上面、最後一段在最下面、中間的段與直達在線條中間
   const rides = parts.filter((p) => p.kind === 'ride')
   rides.forEach((p, n) => {
-    p.badgePos = rides.length === 1 ? 'middle' : n === 0 ? 'top' : n === rides.length - 1 ? 'bottom' : 'middle'
+    p.badgePos = props.v3 || rides.length === 1 ? 'middle' : n === 0 ? 'top' : n === rides.length - 1 ? 'bottom' : 'middle'
   })
   for (const p of parts) {
     if (p.kind === 'gap') p.size = Math.max(gapMinSize(p), p.minutes * k)
@@ -414,7 +437,7 @@ const layout = computed(() => {
   const k = scale.value
   const builds = props.journeys.map((j) => buildParts(j, k))
   const axis = timeAxis(builds, k)
-  if (Math.max(0, ...axis.map((a) => a.top + a.body)) <= H_LIMIT) return { builds, axis, compressed: false }
+  if (!props.compress || Math.max(0, ...axis.map((a) => a.top + a.body)) <= H_LIMIT) return { builds, axis, compressed: false }
   const fit = (kc) => {
     const b = props.journeys.map((j) => buildParts(j, kc))
     const a = sweepAxis(b, kc)
@@ -531,12 +554,34 @@ watch(
   () => props.journeys,
   () => {
     if (scroller.value) scroller.value.scrollLeft = 0
+    if (props.v3) nextTick(() => centerActive(false))
   },
 )
+
+/**
+ * 第三版：選中的欄（目前捲到／看到的那張卡片）改變時，圖表橫向平滑捲動把它放到中間。
+ * 使用者要求減少動態效果時直接跳過去
+ */
+function centerActive(smooth = true) {
+  const box = scroller.value
+  if (!box || props.active < 0) return
+  const col = box.querySelectorAll('.journey-diagram__col')[props.active]
+  if (!col) return
+  const left = col.offsetLeft + col.offsetWidth / 2 - box.clientWidth / 2
+  const reduce = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  box.scrollTo({ left: Math.max(0, left), behavior: smooth && !reduce ? 'smooth' : 'auto' })
+}
+watch(
+  () => props.active,
+  () => {
+    if (props.v3) nextTick(() => centerActive(true))
+  },
+)
+defineExpose({ centerActive })
 </script>
 
 <template>
-  <section class="journey-diagram" :aria-label="t('diagram.title')">
+  <section class="journey-diagram" :class="{ 'is-v3': v3 }" :aria-label="t('diagram.title')">
     <div ref="scroller" class="journey-diagram__scroll">
       <button
         v-for="col in columns"
@@ -544,6 +589,7 @@ watch(
         type="button"
         class="journey-diagram__col"
         :class="{ 'is-active': col.i === active }"
+        :aria-pressed="v3 ? (col.i === active ? 'true' : 'false') : undefined"
         :title="col.tags.join('、')"
         :style="{ marginTop: `${col.top}px` }"
         @click="emit('select', col.i)"
@@ -583,7 +629,48 @@ watch(
                 <title>{{ it.fromFull }}</title>
                 <tspan v-for="(ln, m) in it.fromLines" :key="m" :x="CX" :y="it.fromY + m * LINE_H">{{ ln }}</tspan>
               </text>
-              <template v-if="it.pills.length">
+              <line
+                v-if="v3 && it.lineY2 > it.lineY1"
+                :x1="CX" :x2="CX" :y1="it.lineY1" :y2="it.lineY2"
+                class="jd-xfer-line" stroke-dasharray="2 3"
+              />
+              <template v-if="v3">
+                <g v-for="(pill, m) in it.pills" :key="m" class="jd-split">
+                  <title>{{ pill.title }}</title>
+                  <clipPath :id="`${uid}-c${col.i}-${n}-${m}`">
+                    <rect :x="CX - pill.w / 2" :y="it.pillYs[m]" :width="pill.w" :height="SPLIT_H" :rx="SPLIT_H / 2" />
+                  </clipPath>
+                  <g :clip-path="`url(#${uid}-c${col.i}-${n}-${m})`">
+                    <g v-for="(part, q) in pill.parts" :key="q">
+                      <rect
+                        :x="CX - pill.w / 2 + q * SPLIT_W" :y="it.pillYs[m]" :width="SPLIT_W" :height="SPLIT_H"
+                        :class="['jd-split-part', `is-${part.kind}`, { 'is-tight': part.tight }]"
+                      />
+                      <g
+                        :transform="`translate(${CX - pill.w / 2 + q * SPLIT_W + 3} ${it.pillYs[m] + 3}) scale(.46)`"
+                        :class="['jd-split-icon', `is-${part.kind}`, { 'is-tight': part.tight }]"
+                      >
+                        <template v-if="part.kind === 'w'">
+                          <circle cx="13" cy="4" r="2" />
+                          <path d="M10.5 8.5 8 21h2.2l1.6-7 2.2 2.2V21h2v-6.3l-2.3-2.3.7-3.2A6 6 0 0 0 19 12v-2a4 4 0 0 1-3.4-1.9l-1-1.6A2 2 0 0 0 12.9 6a2 2 0 0 0-.8.2L7 8.3V13h2V9.6z" />
+                        </template>
+                        <path v-else d="M7 3h10M7 21h10M8 3c0 5 8 5 8 9s-8 4-8 9M16 3c0 5-8 5-8 9" fill="none" stroke="currentColor" stroke-width="2.4" />
+                      </g>
+                      <text
+                        :x="CX - pill.w / 2 + q * SPLIT_W + 20.5" :y="it.pillYs[m] + 12.5"
+                        :class="['jd-split-text', `is-${part.kind}`, { 'is-tight': part.tight }]"
+                      >{{ part.n }}</text>
+                    </g>
+                  </g>
+                  <line
+                    v-if="pill.parts.length === 2"
+                    :x1="CX - pill.w / 2 + SPLIT_W" :x2="CX - pill.w / 2 + SPLIT_W"
+                    :y1="it.pillYs[m]" :y2="it.pillYs[m] + SPLIT_H" class="jd-split-sep"
+                  />
+                  <rect :x="CX - pill.w / 2" :y="it.pillYs[m]" :width="pill.w" :height="SPLIT_H" :rx="SPLIT_H / 2" class="jd-split-frame" />
+                </g>
+              </template>
+              <template v-else-if="it.pills.length">
                 <line :x1="CX" :x2="CX" :y1="it.lineY1" :y2="it.lineY2" class="jd-walk" stroke-dasharray="2 4" />
                 <g v-for="(pill, m) in it.pills" :key="m">
                   <title>{{ pill.title }}</title>
