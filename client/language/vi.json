@@ -319,6 +319,7 @@
   "error.network": "Không thể kết nối với dịch vụ tìm kiếm",
   "error.http": "Dịch vụ tìm kiếm trả về lỗi (HTTP {status})",
   "error.unknown": "Đã xảy ra lỗi trong dịch vụ tìm kiếm",
+  "v3.band.back": "Quay lại tìm kiếm",
   "v3.band.count": "{n} phương án",
   "v3.band.date": "{wd} {d}/{m}",
   "v3.band.edit": "Sửa điều kiện",

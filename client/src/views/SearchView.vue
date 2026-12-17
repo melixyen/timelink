@@ -105,6 +105,16 @@ async function doSearch(keepView = false) {
   afterSearch(keepView === true)
 }
 
+/** 手機結果頁左上角返回：清掉結果回到搜尋首頁，表單上填好的條件留著 */
+function backToForm() {
+  formOpen.value = false
+  filterOpen.value = false
+  search.reset()
+  const query = route.query.lang ? { lang: route.query.lang } : {}
+  router.replace({ path: '/search', query })
+  window.scrollTo({ top: 0, behavior: 'instant' })
+}
+
 /** 以「選擇路由」視窗勾選的路由重新查詢（空陣列＝回到全部路由） */
 async function searchRoutes(codes, keepView = false) {
   formOpen.value = false
@@ -460,7 +470,7 @@ const byKey = computed(() => (search.meta?.by === 'arr' ? 'arr' : 'dep'))
 
       <!-- 第一層（查出結果）：藍色帶子＋圖表／路徑 -->
       <template v-else>
-        <ResultBand @edit="formOpen = true" @filter="filterOpen = true" />
+        <ResultBand @edit="formOpen = true" @filter="filterOpen = true" @back="backToForm" />
         <div class="v3-m-body">
           <p v-if="baseNote" class="v3-note is-warn">{{ baseNote }}</p>
           <div v-if="!isTraveler && search.pickedRoutes.length" class="v3-picked">

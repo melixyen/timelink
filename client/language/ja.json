@@ -319,6 +319,7 @@
   "error.network": "検索サービスに接続できません",
   "error.http": "検索サービスがエラーを返しました（HTTP {status}）",
   "error.unknown": "検索サービスでエラーが発生しました",
+  "v3.band.back": "検索に戻る",
   "v3.band.count": "{n} 件",
   "v3.band.date": "{m}/{d}（{wd}）",
   "v3.band.edit": "条件変更",

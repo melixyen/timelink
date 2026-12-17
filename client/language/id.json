@@ -319,6 +319,7 @@
   "error.network": "Tidak dapat terhubung ke layanan pencarian",
   "error.http": "Layanan pencarian mengembalikan kesalahan (HTTP {status})",
   "error.unknown": "Terjadi kesalahan pada layanan pencarian",
+  "v3.band.back": "Kembali ke pencarian",
   "v3.band.count": "{n} pilihan",
   "v3.band.date": "{wd} {d}/{m}",
   "v3.band.edit": "Ubah",

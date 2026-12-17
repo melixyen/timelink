@@ -14,7 +14,7 @@ import { usePublicStationStore } from '@/stores/publicStation'
 import { useSearchStore } from '@/stores/search'
 import { useSearchText } from '@/composables/useSearchText'
 
-const emit = defineEmits(['edit', 'filter'])
+const emit = defineEmits(['edit', 'filter', 'back'])
 const { t } = useI18n()
 const search = useSearchStore()
 const stationStore = usePublicStationStore()
@@ -51,6 +51,9 @@ onBeforeUnmount(() => io?.disconnect())
 <template>
   <section ref="bandEl" class="v3-band" :aria-label="t('search.result.title')">
     <div class="v3-band__l1">
+      <button type="button" class="v3-band__back" :aria-label="t('v3.band.back')" :title="t('v3.band.back')" @click="emit('back')">
+        <V3Icon name="back" :size="18" />
+      </button>
       <b class="v3-band__od">
         <span>{{ od.from }}</span><span class="arw" aria-hidden="true">▶</span><span>{{ od.to }}</span>
       </b>
@@ -69,6 +72,9 @@ onBeforeUnmount(() => io?.disconnect())
 
   <transition name="v3-drop">
     <div v-if="compact" class="v3-band-c">
+      <button type="button" class="v3-band__back is-small" :aria-label="t('v3.band.back')" :title="t('v3.band.back')" @click="emit('back')">
+        <V3Icon name="back" :size="16" />
+      </button>
       <button type="button" class="v3-band-c__od" :aria-label="t('v3.band.edit')" @click="emit('edit')">
         <b>{{ od.from }} ▶ {{ od.to }}</b>
         <span>{{ t('v3.band.count', { n: count }) }}</span>

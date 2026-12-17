@@ -319,6 +319,7 @@
   "error.network": "無法連線到查詢服務",
   "error.http": "查詢服務回應錯誤（HTTP {status}）",
   "error.unknown": "查詢服務發生錯誤",
+  "v3.band.back": "回到查詢",
   "v3.band.count": "{n} 種方案",
   "v3.band.date": "{m}/{d}（{wd}）",
   "v3.band.edit": "改條件",

@@ -3128,3 +3128,28 @@ html {
     gap: 6px;
   }
 }
+
+/* 手機結果帶左上角返回鈕（同第三層的返回鈕）：回到搜尋首頁 */
+.v3-band__back {
+  appearance: none;
+  border: 0;
+  cursor: pointer;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--v3-navy);
+  color: var(--v3-yellow);
+  display: grid;
+  place-items: center;
+  align-self: center;
+}
+.v3-band__back.is-small {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+}
+.v3-band__back:focus-visible {
+  outline: 2.5px solid var(--v3-yellow);
+  outline-offset: 2px;
+}

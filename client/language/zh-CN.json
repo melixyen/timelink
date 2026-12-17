@@ -319,6 +319,7 @@
   "error.network": "无法连接到查询服务",
   "error.http": "查询服务响应错误（HTTP {status}）",
   "error.unknown": "查询服务发生错误",
+  "v3.band.back": "回到查询",
   "v3.band.count": "{n} 种方案",
   "v3.band.date": "{m}/{d}（{wd}）",
   "v3.band.edit": "改条件",

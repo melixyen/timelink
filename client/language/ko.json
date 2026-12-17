@@ -319,6 +319,7 @@
   "error.network": "조회 서비스에 연결할 수 없습니다",
   "error.http": "조회 서비스 오류(HTTP {status})",
   "error.unknown": "조회 서비스에서 오류가 발생했습니다",
+  "v3.band.back": "검색으로 돌아가기",
   "v3.band.count": "{n}개 경로",
   "v3.band.date": "{m}/{d}({wd})",
   "v3.band.edit": "조건 변경",

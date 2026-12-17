@@ -319,6 +319,7 @@
   "error.network": "No se puede conectar con el servicio de búsqueda",
   "error.http": "El servicio de búsqueda devolvió un error (HTTP {status})",
   "error.unknown": "Se produjo un error en el servicio de búsqueda",
+  "v3.band.back": "Volver a la búsqueda",
   "v3.band.count": "{n} opciones",
   "v3.band.date": "{wd} {d}/{m}",
   "v3.band.edit": "Editar",

@@ -319,6 +319,7 @@
   "error.network": "Cannot connect to the search service",
   "error.http": "The search service returned an error (HTTP {status})",
   "error.unknown": "An error occurred in the search service",
+  "v3.band.back": "Back to search",
   "v3.band.count": "{n} options",
   "v3.band.date": "{wd} {m}/{d}",
   "v3.band.edit": "Edit",
