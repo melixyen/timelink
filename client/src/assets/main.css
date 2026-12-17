@@ -731,19 +731,13 @@ code {
   border-top: 1px dashed var(--train-ui-border-color-lighter);
 }
 
-/* 路徑清單（ResultOverview 的「路徑」頁籤） */
-.route-filter-head {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  flex-wrap: wrap;
-  padding: 0 12px 8px;
-}
-
-.quick {
+/* 路徑清單（ResultOverview 的「路徑」頁籤，RouteColumns.vue）：快速切換列 */
+.route-columns__head {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
+  padding: 0 12px 8px;
 }
 
 .quick-hint {
@@ -836,39 +830,107 @@ code {
   }
 }
 
-.route-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  max-height: 260px;
-  overflow-y: auto;
-}
-
-/* 「顯示全部 N 條路徑」只在手機模式出現（見下方 @media） */
-.route-more {
-  display: none;
-}
-
-.route-item {
+/*
+ * 路徑清單（RouteColumns.vue）：每條路徑一欄直式路徑條（RouteStrip.vue），欄頂是勾選框，左右捲動（手機、桌機相同，同路由圖表）。
+ * 欄是灰底圓角（同路由圖表的欄），整欄都可以點來勾選；勾掉的欄變淡
+ */
+.route-columns__scroll {
   display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  padding: 7px 12px;
-  border-bottom: 1px solid var(--train-ui-border-color-lighter);
+  align-items: flex-start;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 2px 12px 10px;
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: 12px;
 }
 
-.route-item.hidden {
+.route-columns__col.train-checkbox {
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 0 8px;
+  border-radius: 28px;
+  background: var(--train-ui-border-color-light);
+  scroll-snap-align: start;
+  transition: opacity var(--train-ui-transition-duration), background-color var(--train-ui-transition-duration);
+}
+
+.route-columns__col.train-checkbox:hover {
+  background: var(--train-ui-border-color);
+}
+
+.route-columns__col .train-checkbox__label {
+  display: block;
+}
+
+.route-columns__col.is-off {
   opacity: 0.45;
 }
 
-.route-item .route-check {
-  flex: 1 1 320px;
+/* 直式路徑條（RouteStrip.vue）：路線色由元件以 SVG 屬性帶入，其餘顏色用 --train-ui-* 變數 */
+.route-strip svg {
+  display: block;
+  overflow: visible;
 }
 
-.route-meta {
+.route-strip .rs-station {
+  fill: var(--train-ui-text-color-primary);
+  text-anchor: middle;
+  font-weight: 500;
+}
+
+.route-strip .rs-station.is-start,
+.route-strip .rs-station.is-end {
+  font-weight: 700;
+}
+
+.route-strip .rs-badge {
+  fill: var(--train-ui-bg-color);
+  stroke-width: 3.5;
+}
+
+.route-strip .rs-badge-text {
+  fill: var(--train-ui-text-color-primary);
+  font-weight: 800;
+  text-anchor: middle;
+}
+
+.route-strip .rs-rail {
+  stroke: var(--train-ui-color-white);
+  stroke-width: 2;
+}
+
+.route-strip .rs-walk {
+  stroke: var(--train-ui-text-color-secondary);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.route-strip .rs-walk-pill {
+  fill: var(--train-ui-bg-color);
+}
+
+.route-strip .rs-walk-text {
+  fill: var(--train-ui-text-color-regular);
+  text-anchor: start;
+}
+
+/* 代碼錯誤：同樣寬度的紅色虛線框，滑鼠移上去（title）看是第幾個元素錯 */
+.route-strip.is-invalid {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  min-height: 96px;
+  box-sizing: border-box;
+  padding: 4px;
+  border: 2px dashed var(--train-ui-color-danger);
+  border-radius: 12px;
+  color: var(--train-ui-color-danger);
   font-size: var(--train-ui-font-size-xs);
-  color: var(--muted);
+  line-height: 1.3;
+  text-align: center;
+  word-break: break-all;
 }
 
 /* 選擇路由視窗 */
@@ -1253,14 +1315,9 @@ code {
 }
 
 /* 韓文以詞為單位換行，不從詞中間拆開（例如 홍수린、단수이신이선） */
-html:lang(ko) .journey-card,
-html:lang(ko) .route-text {
+html:lang(ko) .journey-card {
   word-break: keep-all;
   overflow-wrap: anywhere;
-}
-
-.route-text {
-  font-size: var(--train-ui-font-size-base);
 }
 
 .journey-card > .route-text {
@@ -2370,33 +2427,6 @@ td.time .stops-trigger {
     padding: 8px var(--nav-panel-pad);
     background: #0f2a52;
     --locale-icon-color: #dbe6f5;
-  }
-
-  /*
-   * 路徑清單：手機上不要自己捲動（在捲動區裡再包一層捲動，手指剛好在清單上時整個手勢會被清單吃掉），
-   * 改成全部攤開；超過 3 條時先只列前 3 條，按「顯示全部」再展開
-   */
-  .route-list {
-    max-height: none;
-    overflow: visible;
-  }
-
-  .route-list.is-clamped .route-item:nth-child(n + 4) {
-    display: none;
-  }
-
-  .route-more {
-    display: block;
-    width: 100%;
-    margin-top: 6px;
-    padding: 6px 0;
-    border: 0;
-    border-top: 1px dashed var(--border);
-    background: none;
-    color: var(--primary);
-    font: inherit;
-    font-size: var(--train-ui-font-size-sm);
-    cursor: pointer;
   }
 
   /*

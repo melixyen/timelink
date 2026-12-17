@@ -17,6 +17,8 @@ npm run dev      # http://localhost:5173
 ```bash
 npm run build    # 產出 dist/
 npm run preview  # 預覽建置結果
+npm run demo        # 直式路徑元件 demo（client/demo/，不接 API）
+npm run build:demo  # demo 打包到 demo-dist/
 ```
 
 ## 路由模式
@@ -246,10 +248,12 @@ client/
 │  │  ├─ JourneyDiagram.vue 路由圖表（每個組合一欄 SVG 直向路線圖，點了捲到該組合的卡片）
 │  │  ├─ QuickSort.vue     快速排序（排序圖示＋預設／最早到／時間短／懶得轉／最便宜）
 │  │  ├─ TrainStopsModal.vue 列車停靠站與時刻視窗（點「列車時刻」「列車資訊」欄開啟）
-│  │  ├─ RouteFilter.vue   路徑勾選與最快 1／2／3 切換
+│  │  ├─ RouteColumns.vue  路徑清單：每條路徑一欄直式路徑條，欄頂勾選；最快 1／2／3 切換
+│  │  ├─ RouteStrip.vue    直式路徑條：只靠一條路由代碼畫（站名、路線色由使用的地方提供）
 │  │  └─ LocaleSwitcher.vue 語言切換選單
 │  ├─ views/               SearchView / BusView / AboutView / StationsView / LinesView
-│  └─ utils/format.js      時間、顏色格式化與多語系名稱欄位挑選
+│  ├─ utils/format.js      時間、顏色格式化與多語系名稱欄位挑選
+│  └─ utils/routeCode.js   路由代碼解析（語法同後端 appRouteParse，只看語法）
 └─ .gitignore              client/ 層次往下的忽略規則
 ```
 
@@ -258,7 +262,7 @@ client/
 - `/`（＝`/search`）軌道運輸（導覽列名稱，英文 Railway）時刻檢索：出發站／到達站、乘車時間、星期幾、出發或到達時刻、排序、不搭的列車；
   結果依接軌時刻的呈現方式列出每一種組合（區段、列車時刻、車站、列車資訊、路線資訊）。
   還沒查詢、網址也沒帶起訖站時，上方顯示主視覺 `HomeHero`，查詢面板疊在它下緣；查詢後主視覺收起。
-  結果卡片上方是結果總覽 `ResultOverview`：上方方框頁籤（`train-tabs` 的 `box`）切換「路由圖表」與「路徑」（勾選清單 `RouteFilter`，最快 1／2／3 切換；路徑數用頁籤的計數圓圈 `badge`，不寫進名稱），
+  結果卡片上方是結果總覽 `ResultOverview`：上方方框頁籤（`train-tabs` 的 `box`）切換「路由圖表」與「路徑」（直式路徑清單 `RouteColumns`：每條路徑一欄 `RouteStrip`，欄頂勾選，最快 1／2／3 切換；路徑數用頁籤的計數圓圈 `badge`，不寫進名稱），
   目前頁籤存在 `search.overviewTab`（重新查詢不重設）；底下是兩者共用的快速排序 `QuickSort`（只有這一處）。
   路由圖表 `JourneyDiagram`：每個組合一欄（同 JR 東日本：無邊框的灰底欄，轉乘次數、步行膠囊用白底；欄寬 64px，手機一屏約 4～5 欄），
   欄頂花費時間（一小時以上用緊湊寫法 `diagram.duration`，如「1時27分」）與出發時刻、欄底轉乘次數與抵達時刻（轉乘次數分兩行「轉乘／2 次」、直達一行，固定高度；各語系寬度才收得進欄裡），
