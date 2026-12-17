@@ -111,6 +111,9 @@ function formQuery() {
     startTime: traveler ? undefined : form.start,
     endTime: traveler ? undefined : form.end,
     r: !traveler && search.pickedRoutes.length ? search.pickedRoutes.join(',') : undefined,
+    // 不搭的列車（extra 位元）：noe＝不搭對號列車、noh＝不搭高鐵，有勾才寫 =1，沒勾省略
+    noe: form.extra & 1 ? '1' : undefined,
+    noh: form.extra & 2 ? '1' : undefined,
   }
 }
 
@@ -409,9 +412,12 @@ async function applyQuery() {
   const start = q.startTime ? String(q.startTime) : ''
   const end = q.endTime ? String(q.endTime) : ''
   const routes = mode === 'research' && q.r ? String(q.r).split(',').filter(Boolean) : []
+  // 不搭的列車：noe=1 不搭對號列車、noh=1 不搭高鐵；網址沒帶就是都搭（不沿用表單上次的勾選，同一個網址查出同樣結果）
+  const extra = (q.noe === '1' ? 1 : 0) | (q.noh === '1' ? 2 : 0)
 
   // 條件有變才重設表單；條件相同時沿用既有結果，不重複查詢
   const same =
+    form.extra === extra &&
     form.mode === mode &&
     form.from === from &&
     form.to === to &&
@@ -425,6 +431,8 @@ async function applyQuery() {
   form.from = from
   form.to = to
   form.by = by
+  // extra 要在套用指定路由之前設好：指定路由是依起訖站與 extra 選的（routeKey），extra 不同會被清掉
+  form.extra = extra
   if (week !== null) form.week = week
   if (time) form.time = time
   if (start) form.start = start
