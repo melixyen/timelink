@@ -2177,7 +2177,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  max-width: 534px;
+  max-width: 560px;
   margin: 0 auto;
 }
 .v3-m-start__title {
@@ -2195,7 +2195,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-width: 534px;
+  max-width: 560px;
   margin: 0 auto;
 }
 .v3-sv.is-mobile .v3-band {
@@ -2289,7 +2289,7 @@ body {
   flex: 1;
   min-height: 0;
   overflow: hidden;
-  max-width: 534px;
+  max-width: 560px;
   width: 100%;
   margin: 0 auto;
 }
