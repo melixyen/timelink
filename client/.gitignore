@@ -1,6 +1,7 @@
 # 相依套件與建置結果（client/ 層次往下）
 node_modules/
 dist/
+demo-dist/
 .vite/
 *.local
 *.tsbuildinfo
