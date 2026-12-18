@@ -298,6 +298,40 @@ function setWeek(w) {
 }
 
 const tableEl = ref(null)
+
+/* 時刻表模式：站名與方向頁籤捲動時黏在頂部 */
+const hdEl = ref(null)
+const thEl = ref(null)
+const stickTop = ref(0)
+const hdH = ref(0)
+/** 黏住區塊上緣：桌機在固定的頂端列下面，手機頂端列不固定所以是 0 */
+function measureSticky() {
+  if (typeof document === 'undefined') return
+  const bar = isMobile.value ? null : document.querySelector('.dh3')
+  stickTop.value = bar ? Math.round(bar.getBoundingClientRect().height) : 0
+  hdH.value = hdEl.value ? Math.round(hdEl.value.getBoundingClientRect().height) : 0
+}
+/** 頂端被黏住區塊占掉的高度，給捲到目前小時用 */
+function stickyOffset() {
+  if (mode.value !== 'table') return 0
+  measureSticky()
+  const th = thEl.value ? thEl.value.getBoundingClientRect().height : 0
+  return stickTop.value + hdH.value + Math.round(th)
+}
+const stickyStyle = computed(() => ({ '--st-top': `${stickTop.value}px`, '--st-hd-h': `${hdH.value}px` }))
+let stickyRO = null
+onMounted(() => {
+  measureSticky()
+  if (typeof ResizeObserver !== 'undefined') {
+    stickyRO = new ResizeObserver(measureSticky)
+    if (hdEl.value) stickyRO.observe(hdEl.value)
+    const bar = document.querySelector('.dh3')
+    if (bar) stickyRO.observe(bar)
+  }
+})
+onBeforeUnmount(() => stickyRO?.disconnect())
+watch([isMobile, mode], () => nextTick(measureSticky))
+
 let scrolledFor = ''
 watch(
   () => [group.value?.key, week.value, isToday.value],
@@ -307,7 +341,7 @@ watch(
     const key = `${stationUid.value}|${g.key}|${week.value}`
     if (key === scrolledFor) return
     scrolledFor = key
-    nextTick(() => tableEl.value?.scrollToNow())
+    nextTick(() => tableEl.value?.scrollToNow(stickyOffset))
   },
 )
 
@@ -382,8 +416,8 @@ const weeks = [0, 1, 2, 3, 4, 5, 6]
 </script>
 
 <template>
-  <div class="st-page">
-    <header class="st-hd">
+  <div class="st-page" :class="{ 'is-table': mode === 'table' }" :style="stickyStyle">
+    <header ref="hdEl" class="st-hd">
       <button type="button" class="st-hd__back" :aria-label="t('sta.back')" :title="t('sta.back')" @click="goBack">
         <V3Icon name="back" :size="20" />
       </button>
@@ -437,7 +471,7 @@ const weeks = [0, 1, 2, 3, 4, 5, 6]
 
       <!-- 車站時刻表 -->
       <template v-else>
-        <div class="st-th">
+        <div ref="thEl" class="st-th">
           <RouterLink :to="listTo" class="st-th__list">
             <V3Icon name="chevl" :size="14" />{{ t('sta.routeList') }}
           </RouterLink>
@@ -487,6 +521,7 @@ const weeks = [0, 1, 2, 3, 4, 5, 6]
 
 <style scoped>
 .st-page {
+  --st-px: 12px;
   max-width: 1180px;
   margin: 0 auto;
   padding: 10px 12px 120px;
@@ -494,12 +529,39 @@ const weeks = [0, 1, 2, 3, 4, 5, 6]
 @media (min-width: 1024px) {
   .st-page {
     padding: 18px 16px 48px;
+    --st-px: 16px;
   }
 }
 .st-hd {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+/* 時刻表模式：站名、方向頁籤黏在頂部（桌機在頂端列下面），星期列照常捲走 */
+.st-page.is-table .st-hd,
+.st-page.is-table .st-th {
+  position: sticky;
+  z-index: 30;
+  background: var(--v3-bg, #eef2f7);
+  margin-left: calc(-1 * var(--st-px));
+  margin-right: calc(-1 * var(--st-px));
+  padding-left: var(--st-px);
+  padding-right: var(--st-px);
+}
+.st-page.is-table .st-hd {
+  top: var(--st-top, 0px);
+  margin-top: -6px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  margin-bottom: -6px;
+}
+.st-page.is-table .st-th {
+  top: calc(var(--st-top, 0px) + var(--st-hd-h, 0px));
+  margin-top: -4px;
+  padding-top: 4px;
+  padding-bottom: 8px;
+  margin-bottom: 2px;
+  box-shadow: 0 6px 6px -6px rgba(19, 40, 74, 0.28);
 }
 .st-hd__back {
   flex: none;
