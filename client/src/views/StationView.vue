@@ -406,24 +406,36 @@ watch(trainParam, (v, old) => {
 })
 
 /* ================= 上一頁 ================= */
+const listTo = computed(() => ({ path: '/station', query: stationQuery() }))
+/** 時刻表模式：返回鈕回到本站的車站路線表；路線表模式：回上一頁 */
 function goBack() {
-  if (typeof window !== 'undefined' && window.history.state?.back) router.back()
-  else if (mode.value === 'table') router.push({ path: '/station', query: stationQuery() })
+  const prev = typeof window !== 'undefined' ? window.history.state?.back : null
+  if (mode.value === 'table') {
+    if (prev && prev === router.resolve(listTo.value).fullPath) router.back()
+    else router.push(listTo.value)
+  } else if (prev) router.back()
   else router.push('/search')
 }
-const listTo = computed(() => ({ path: '/station', query: stationQuery() }))
+const backLabel = computed(() => (mode.value === 'table' ? t('sta.routeList') : t('sta.back')))
 const weeks = [0, 1, 2, 3, 4, 5, 6]
 </script>
 
 <template>
   <div class="st-page" :class="{ 'is-table': mode === 'table' }" :style="stickyStyle">
     <header ref="hdEl" class="st-hd">
-      <button type="button" class="st-hd__back" :aria-label="t('sta.back')" :title="t('sta.back')" @click="goBack">
+      <button type="button" class="st-hd__back" :aria-label="backLabel" :title="backLabel" @click="goBack">
         <V3Icon name="back" :size="20" />
       </button>
       <div class="st-hd__name">
         <h1>{{ stationName || t('sta.title') }}</h1>
-        <small v-if="systemName">{{ systemName }}</small>
+        <div v-if="systemName || (mode === 'table' && data)" class="st-hd__sub">
+          <small v-if="systemName">{{ systemName }}</small>
+          <!-- 時刻表模式：路線放在營運單位右邊，不另占一排 -->
+          <template v-if="mode === 'table' && data">
+            <span class="st-hd__chip" :style="{ background: tableLine.color, color: tableLine.fg }">{{ tableLine.name }}</span>
+            <span v-if="viaTagText" class="st-hd__via">{{ viaTagText }}</span>
+          </template>
+        </div>
       </div>
     </header>
 
@@ -472,13 +484,6 @@ const weeks = [0, 1, 2, 3, 4, 5, 6]
       <!-- 車站時刻表 -->
       <template v-else>
         <div ref="thEl" class="st-th">
-          <RouterLink :to="listTo" class="st-th__list">
-            <V3Icon name="chevl" :size="14" />{{ t('sta.routeList') }}
-          </RouterLink>
-          <div class="st-th__line">
-            <span class="chip" :style="{ background: tableLine.color, color: tableLine.fg }">{{ tableLine.name }}</span>
-            <span v-if="viaTagText" class="via">{{ viaTagText }}</span>
-          </div>
           <div v-if="lineGroups.length > 1" class="v3-seg st-th__dirs" role="radiogroup" :aria-label="t('journey.direction')" :style="{ gridTemplateColumns: `repeat(${lineGroups.length}, 1fr)` }">
             <button
               v-for="g in lineGroups"
@@ -593,6 +598,29 @@ const weeks = [0, 1, 2, 3, 4, 5, 6]
   font-size: 12px;
   color: var(--v3-text-3, #6b7a90);
 }
+/* 營運單位右邊接路線名稱；名稱長時縮小字、可換行 */
+.st-hd__sub {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px 6px;
+  margin-top: 1px;
+}
+.st-hd__chip {
+  display: inline-block;
+  max-width: 100%;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.st-hd__via {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--v3-text-2, #3c4a5e);
+}
 .st-wk {
   display: flex;
   gap: 4px;
@@ -656,36 +684,6 @@ const weeks = [0, 1, 2, 3, 4, 5, 6]
   display: grid;
   gap: 8px;
   margin-bottom: 10px;
-}
-.st-th__list {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  justify-self: start;
-  font-size: 13px;
-  color: var(--v3-blue, #1767d1);
-  text-decoration: none;
-}
-.st-th__list:hover {
-  text-decoration: underline;
-}
-.st-th__line {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.st-th__line .chip {
-  display: inline-block;
-  padding: 3px 10px;
-  border-radius: 999px;
-  font-weight: 700;
-  font-size: 15px;
-}
-.st-th__line .via {
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--v3-text-2, #3c4a5e);
 }
 .st-th__dirs {
   width: 100%;
