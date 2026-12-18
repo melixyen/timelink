@@ -807,9 +807,8 @@
   background: #eef2f7;
 }
 .v3-plate__name.is-skel {
-  display: block;
+  display: inline-block;
   width: 4.2em;
-  height: 1.25em;
   border-radius: 6px;
   background: #e6ebf2;
 }

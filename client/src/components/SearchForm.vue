@@ -122,7 +122,7 @@ function submit() {
             <span class="v3-plate__main">
               <template v-if="fromWait">
                 <span class="v3-nb is-skel" aria-hidden="true"></span>
-                <b class="v3-plate__name is-skel" aria-hidden="true"></b>
+                <b class="v3-plate__name is-skel" aria-hidden="true">&nbsp;</b>
               </template>
               <template v-else>
                 <span v-if="fromPlate" class="v3-nb bc" :style="{ borderColor: fromPlate.color }">{{ fromPlate.code }}</span>
@@ -144,7 +144,7 @@ function submit() {
             <span class="v3-plate__main">
               <template v-if="toWait">
                 <span class="v3-nb is-skel" aria-hidden="true"></span>
-                <b class="v3-plate__name is-skel" aria-hidden="true"></b>
+                <b class="v3-plate__name is-skel" aria-hidden="true">&nbsp;</b>
               </template>
               <template v-else>
                 <span v-if="toPlate" class="v3-nb bc" :style="{ borderColor: toPlate.color }">{{ toPlate.code }}</span>
