@@ -298,6 +298,40 @@ function setWeek(w) {
 }
 
 const tableEl = ref(null)
+
+/* 時刻表模式：站名與方向頁籤捲動時黏在頂部 */
+const hdEl = ref(null)
+const thEl = ref(null)
+const stickTop = ref(0)
+const hdH = ref(0)
+/** 黏住區塊上緣：桌機在固定的頂端列下面，手機頂端列不固定所以是 0 */
+function measureSticky() {
+  if (typeof document === 'undefined') return
+  const bar = isMobile.value ? null : document.querySelector('.dh3')
+  stickTop.value = bar ? Math.round(bar.getBoundingClientRect().height) : 0
+  hdH.value = hdEl.value ? Math.round(hdEl.value.getBoundingClientRect().height) : 0
+}
+/** 頂端被黏住區塊占掉的高度，給捲到目前小時用 */
+function stickyOffset() {
+  if (mode.value !== 'table') return 0
+  measureSticky()
+  const th = thEl.value ? thEl.value.getBoundingClientRect().height : 0
+  return stickTop.value + hdH.value + Math.round(th)
+}
+const stickyStyle = computed(() => ({ '--st-top': `${stickTop.value}px`, '--st-hd-h': `${hdH.value}px` }))
+let stickyRO = null
+onMounted(() => {
+  measureSticky()
+  if (typeof ResizeObserver !== 'undefined') {
+    stickyRO = new ResizeObserver(measureSticky)
+    if (hdEl.value) stickyRO.observe(hdEl.value)
+    const bar = document.querySelector('.dh3')
+    if (bar) stickyRO.observe(bar)
+  }
+})
+onBeforeUnmount(() => stickyRO?.disconnect())
+watch([isMobile, mode], () => nextTick(measureSticky))
+
 let scrolledFor = ''
 watch(
   () => [group.value?.key, week.value, isToday.value],
@@ -307,7 +341,7 @@ watch(
     const key = `${stationUid.value}|${g.key}|${week.value}`
     if (key === scrolledFor) return
     scrolledFor = key
-    nextTick(() => tableEl.value?.scrollToNow())
+    nextTick(() => tableEl.value?.scrollToNow(stickyOffset))
   },
 )
 
@@ -372,24 +406,36 @@ watch(trainParam, (v, old) => {
 })
 
 /* ================= 上一頁 ================= */
+const listTo = computed(() => ({ path: '/station', query: stationQuery() }))
+/** 時刻表模式：返回鈕回到本站的車站路線表；路線表模式：回上一頁 */
 function goBack() {
-  if (typeof window !== 'undefined' && window.history.state?.back) router.back()
-  else if (mode.value === 'table') router.push({ path: '/station', query: stationQuery() })
+  const prev = typeof window !== 'undefined' ? window.history.state?.back : null
+  if (mode.value === 'table') {
+    if (prev && prev === router.resolve(listTo.value).fullPath) router.back()
+    else router.push(listTo.value)
+  } else if (prev) router.back()
   else router.push('/search')
 }
-const listTo = computed(() => ({ path: '/station', query: stationQuery() }))
+const backLabel = computed(() => (mode.value === 'table' ? t('sta.routeList') : t('sta.back')))
 const weeks = [0, 1, 2, 3, 4, 5, 6]
 </script>
 
 <template>
-  <div class="st-page">
-    <header class="st-hd">
-      <button type="button" class="st-hd__back" :aria-label="t('sta.back')" :title="t('sta.back')" @click="goBack">
+  <div class="st-page" :class="{ 'is-table': mode === 'table' }" :style="stickyStyle">
+    <header ref="hdEl" class="st-hd">
+      <button type="button" class="st-hd__back" :aria-label="backLabel" :title="backLabel" @click="goBack">
         <V3Icon name="back" :size="20" />
       </button>
       <div class="st-hd__name">
         <h1>{{ stationName || t('sta.title') }}</h1>
-        <small v-if="systemName">{{ systemName }}</small>
+        <div v-if="systemName || (mode === 'table' && data)" class="st-hd__sub">
+          <small v-if="systemName">{{ systemName }}</small>
+          <!-- 時刻表模式：路線放在營運單位右邊，不另占一排 -->
+          <template v-if="mode === 'table' && data">
+            <span class="st-hd__chip" :style="{ background: tableLine.color, color: tableLine.fg }">{{ tableLine.name }}</span>
+            <span v-if="viaTagText" class="st-hd__via">{{ viaTagText }}</span>
+          </template>
+        </div>
       </div>
     </header>
 
@@ -437,14 +483,7 @@ const weeks = [0, 1, 2, 3, 4, 5, 6]
 
       <!-- 車站時刻表 -->
       <template v-else>
-        <div class="st-th">
-          <RouterLink :to="listTo" class="st-th__list">
-            <V3Icon name="chevl" :size="14" />{{ t('sta.routeList') }}
-          </RouterLink>
-          <div class="st-th__line">
-            <span class="chip" :style="{ background: tableLine.color, color: tableLine.fg }">{{ tableLine.name }}</span>
-            <span v-if="viaTagText" class="via">{{ viaTagText }}</span>
-          </div>
+        <div ref="thEl" class="st-th">
           <div v-if="lineGroups.length > 1" class="v3-seg st-th__dirs" role="radiogroup" :aria-label="t('journey.direction')" :style="{ gridTemplateColumns: `repeat(${lineGroups.length}, 1fr)` }">
             <button
               v-for="g in lineGroups"
@@ -487,6 +526,7 @@ const weeks = [0, 1, 2, 3, 4, 5, 6]
 
 <style scoped>
 .st-page {
+  --st-px: 12px;
   max-width: 1180px;
   margin: 0 auto;
   padding: 10px 12px 120px;
@@ -494,12 +534,39 @@ const weeks = [0, 1, 2, 3, 4, 5, 6]
 @media (min-width: 1024px) {
   .st-page {
     padding: 18px 16px 48px;
+    --st-px: 16px;
   }
 }
 .st-hd {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+/* 時刻表模式：站名、方向頁籤黏在頂部（桌機在頂端列下面），星期列照常捲走 */
+.st-page.is-table .st-hd,
+.st-page.is-table .st-th {
+  position: sticky;
+  z-index: 30;
+  background: var(--v3-bg, #eef2f7);
+  margin-left: calc(-1 * var(--st-px));
+  margin-right: calc(-1 * var(--st-px));
+  padding-left: var(--st-px);
+  padding-right: var(--st-px);
+}
+.st-page.is-table .st-hd {
+  top: var(--st-top, 0px);
+  margin-top: -6px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  margin-bottom: -6px;
+}
+.st-page.is-table .st-th {
+  top: calc(var(--st-top, 0px) + var(--st-hd-h, 0px));
+  margin-top: -4px;
+  padding-top: 4px;
+  padding-bottom: 8px;
+  margin-bottom: 2px;
+  box-shadow: 0 6px 6px -6px rgba(19, 40, 74, 0.28);
 }
 .st-hd__back {
   flex: none;
@@ -530,6 +597,29 @@ const weeks = [0, 1, 2, 3, 4, 5, 6]
 .st-hd__name small {
   font-size: 12px;
   color: var(--v3-text-3, #6b7a90);
+}
+/* 營運單位右邊接路線名稱；名稱長時縮小字、可換行 */
+.st-hd__sub {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px 6px;
+  margin-top: 1px;
+}
+.st-hd__chip {
+  display: inline-block;
+  max-width: 100%;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.st-hd__via {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--v3-text-2, #3c4a5e);
 }
 .st-wk {
   display: flex;
@@ -594,36 +684,6 @@ const weeks = [0, 1, 2, 3, 4, 5, 6]
   display: grid;
   gap: 8px;
   margin-bottom: 10px;
-}
-.st-th__list {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  justify-self: start;
-  font-size: 13px;
-  color: var(--v3-blue, #1767d1);
-  text-decoration: none;
-}
-.st-th__list:hover {
-  text-decoration: underline;
-}
-.st-th__line {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.st-th__line .chip {
-  display: inline-block;
-  padding: 3px 10px;
-  border-radius: 999px;
-  font-weight: 700;
-  font-size: 15px;
-}
-.st-th__line .via {
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--v3-text-2, #3c4a5e);
 }
 .st-th__dirs {
   width: 100%;

@@ -81,12 +81,24 @@ function viaOf(r) {
   return []
 }
 
+/** 第 n 個（從 0 起）附註記號：a…z、aa、ab…az、ba…，不會重複 */
+function markOf(n) {
+  let s = ''
+  let k = n + 1
+  while (k > 0) {
+    k -= 1
+    s = String.fromCharCode(97 + (k % 26)) + s
+    k = Math.floor(k / 26)
+  }
+  return s
+}
+
 /** 附註記號：整張表依出現順序給 a、b、c… */
 const noteMarks = computed(() => {
   const map = new Map()
   props.rows.forEach((r) => {
     const s = noteText(r)
-    if (s && !map.has(s)) map.set(s, String.fromCharCode(97 + (map.size % 26)))
+    if (s && !map.has(s)) map.set(s, markOf(map.size))
   })
   return map
 })
@@ -185,10 +197,21 @@ function shortText(x) {
 
 /* ---------- 目前這一小時 ---------- */
 const nowHourKey = computed(() => (props.nowMinute === null ? null : Math.floor(props.nowMinute / 60)))
-function scrollToNow() {
+/**
+ * 捲到目前這一小時。getOffset 回傳頁面頂端黏住的高度（站名＋方向頁籤），
+ * 有的話把這一列放在黏住區塊正下方，避免被蓋住；沒有就照舊置中。
+ */
+function scrollToNow(getOffset) {
   nextTick(() => {
     const el = root.value?.querySelector('.st-tt__row.is-now')
-    if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'center' })
+    if (!el) return
+    const offset = typeof getOffset === 'function' ? getOffset() : 0
+    if (offset > 0 && typeof window !== 'undefined') {
+      const top = el.getBoundingClientRect().top + window.scrollY - offset - 8
+      window.scrollTo({ top: Math.max(0, top) })
+    } else if (typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ block: 'center' })
+    }
   })
 }
 defineExpose({ scrollToNow })
@@ -221,6 +244,9 @@ function open(c) {
           <span class="st-cell__top">
             <span v-if="c.type" class="st-cell__type">{{ c.type }}</span>
             <span v-if="c.no" class="st-cell__no bc">{{ c.no }}</span>
+            <span v-if="c.marks.length" class="st-cell__marks">
+              <span v-for="m in c.marks" :key="m.key" class="st-mark" :class="`is-${m.kind}`" :data-tip="m.full">{{ m.sym }}</span>
+            </span>
           </span>
           <span class="st-cell__main">
             <b class="st-cell__min bc">{{ c.min }}</b>
@@ -228,9 +254,6 @@ function open(c) {
               <span v-for="v in c.via" :key="v.key" class="st-cell__via" :data-tip="v.full">{{ v.text }}</span>
               <span v-if="c.dest" class="st-cell__dest">{{ c.dest }}</span>
             </span>
-          </span>
-          <span v-if="c.marks.length" class="st-cell__marks">
-            <span v-for="m in c.marks" :key="m.key" class="st-mark" :class="`is-${m.kind}`" :data-tip="m.full">{{ m.sym }}</span>
           </span>
         </component>
       </div>
@@ -421,12 +444,14 @@ function open(c) {
   white-space: nowrap;
   position: relative;
 }
+/* 記號排在車種、車次後面，自己占位置，不蓋住車次；放不下時格子變寬 */
 .st-cell__marks {
-  position: absolute;
-  top: 1px;
-  right: 2px;
   display: flex;
   gap: 2px;
+  flex: none;
+  align-self: center;
+  margin-left: auto;
+  padding-left: 2px;
 }
 .st-mark {
   display: inline-grid;
