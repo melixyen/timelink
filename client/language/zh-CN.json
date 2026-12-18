@@ -367,5 +367,10 @@
   "v3.wd.5": "周五",
   "v3.wdShort.5": "五",
   "v3.wd.6": "周六",
-  "v3.wdShort.6": "六"
+  "v3.wdShort.6": "六",
+  "v3.saved.fav": "常用路线",
+  "v3.saved.recent": "最近查询",
+  "v3.saved.clear": "清除",
+  "v3.saved.star": "加入常用路线",
+  "v3.saved.unstar": "从常用路线移除"
 }

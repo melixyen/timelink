@@ -170,7 +170,7 @@
   flex-wrap: wrap;
 }
 .v3-tl .sub {
-  font-size: 10px;
+  font-size: 11.5px;
   font-weight: 700;
   background: var(--v3-navy);
   color: #fff;
@@ -186,7 +186,7 @@
   padding: 5px 10px 9px;
 }
 .v3-tl .k {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--v3-text-3);
   line-height: 1.1;
 }
@@ -286,7 +286,7 @@
   color: var(--v3-text-2);
 }
 .v3-tl .hp .k {
-  font-size: 10.5px;
+  font-size: 11px;
   margin-right: 3px;
 }
 .v3-tl .hp .v {
@@ -556,7 +556,7 @@
   box-shadow: 0 0 0 2.5px var(--v3-blue), 0 0 0 5px rgba(23, 103, 209, 0.3);
 }
 .journey-diagram.is-v3 .jd-duration {
-  font-size: 10.5px;
+  font-size: 11.5px;
   color: var(--v3-text-3);
 }
 .journey-diagram.is-v3 .jd-time {
@@ -640,7 +640,7 @@
   border-radius: 9px;
   background: var(--v3-navy);
   color: var(--v3-yellow);
-  font-size: 10.5px;
+  font-size: 11px;
   flex-direction: row;
   gap: 3px;
   flex-wrap: wrap;
@@ -650,18 +650,18 @@
 .journey-diagram.is-v3 .jd-transfer-label,
 .journey-diagram.is-v3 .jd-transfer-count {
   color: var(--v3-yellow);
-  font-size: 10.5px;
+  font-size: 11.5px;
   font-weight: 700;
 }
 .journey-diagram.is-v3 .jd-fare {
-  font-size: 10.5px;
+  font-size: 11.5px;
   color: var(--v3-text-3);
 }
 .journey-diagram.is-v3 .jd-badge-tag {
-  width: 15px;
-  height: 15px;
+  width: 17px;
+  height: 17px;
   border-radius: 3px;
-  font-size: 10px;
+  font-size: 11px;
 }
 .journey-diagram.is-v3 .jd-badge-tag--Fastest {
   --jd-badge-color: #1767d1;
@@ -800,6 +800,37 @@
   font-weight: 700;
   font-size: 18px;
 }
+/* 車站資料還沒載入時的站牌骨架：和載入後同高（站碼徽章、站名、下方細條），不閃「選擇車站」 */
+.v3-nb.is-skel {
+  width: 46px;
+  border-color: #dde3ec;
+  background: #eef2f7;
+}
+.v3-plate__name.is-skel {
+  display: inline-block;
+  width: 4.2em;
+  border-radius: 6px;
+  background: #e6ebf2;
+}
+.v3-plate__strip.is-skel {
+  background: #c9d6ea;
+}
+.v3-nb.is-skel,
+.v3-plate__name.is-skel,
+.v3-plate__strip.is-skel {
+  animation: v3-skel 1.2s ease-in-out infinite alternate;
+}
+@keyframes v3-skel {
+  from { opacity: 1; }
+  to { opacity: 0.55; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .v3-nb.is-skel,
+  .v3-plate__name.is-skel,
+  .v3-plate__strip.is-skel {
+    animation: none;
+  }
+}
 .v3-plate__strip {
   margin: 0 -56px 0 -14px;
   padding: 3px 14px;
@@ -876,7 +907,7 @@
   font-size: 11px;
 }
 .v3-board__tag {
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 700;
   color: var(--v3-navy);
   background: var(--v3-yellow);
@@ -1640,7 +1671,7 @@ body {
 .v3-more__foot {
   margin: 4px 0 0;
   text-align: center;
-  font-size: 10.5px;
+  font-size: 11.5px;
   color: var(--v3-text-3);
 }
 .v3-more__foot b {
@@ -2643,7 +2674,7 @@ body {
 }
 .on-tag {
   font-style: normal;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 700;
   color: #fff;
   background: var(--v3-blue);
@@ -2663,7 +2694,7 @@ body {
   justify-content: flex-end;
 }
 .v3-stp__time small {
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--v3-text-3);
 }
 .v3-stp__time b {
@@ -3001,7 +3032,7 @@ html {
     font-size: 15px;
   }
   .v3-tl .du {
-    font-size: 10px;
+    font-size: 11px;
   }
   .v3-tl .tf .bd {
     gap: 6px;
@@ -3152,4 +3183,158 @@ html {
 .v3-band__back:focus-visible {
   outline: 2.5px solid var(--v3-yellow);
   outline-offset: 2px;
+}
+
+/* ---------- 換排序的移動動畫、查詢中的舊結果 ---------- */
+/* 卡片、路由圖表的欄：同一個方案換到新位置時平移過去（FLIP） */
+.v3-move-move {
+  /* 蓋過圖表欄、卡片自己的短 transform 過渡（按下時的 1px 下沉） */
+  transition: transform 0.42s cubic-bezier(0.2, 0.75, 0.25, 1) !important;
+}
+/* 換新結果時，舊的欄立刻拿掉、新的欄立刻出現，不等欄自己的過渡（不然舊欄會在旁邊多留一下） */
+.v3-move-enter-active,
+.v3-move-leave-active {
+  transition: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .v3-move-move {
+    transition: none !important;
+  }
+}
+/* 查詢中：上一次的結果還在畫面上，淡掉、不能點，看得出正在換新的 */
+.v3-desk__cards,
+.v3-desk__chart,
+.v3-ov {
+  transition: opacity 0.2s;
+}
+.is-stale {
+  opacity: 0.38;
+  pointer-events: none;
+  filter: saturate(0.6);
+}
+
+/* ================================================================
+ * 常用路線、最近查詢（只存在這台裝置）與星號
+ * ================================================================ */
+.v3-saved {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.v3-saved.is-sheet {
+  background: #fff;
+  border-radius: 14px;
+  padding: 12px 12px 6px;
+  box-shadow: 0 2px 0 var(--v3-line-2);
+}
+.v3-saved.is-desk {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--v3-line-3);
+}
+.v3-saved__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+.v3-saved__head h2 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--v3-text-3);
+}
+.v3-saved__clear {
+  appearance: none;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  color: var(--v3-blue);
+  cursor: pointer;
+  padding: 4px 2px;
+}
+.v3-saved ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.v3-saved.is-desk ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  column-gap: 16px;
+}
+.v3-saved li {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--v3-line-3);
+}
+.v3-saved li:last-child {
+  border-bottom: 0;
+}
+.v3-saved.is-desk li:last-child {
+  border-bottom: 1px solid var(--v3-line-3);
+}
+.v3-saved__go {
+  appearance: none;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 6px;
+  text-align: left;
+  padding: 10px 2px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--v3-navy);
+}
+.v3-saved__go .arw {
+  font-size: 10px;
+  color: var(--v3-blue);
+}
+.v3-saved__go:hover {
+  color: var(--v3-blue);
+}
+.v3-saved__star,
+.v3-favbtn {
+  appearance: none;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  color: var(--v3-text-3);
+}
+.v3-saved__star.is-on,
+.v3-favbtn.is-on {
+  color: #e8a400;
+}
+.v3-saved__star:hover,
+.v3-favbtn:hover {
+  background: var(--v3-bg);
+}
+.v3-favbtn {
+  vertical-align: middle;
+  margin: -6px 0 -6px 4px;
+}
+.v3-favbtn.is-band {
+  margin: 0;
+  width: 32px;
+  height: 32px;
+  color: #cfe0f7;
+}
+.v3-favbtn.is-band.is-on {
+  color: var(--v3-yellow);
+}
+.v3-favbtn.is-band:hover {
+  background: rgba(255, 255, 255, 0.12);
 }

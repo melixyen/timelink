@@ -367,5 +367,10 @@
   "v3.wd.5": "週五",
   "v3.wdShort.5": "五",
   "v3.wd.6": "週六",
-  "v3.wdShort.6": "六"
+  "v3.wdShort.6": "六",
+  "v3.saved.fav": "常用路線",
+  "v3.saved.recent": "最近查詢",
+  "v3.saved.clear": "清除",
+  "v3.saved.star": "加入常用路線",
+  "v3.saved.unstar": "從常用路線移除"
 }

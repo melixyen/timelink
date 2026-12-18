@@ -367,5 +367,10 @@
   "v3.wd.5": "vie",
   "v3.wdShort.5": "V",
   "v3.wd.6": "sáb",
-  "v3.wdShort.6": "S"
+  "v3.wdShort.6": "S",
+  "v3.saved.fav": "Rutas guardadas",
+  "v3.saved.recent": "Búsquedas recientes",
+  "v3.saved.clear": "Borrar",
+  "v3.saved.star": "Guardar esta ruta",
+  "v3.saved.unstar": "Quitar de guardadas"
 }

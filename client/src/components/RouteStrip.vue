@@ -261,7 +261,7 @@ const layout = computed(() => {
         y,
         h: WALK_H,
         label,
-        pillW: 6 + 9 + (label ? 3 + textWidth(label, 10) : 0) + 6,
+        pillW: 6 + 9 + (label ? 3 + textWidth(label, 11) : 0) + 6,
         title: leg.minutes ? t('journey.walkShort', { min: leg.minutes }) : t('strip.walk'),
       })
       y += WALK_H
@@ -360,7 +360,7 @@ const errorText = computed(() => {
           <line :x1="CX" :x2="CX" :y1="it.y + 2" :y2="it.y + it.h - 2" class="rs-walk" stroke-dasharray="2 4" />
           <rect :x="CX - it.pillW / 2" :y="it.y + it.h / 2 - 8" :width="it.pillW" height="16" rx="8" class="rs-walk-pill" />
           <image :href="walkerIcon" :x="CX - it.pillW / 2 + 6" :y="it.y + it.h / 2 - 6" width="9" height="12" />
-          <text v-if="it.label" :x="CX - it.pillW / 2 + 18" :y="it.y + it.h / 2 + 3.5" font-size="10" class="rs-walk-text">{{ it.label }}</text>
+          <text v-if="it.label" :x="CX - it.pillW / 2 + 18" :y="it.y + it.h / 2 + 3.5" font-size="11" class="rs-walk-text">{{ it.label }}</text>
         </g>
       </template>
     </svg>

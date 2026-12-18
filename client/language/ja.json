@@ -367,5 +367,10 @@
   "v3.wd.5": "金曜",
   "v3.wdShort.5": "金",
   "v3.wd.6": "土曜",
-  "v3.wdShort.6": "土"
+  "v3.wdShort.6": "土",
+  "v3.saved.fav": "よく使う区間",
+  "v3.saved.recent": "最近の検索",
+  "v3.saved.clear": "消去",
+  "v3.saved.star": "よく使う区間に追加",
+  "v3.saved.unstar": "よく使う区間から削除"
 }

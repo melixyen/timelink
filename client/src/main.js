@@ -6,6 +6,7 @@ import i18n from './i18n'
 import { config } from './config'
 import TrainUI from './train_ui_frame'
 import { loadNameRules } from './i18n/nameRules'
+import './assets/fonts.css'
 import './assets/main.css'
 import './assets/v3.css'
 

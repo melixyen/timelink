@@ -80,6 +80,7 @@ defineProps({
       <path d="M12 7v5l3 2" />
     </template>
     <path v-else-if="name === 'swap'" stroke-width="2.4" d="M7 4v16M3 8l4-4 4 4M17 20V4m4 12-4 4-4-4" />
+    <path v-else-if="name === 'star' || name === 'starf'" :fill="name === 'starf' ? 'currentColor' : 'none'" stroke-width="2" d="m12 3.5 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z" />
     <template v-else-if="name === 'sliders'">
       <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12" />
       <circle cx="16" cy="6" r="2" />
