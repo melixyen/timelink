@@ -3191,6 +3191,11 @@ html {
   /* 蓋過圖表欄、卡片自己的短 transform 過渡（按下時的 1px 下沉） */
   transition: transform 0.42s cubic-bezier(0.2, 0.75, 0.25, 1) !important;
 }
+/* 換新結果時，舊的欄立刻拿掉、新的欄立刻出現，不等欄自己的過渡（不然舊欄會在旁邊多留一下） */
+.v3-move-enter-active,
+.v3-move-leave-active {
+  transition: none !important;
+}
 @media (prefers-reduced-motion: reduce) {
   .v3-move-move {
     transition: none !important;
