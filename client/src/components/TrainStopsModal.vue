@@ -18,6 +18,7 @@
  *   week        這班所屬營運日的星期（0～6，方案的 Week），帶給 app_train/stops
  *   v3          第三版樣式：page＝手機第三層（從右邊滑進的整頁），否則是桌機 600 寬的對話視窗；
  *               上方「只看這段／全線」切換，打開時自動捲到上車站
+ *   stationLinks 車站名稱連到該站的車站路線表（#/station?s=&w=）；只連有真實時刻的車站（臺鐵、高鐵全部；捷運只有上下車站）
  */
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -33,6 +34,7 @@ const props = defineProps({
   week: { type: [Number, String], default: null },
   v3: { type: Boolean, default: false },
   page: { type: Boolean, default: false },
+  stationLinks: { type: Boolean, default: true },
 })
 const emit = defineEmits(['update:modelValue'])
 
@@ -111,6 +113,15 @@ watch(
   },
   { immediate: true },
 )
+
+/** 車站名稱的連結（車站路線表）：臺鐵、高鐵每一站都有站別時刻表；捷運推算時刻的中間站不連 */
+function stationTo(r) {
+  if (!props.stationLinks || !r.uid) return null
+  if (isMetro.value && (r.estimate || !r.inRide)) return null
+  const query = { s: r.uid }
+  if (props.week !== null && props.week !== undefined && props.week !== '') query.w = String(props.week)
+  return { path: '/station', query }
+}
 
 /** 推算的時刻來源（timetable、terminal 等其他來源都是時刻表上的時刻） */
 const ESTIMATE_SOURCES = new Set(['estimate', 'interpolated', 'simulated', 'derived'])
@@ -316,7 +327,8 @@ const rideText = computed(() => {
             >
               <span class="v3-stp__mark" aria-hidden="true"><i class="r" /><i :class="r.pass ? 'p' : 'd'" /></span>
               <span class="v3-stp__n">
-                {{ r.name }}
+                <RouterLink v-if="stationTo(r)" :to="stationTo(r)" class="v3-stp__link" :title="t('sta.openRouteList', { station: r.name })">{{ r.name }}</RouterLink>
+                <template v-else>{{ r.name }}</template>
                 <em v-if="r.board" class="on-tag">{{ t('stops.board') }}</em>
                 <em v-if="r.alight" class="on-tag">{{ t('stops.alight') }}</em>
               </span>
@@ -381,7 +393,8 @@ const rideText = computed(() => {
           >
             <span class="mark" aria-hidden="true"><span class="dot" /></span>
             <span class="name">
-              {{ r.name }}
+              <RouterLink v-if="stationTo(r)" :to="stationTo(r)" class="v3-stp__link" :title="t('sta.openRouteList', { station: r.name })">{{ r.name }}</RouterLink>
+              <template v-else>{{ r.name }}</template>
               <train-tag v-if="r.board" size="small" effect="dark">{{ t('stops.board') }}</train-tag>
               <train-tag v-if="r.alight" size="small" effect="dark">{{ t('stops.alight') }}</train-tag>
             </span>

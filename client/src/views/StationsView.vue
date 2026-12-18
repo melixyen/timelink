@@ -6,6 +6,7 @@ import { usePublicInfoStore } from '@/stores/publicInfo'
 import { usePublicLineStore } from '@/stores/publicLine'
 import { config } from '@/config'
 import { nameOf } from '@/utils/format'
+import { TRAIN_SYSTEMS } from '@/utils/stationTimetable'
 
 const { t } = useI18n()
 const stationStore = usePublicStationStore()
@@ -33,6 +34,18 @@ const columns = computed(() => [
   { key: 'code', label: t('stations.col.code'), class: 'mono' },
   { key: 'lines', label: t('stations.col.lines') },
 ])
+
+/**
+ * 車站名稱連到該站的車站路線表（#/station?s=…），再從那裡選方向看時刻表。
+ * 只連有真實時刻的系統：臺鐵、高鐵（列車時刻表），以及有 TDX 站別時刻表的捷運、輕軌
+ * （public_info/systems 的 TimetableKind＝train／station_timetable）；只有模擬時刻的系統不連。
+ * 系統清單還沒載入時，只連臺鐵、高鐵。
+ */
+function stationLink(row) {
+  const kind = infoStore.systemMap.get(row.System)?.TimetableKind
+  const ok = kind ? kind === 'train' || kind === 'station_timetable' : TRAIN_SYSTEMS.includes(row.System)
+  return ok && row.StationUID ? { path: '/station', query: { s: row.StationUID } } : null
+}
 
 const lineUid = (line) => (typeof line === 'string' ? line : line.LineUID)
 
@@ -78,7 +91,10 @@ onMounted(() => {
       </div>
 
       <train-table :columns="columns" :data="rows" row-key="StationUID" table-class="data-table">
-        <template #cell-name="{ row }">{{ nameOf(row.StationName) }}</template>
+        <template #cell-name="{ row }">
+          <RouterLink v-if="stationLink(row)" :to="stationLink(row)" class="v3-stp__link">{{ nameOf(row.StationName) }}</RouterLink>
+          <template v-else>{{ nameOf(row.StationName) }}</template>
+        </template>
         <template #cell-en="{ row }">{{ row.StationName?.En }}</template>
         <template #cell-system="{ row }">
           <train-tag>{{ infoStore.systemName(row.System) }}</train-tag>

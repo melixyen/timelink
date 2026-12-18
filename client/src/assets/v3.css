@@ -3338,3 +3338,24 @@ html {
 .v3-favbtn.is-band:hover {
   background: rgba(255, 255, 255, 0.12);
 }
+
+/* 車站名稱連到車站路線表（列車時刻表、查詢結果的時間軸） */
+.v3-stp__link,
+.v3-tl .sn-link {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: rgba(23, 103, 209, 0.45);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+}
+.v3-stp__link:hover,
+.v3-tl .sn-link:hover {
+  color: var(--v3-blue);
+  text-decoration-color: currentColor;
+}
+.v3-stp__link:focus-visible,
+.v3-tl .sn-link:focus-visible {
+  outline: 2.5px solid var(--v3-blue);
+  outline-offset: 2px;
+  border-radius: 3px;
+}

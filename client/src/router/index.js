@@ -40,6 +40,13 @@ const routes = [
     component: () => import('@/views/LinesView.vue'),
     meta: { titleKey: 'nav.lines' },
   },
+  {
+    // 車站路線表與日式車站時刻表：#/station?s=<StationUID>[&w=星期][&l=<LineUID>&d=<方向>][&t=<RunCode>]
+    path: '/station',
+    name: 'station',
+    component: () => import('@/views/StationView.vue'),
+    meta: { titleKey: 'sta.title' },
+  },
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ]
 

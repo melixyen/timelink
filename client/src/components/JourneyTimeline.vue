@@ -4,12 +4,14 @@
  *   variant="mobile"：每段列車是一張直立的車頭卡（.tf）
  *   variant="desktop"：每段列車是一張橫躺的車頭卡（.hp），轉乘是一行
  * 點車次按鈕發出 open-stops（父元件開第三層的列車時刻表）
+ * 搭乘段的上下車站名稱連到該站的車站路線表（#/station?s=&w=）；只連真實時刻的車站（臺鐵、高鐵；捷運的時刻來源是時刻表時）
  */
 import { computed } from 'vue'
 import V3Icon from '@/components/V3Icon.vue'
 import { useJourneyView } from '@/composables/useJourneyView'
 import { usePublicLineStore } from '@/stores/publicLine'
 import { usePublicStationStore } from '@/stores/publicStation'
+import { useSearchStore } from '@/stores/search'
 import { textOn } from '@/utils/format'
 
 const props = defineProps({
@@ -23,6 +25,7 @@ const v = useJourneyView()
 const { t, nameOf } = v
 const lineStore = usePublicLineStore()
 const stationStore = usePublicStationStore()
+const search = useSearchStore()
 
 const items = computed(() => v.timelineItems(props.journey))
 const isDesktop = computed(() => props.variant === 'desktop')
@@ -55,7 +58,24 @@ function ride(item) {
     arrMark: v.dayMark(leg.ArrivalMinute, props.dayBase),
     from: nameOf(leg.From?.StationName),
     to: nameOf(leg.To?.StationName),
+    fromTo: stationTo(leg, 'from'),
+    toTo: stationTo(leg, 'to'),
   }
+}
+
+/** 車站路線表的連結：臺鐵、高鐵都是真實時刻；捷運只有時刻來源是車站時刻表時才連 */
+function stationTo(leg, end) {
+  const st = end === 'from' ? leg.From : leg.To
+  if (!st?.StationUID) return null
+  const sys = leg.System || String(leg.LineUID || '').split('-')[0]
+  if (sys !== 'TRA' && sys !== 'THSR') {
+    const src = end === 'from' ? leg.DepartureSource : leg.ArrivalSource
+    if (src ? src !== 'timetable' : leg.DataTier !== 'real') return null
+  }
+  const w = props.journey?.Week ?? search.meta?.service_week ?? search.meta?.week
+  const query = { s: st.StationUID }
+  if (w !== null && w !== undefined && w !== '') query.w = String(w)
+  return { path: '/station', query }
 }
 
 const rows = computed(() => items.value.map((it) => (it.kind === 'ride' ? { ...it, r: ride(it) } : it)))
@@ -94,7 +114,10 @@ function openStops(leg) {
       <template v-if="it.kind === 'ride'">
         <div class="tm">{{ it.r.dep }}<small v-if="it.r.depMark" class="day-mark">{{ it.r.depMark }}</small></div>
         <div class="rail" :style="{ '--c': it.r.color }"><span class="dot"></span></div>
-        <div class="sn">{{ it.r.from }}</div>
+        <div class="sn">
+          <RouterLink v-if="it.r.fromTo" :to="it.r.fromTo" class="sn-link" :title="t('sta.openRouteList', { station: it.r.from })" @click.stop>{{ it.r.from }}</RouterLink>
+          <template v-else>{{ it.r.from }}</template>
+        </div>
 
         <div class="du">{{ it.r.dur }}</div>
         <div class="rail is-line" :class="{ 'is-rail': it.r.rail }" :style="{ '--c': it.r.color }"></div>
@@ -165,7 +188,10 @@ function openStops(leg) {
 
         <div class="tm">{{ it.r.arr }}<small v-if="it.r.arrMark" class="day-mark">{{ it.r.arrMark }}</small></div>
         <div class="rail" :style="{ '--c': it.r.color }"><span class="dot"></span></div>
-        <div class="sn">{{ it.r.to }}</div>
+        <div class="sn">
+          <RouterLink v-if="it.r.toTo" :to="it.r.toTo" class="sn-link" :title="t('sta.openRouteList', { station: it.r.to })" @click.stop>{{ it.r.to }}</RouterLink>
+          <template v-else>{{ it.r.to }}</template>
+        </div>
       </template>
 
       <template v-else-if="it.kind === 'xfer'">

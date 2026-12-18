@@ -19,6 +19,8 @@ export const usePublicLineStore = defineStore('publicLine', () => {
   const error = ref('')
   const details = ref({})
   const stationIndex = ref({})
+  /** 路線的其他資料（同一份 rail_stations）：IsBranch（支線）、Sections（區段，例如海線）；車站時刻表分組用 */
+  const lineMeta = ref({})
   const indexLoaded = ref(false)
   const indexLoading = ref(false)
   let pending = null
@@ -85,13 +87,16 @@ export const usePublicLineStore = defineStore('publicLine', () => {
       try {
         const res = await api.railStations()
         const map = {}
+        const meta = {}
         ;(res.operators || []).forEach((op) => {
           ;(op.Lines || []).forEach((line) => {
             const uid = `${line.System}-${line.LineID}`
             map[uid] = (line.Stations || []).map((st) => ({ ...st, LineUID: uid, System: line.System }))
+            meta[uid] = { IsBranch: !!line.IsBranch, Sections: line.Sections || [], order: Object.keys(meta).length }
           })
         })
         stationIndex.value = map
+        lineMeta.value = meta
         indexLoaded.value = true
         return map
       } catch {
@@ -104,6 +109,12 @@ export const usePublicLineStore = defineStore('publicLine', () => {
     })()
 
     return indexPromise
+  }
+
+  /** 路線的排列順序（rail_stations 的順序：臺鐵幹線在前、支線在後）；不認得的排最後 */
+  function lineOrder(uid) {
+    const m = lineMeta.value[uid]
+    return m ? m.order : 9999
   }
 
   /** 取得某條路線的站序清單（索引優先，沒有就用 public_line/detail 補） */
@@ -159,6 +170,8 @@ export const usePublicLineStore = defineStore('publicLine', () => {
     error,
     details,
     stationIndex,
+    lineMeta,
+    lineOrder,
     indexLoaded,
     indexLoading,
     lineMap,
