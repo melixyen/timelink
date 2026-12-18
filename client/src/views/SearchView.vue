@@ -93,19 +93,30 @@ function queriesEqual(a, b) {
 /**
  * 網址改成目前的查詢條件。keepView：從網址進來的查詢（分享連結）保留 card、train，查完直接打開那張卡片／時刻表
  */
-function syncUrl(keepView = false) {
+function syncUrl(keepView = false, push = false) {
   const query = formQuery()
   if (keepView) for (const k of VIEW_KEYS) if (route.query[k]) query[k] = route.query[k]
-  router.replace({ path: '/search', query })
+  if (push) router.push({ path: '/search', query })
+  else router.replace({ path: '/search', query })
 }
+
+/**
+ * 手機從查詢表單查詢時，結果（路由圖表）那層多寫一筆瀏覽紀錄，手機的返回鍵／上一頁就能回到查詢表單，
+ * 跟打開卡片、列車時刻表一樣。之後在結果頁改條件、換時間、篩選都只取代這一筆，不會越疊越多。
+ * 桌機不寫（桌機的結果與表單在同一頁）。
+ */
+let resultPushed = false
 
 /** 查詢（表單的「尋找」、篩選的「套用」、換時間列共用） */
 async function doSearch(keepView = false) {
   // 少了起訖站時留著表單，錯誤訊息在表單裡
   if (search.canSearch) formOpen.value = false
+  const fromStart = isMobile.value && keepView !== true && !route.query.a && !route.query.b
   await search.run()
   rememberSearch()
-  syncUrl(keepView === true)
+  const push = fromStart && search.searched
+  syncUrl(keepView === true, push)
+  if (push) resultPushed = true
   afterSearch(keepView === true)
 }
 
@@ -138,6 +149,12 @@ function clearResults() {
 /** 手機結果頁左上角返回：清掉結果回到搜尋首頁，表單上填好的條件留著 */
 function backToForm() {
   clearResults()
+  // 從查詢表單查進來的：退回那一筆紀錄（跟按返回鍵一樣）；從分享連結直接進來的：換成沒有條件的網址
+  if (resultPushed) {
+    resultPushed = false
+    router.back()
+    return
+  }
   const query = route.query.lang ? { lang: route.query.lang } : {}
   router.replace({ path: '/search', query })
 }
@@ -450,6 +467,7 @@ async function applyQuery() {
     search.pickedRoutes.join(',') === routes.join(',')
   // 網址沒帶起訖站（改回 #/、點 logo、點選單的「軌道運輸」）：回到搜尋首頁，清掉結果，表單上填好的條件留著
   if (!from || !to) {
+    resultPushed = false
     if (search.searched || search.loading || search.journeys.length) clearResults()
     return
   }
