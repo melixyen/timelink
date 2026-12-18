@@ -367,5 +367,10 @@
   "v3.wd.5": "Fri",
   "v3.wdShort.5": "Fri",
   "v3.wd.6": "Sat",
-  "v3.wdShort.6": "Sat"
+  "v3.wdShort.6": "Sat",
+  "v3.saved.fav": "Saved routes",
+  "v3.saved.recent": "Recent searches",
+  "v3.saved.clear": "Clear",
+  "v3.saved.star": "Save this route",
+  "v3.saved.unstar": "Remove from saved"
 }

@@ -367,5 +367,10 @@
   "v3.wd.5": "ศ.",
   "v3.wdShort.5": "ศ",
   "v3.wd.6": "ส.",
-  "v3.wdShort.6": "ส"
+  "v3.wdShort.6": "ส",
+  "v3.saved.fav": "เส้นทางที่บันทึก",
+  "v3.saved.recent": "ค้นหาล่าสุด",
+  "v3.saved.clear": "ล้าง",
+  "v3.saved.star": "บันทึกเส้นทางนี้",
+  "v3.saved.unstar": "ลบออกจากที่บันทึก"
 }

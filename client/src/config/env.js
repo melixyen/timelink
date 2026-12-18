@@ -58,6 +58,7 @@ export const envConfig = {
   defaultStartTime: str('VITE_DEFAULT_START_TIME', '07:00'),
   defaultEndTime: str('VITE_DEFAULT_END_TIME', '09:00'),
   defaultWeek: parseWeek(env.VITE_DEFAULT_WEEK),
+  defaultWeekAuto: ['', 'auto'].includes(String(env.VITE_DEFAULT_WEEK ?? 'auto').trim().toLowerCase()),
   defaultResultLimit: num('VITE_DEFAULT_RESULT_LIMIT', 10),
   // 指定路由查詢：路由清單最多列幾條（後端上限 APP_ROUTES_LIMIT_MAX）、一次最多勾幾條（後端上限 APP_JOURNEY_ROUTES）、
   // 回傳幾個方案（後端上限 APP_JOURNEYS_LIMIT_MAX）

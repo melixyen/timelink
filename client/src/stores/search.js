@@ -14,6 +14,34 @@ export function weekNames() {
 }
 
 /** 排列順序選項（依目前語言） */
+/**
+ * 現在之後最近的一個 5 分鐘刻度（時刻下拉以 5 分鐘為單位）：12:03 → 12:05、12:00 → 12:00；
+ * 23:58 進位到隔天 00:00，星期也跟著換成隔天。回傳 { time: 'HH:MM', week }
+ */
+export function nextSlot(now = new Date()) {
+  const d = new Date(now.getTime())
+  d.setSeconds(0, 0)
+  const m = Math.ceil((d.getMinutes() + (now.getSeconds() || now.getMilliseconds() ? 1 : 0)) / 5) * 5
+  d.setMinutes(0)
+  d.setMinutes(m)
+  const pad = (n) => String(n).padStart(2, '0')
+  return { time: `${pad(d.getHours())}:${pad(d.getMinutes())}`, week: d.getDay() }
+}
+
+/**
+ * 每個方案一個固定的 key（路由＋出發／到達分鐘，重複時加序號），排序換位時同一個方案的 key 不變，
+ * 卡片和路由圖表的欄才能用移動動畫換到新位置
+ */
+export function journeyKeys(list) {
+  const seen = new Map()
+  return list.map((j) => {
+    const base = `${j.route || j.RouteText || ''}|${j.DepartureMinute}|${j.ArrivalMinute}`
+    const n = seen.get(base) || 0
+    seen.set(base, n + 1)
+    return n ? `${base}#${n}` : base
+  })
+}
+
 export function sortOptions() {
   return [
     { value: 'arrival', label: t('sort.arrival') },
@@ -48,8 +76,10 @@ export const useSearchStore = defineStore('search', () => {
     mode: 'traveler',
     from: config.defaultFromStation,
     to: config.defaultToStation,
-    week: config.defaultWeek,
-    time: config.defaultStartTime,
+    // 旅客模式預設：現在之後最近的時刻（不是固定 07:00，免得中午打開查到早上已開走的車）；
+    // 星期設定成固定值（VITE_DEFAULT_WEEK 不是 auto）時沿用設定的星期
+    week: config.defaultWeekAuto ? nextSlot().week : config.defaultWeek,
+    time: nextSlot().time,
     start: config.defaultStartTime,
     end: config.defaultEndTime,
     by: 'dep',

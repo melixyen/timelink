@@ -367,5 +367,10 @@
   "v3.wd.5": "T6",
   "v3.wdShort.5": "T6",
   "v3.wd.6": "T7",
-  "v3.wdShort.6": "T7"
+  "v3.wdShort.6": "T7",
+  "v3.saved.fav": "Tuyến đã lưu",
+  "v3.saved.recent": "Tìm kiếm gần đây",
+  "v3.saved.clear": "Xóa",
+  "v3.saved.star": "Lưu tuyến này",
+  "v3.saved.unstar": "Bỏ khỏi đã lưu"
 }

@@ -14,7 +14,8 @@ import { usePublicStationStore } from '@/stores/publicStation'
 import { useSearchStore } from '@/stores/search'
 import { useSearchText } from '@/composables/useSearchText'
 
-const emit = defineEmits(['edit', 'filter', 'back'])
+defineProps({ fav: { type: Boolean, default: false } })
+const emit = defineEmits(['edit', 'filter', 'back', 'fav'])
 const { t } = useI18n()
 const search = useSearchStore()
 const stationStore = usePublicStationStore()
@@ -57,6 +58,17 @@ onBeforeUnmount(() => io?.disconnect())
       <b class="v3-band__od">
         <span>{{ od.from }}</span><span class="arw" aria-hidden="true">▶</span><span>{{ od.to }}</span>
       </b>
+      <button
+        type="button"
+        class="v3-favbtn is-band"
+        :class="{ 'is-on': fav }"
+        :aria-pressed="fav"
+        :aria-label="t(fav ? 'v3.saved.unstar' : 'v3.saved.star')"
+        :title="t(fav ? 'v3.saved.unstar' : 'v3.saved.star')"
+        @click="emit('fav')"
+      >
+        <V3Icon :name="fav ? 'starf' : 'star'" :size="18" />
+      </button>
       <button type="button" class="v3-band__edit" @click="emit('edit')">
         <V3Icon name="edit" :size="14" />{{ t('v3.band.edit') }}
       </button>

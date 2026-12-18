@@ -367,5 +367,10 @@
   "v3.wd.5": "금요일",
   "v3.wdShort.5": "금",
   "v3.wd.6": "토요일",
-  "v3.wdShort.6": "토"
+  "v3.wdShort.6": "토",
+  "v3.saved.fav": "자주 쓰는 구간",
+  "v3.saved.recent": "최근 검색",
+  "v3.saved.clear": "지우기",
+  "v3.saved.star": "자주 쓰는 구간에 추가",
+  "v3.saved.unstar": "자주 쓰는 구간에서 삭제"
 }

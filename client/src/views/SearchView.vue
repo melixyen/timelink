@@ -28,12 +28,15 @@ import JourneyVCard from '@/components/JourneyVCard.vue'
 import TrainStopsModal from '@/components/TrainStopsModal.vue'
 import RoutePicker from '@/components/RoutePicker.vue'
 import V3Sheet from '@/components/V3Sheet.vue'
+import SavedRoutes from '@/components/SavedRoutes.vue'
+import V3Icon from '@/components/V3Icon.vue'
 import { usePublicStationStore } from '@/stores/publicStation'
 import { usePublicLineStore } from '@/stores/publicLine'
-import { useSearchStore, weekNames } from '@/stores/search'
+import { journeyKeys, useSearchStore, weekNames } from '@/stores/search'
 import { serviceDays } from '@/utils/format'
 import { useLayout, useReducedMotion } from '@/utils/media'
 import { useSearchText } from '@/composables/useSearchText'
+import { useSavedRoutes } from '@/composables/useSavedRoutes'
 import { trainLockScroll, trainUnlockScroll } from '@/train_ui_frame/utils'
 
 const route = useRoute()
@@ -101,18 +104,42 @@ async function doSearch(keepView = false) {
   // 少了起訖站時留著表單，錯誤訊息在表單裡
   if (search.canSearch) formOpen.value = false
   await search.run()
+  rememberSearch()
   syncUrl(keepView === true)
   afterSearch(keepView === true)
 }
 
-/** 手機結果頁左上角返回：清掉結果回到搜尋首頁，表單上填好的條件留著 */
-function backToForm() {
+/* ---------- 常用路線、最近查詢（只存在這台裝置） ---------- */
+const saved = useSavedRoutes()
+/** 查詢成功（有結果或查無方案，不含失敗）才記進最近查詢 */
+function rememberSearch() {
+  if (search.searched && !search.failure) saved.addRecent(form.from, form.to)
+}
+/** 點常用／最近的一列：填好起訖站，用表單上其他條件查詢 */
+function pickSaved(r) {
+  form.from = r.from
+  form.to = r.to
+  doSearch()
+}
+const isFav = computed(() => saved.isFav(form.from, form.to))
+function toggleFav() {
+  saved.toggleFav(form.from, form.to)
+}
+
+/** 清掉結果、收起滑出的表單／篩選／右側面板，回到搜尋首頁（表單上填好的條件留著） */
+function clearResults() {
   formOpen.value = false
   filterOpen.value = false
+  panelOpen.value = false
   search.reset()
+  window.scrollTo({ top: 0, behavior: 'instant' })
+}
+
+/** 手機結果頁左上角返回：清掉結果回到搜尋首頁，表單上填好的條件留著 */
+function backToForm() {
+  clearResults()
   const query = route.query.lang ? { lang: route.query.lang } : {}
   router.replace({ path: '/search', query })
-  window.scrollTo({ top: 0, behavior: 'instant' })
 }
 
 /** 以「選擇路由」視窗勾選的路由重新查詢（空陣列＝回到全部路由） */
@@ -421,7 +448,11 @@ async function applyQuery() {
     form.by === by &&
     (mode === 'traveler' ? form.time === time : form.start === start && form.end === end) &&
     search.pickedRoutes.join(',') === routes.join(',')
-  if (!from || !to) return
+  // 網址沒帶起訖站（改回 #/、點 logo、點選單的「軌道運輸」）：回到搜尋首頁，清掉結果，表單上填好的條件留著
+  if (!from || !to) {
+    if (search.searched || search.loading || search.journeys.length) clearResults()
+    return
+  }
   if (same && search.journeys.length) return
   form.mode = mode
   form.from = from
@@ -454,6 +485,8 @@ watch(
 )
 
 const showResults = computed(() => search.searched || search.loading)
+/** 卡片的固定 key（換排序時同一個方案不重建，才有移動動畫） */
+const cardKeys = computed(() => journeyKeys(search.visibleJourneys))
 const byKey = computed(() => (search.meta?.by === 'arr' ? 'arr' : 'dep'))
 </script>
 
@@ -465,12 +498,13 @@ const byKey = computed(() => (search.meta?.by === 'arr' ? 'arr' : 'dep'))
       <section v-if="!showResults" class="v3-m-start">
         <h1 class="v3-m-start__title">{{ t('hero.title') }}</h1>
         <SearchForm variant="sheet" @submit="doSearch" />
+        <SavedRoutes variant="sheet" @pick="pickSaved" />
         <router-link to="/about" class="v3-m-start__help">{{ t('hero.help') }}</router-link>
       </section>
 
       <!-- 第一層（查出結果）：藍色帶子＋圖表／路徑 -->
       <template v-else>
-        <ResultBand @edit="formOpen = true" @filter="filterOpen = true" @back="backToForm" />
+        <ResultBand :fav="isFav" @fav="toggleFav" @edit="formOpen = true" @filter="filterOpen = true" @back="backToForm" />
         <div class="v3-m-body">
           <p v-if="baseNote" class="v3-note is-warn">{{ baseNote }}</p>
           <div v-if="!isTraveler && search.pickedRoutes.length" class="v3-picked">
@@ -480,6 +514,7 @@ const byKey = computed(() => (search.meta?.by === 'arr' ? 'arr' : 'dep'))
           </div>
           <ResultViews
             v-if="search.journeys.length"
+            :class="{ 'is-stale': search.loading }"
             :day-base="dayBase"
             :active="current"
             :hint="t('v3.panel.hintMobile')"
@@ -533,6 +568,17 @@ const byKey = computed(() => (search.meta?.by === 'arr' ? 'arr' : 'dep'))
           <div class="v3-desk__head">
             <div class="v3-desk__title">
               <h1>{{ t('search.result.title') }}</h1>
+              <button
+                type="button"
+                class="v3-favbtn"
+                :class="{ 'is-on': isFav }"
+                :aria-pressed="isFav"
+                :aria-label="t(isFav ? 'v3.saved.unstar' : 'v3.saved.star')"
+                :title="t(isFav ? 'v3.saved.unstar' : 'v3.saved.star')"
+                @click="toggleFav"
+              >
+                <V3Icon :name="isFav ? 'starf' : 'star'" :size="18" />
+              </button>
               <span v-if="!search.loading" class="v3-desk__count">{{ t('search.result.count', { count: resultCount }) }}</span>
               <p class="v3-desk__cond">{{ condLine }}</p>
             </div>
@@ -556,11 +602,13 @@ const byKey = computed(() => (search.meta?.by === 'arr' ? 'arr' : 'dep'))
           </div>
           <p v-else-if="search.searched && !search.visibleJourneys.length" class="v3-empty">{{ t('search.result.empty') }}</p>
 
-          <div ref="cardsEl" class="v3-desk__cards">
+          <div ref="cardsEl" class="v3-desk__cards" :class="{ 'is-stale': search.loading }">
+            <!-- 換排序時卡片平移到新位置（FLIP 移動動畫）；查詢中舊結果淡掉、不能點 -->
+            <TransitionGroup name="v3-move">
             <JourneyVCard
               v-for="(journey, i) in search.visibleJourneys"
               :id="`journey-${i}`"
-              :key="journey.route + '-' + journey.DepartureMinute + '-' + i"
+              :key="cardKeys[i]"
               :journey="journey"
               :index="i"
               :selected="i === current"
@@ -568,16 +616,18 @@ const byKey = computed(() => (search.meta?.by === 'arr' ? 'arr' : 'dep'))
               :latest-first="latestFirst"
               @open-stops="openStops({ leg: $event, journey })"
             />
+            </TransitionGroup>
           </div>
         </template>
         <div v-else class="v3-desk__intro">
           <h1>{{ t('hero.title') }}</h1>
           <p>{{ t('hero.lead') }}</p>
+          <SavedRoutes variant="desk" @pick="pickSaved" />
         </div>
       </section>
 
       <!-- 寬版：右邊常駐的路由圖表 -->
-      <aside v-if="layout === 'wide' && search.journeys.length" class="v3-desk__chart">
+      <aside v-if="layout === 'wide' && search.journeys.length" class="v3-desk__chart" :class="{ 'is-stale': search.loading }">
         <div class="v3-desk__panel">
           <ResultViews
             :day-base="dayBase"

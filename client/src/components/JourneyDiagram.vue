@@ -17,6 +17,7 @@
 import { computed, nextTick, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { usePublicLineStore } from '@/stores/publicLine'
+import { journeyKeys } from '@/stores/search'
 import { dayOffset, formatFare, nameOf } from '@/utils/format'
 import walkerIcon from '@/assets/icons/walker.webp'
 import BadgeIcon from '@/components/BadgeIcon.vue'
@@ -245,7 +246,7 @@ function walkPill(leg) {
   const min = leg.Minutes || 0
   if (min <= 0 || !leg.From?.StationUID || leg.From.StationUID === leg.To?.StationUID) return null
   const text = `${min} ${t('time.minuteShort')}`
-  const w = WALK_ICON_W + 3 + textWidth(text, 10) + 12
+  const w = WALK_ICON_W + 3 + textWidth(text, 11) + 12
   return { text, title: t('journey.walkShort', { min }), w, min }
 }
 
@@ -491,10 +492,12 @@ function sweepAxis(builds, k) {
 
 const columns = computed(() => {
   const { builds, axis } = layout.value
+  const keys = journeyKeys(props.journeys)
   return props.journeys.map((j, i) => {
     const { items, height } = place(builds[i], axis[i].body)
     return {
       i,
+      key: keys[i],
       items,
       height,
       top: axis[i].top,
@@ -583,9 +586,11 @@ defineExpose({ centerActive })
 <template>
   <section class="journey-diagram" :class="{ 'is-v3': v3 }" :aria-label="t('diagram.title')">
     <div ref="scroller" class="journey-diagram__scroll">
+      <!-- 換排序時同一個方案的欄平移到新位置（FLIP 移動動畫；減少動態效果時直接換） -->
+      <TransitionGroup name="v3-move">
       <button
         v-for="col in columns"
-        :key="col.i"
+        :key="col.key"
         type="button"
         class="journey-diagram__col"
         :class="{ 'is-active': col.i === active }"
@@ -683,7 +688,7 @@ defineExpose({ centerActive })
                     :width="WALK_ICON_W"
                     :height="WALK_ICON_H"
                   />
-                  <text :x="CX - pill.w / 2 + 6 + WALK_ICON_W + 3" :y="it.pillYs[m] + 11.5" font-size="10" class="jd-walk-text">{{ pill.text }}</text>
+                  <text :x="CX - pill.w / 2 + 6 + WALK_ICON_W + 3" :y="it.pillYs[m] + 11.5" font-size="11" class="jd-walk-text">{{ pill.text }}</text>
                 </g>
               </template>
               <text v-if="it.to" :x="CX" :y="it.toY" :font-size="FONT" class="jd-station">
@@ -712,6 +717,7 @@ defineExpose({ centerActive })
           >
         </span>
       </button>
+      </TransitionGroup>
     </div>
   </section>
 </template>

@@ -367,5 +367,10 @@
   "v3.wd.5": "Jum",
   "v3.wdShort.5": "Jum",
   "v3.wd.6": "Sab",
-  "v3.wdShort.6": "Sab"
+  "v3.wdShort.6": "Sab",
+  "v3.saved.fav": "Rute tersimpan",
+  "v3.saved.recent": "Pencarian terakhir",
+  "v3.saved.clear": "Hapus",
+  "v3.saved.star": "Simpan rute ini",
+  "v3.saved.unstar": "Hapus dari tersimpan"
 }
