@@ -176,14 +176,20 @@ const TRANSPORTS = [
 - **打法比照鐵路**：主機用 `getAccessToken()` 換 token 後直接打 TDX（不經 Proxy 快取），每次請求先取 `downloadCallBudget(true)`，
   並看 `downloadRateRemaining()` 與 `DOWNLOAD_RATE_RESERVE`；和鐵路共用同一個每分鐘計數記錄檔。
 - **網址**：`/api/basic/v2/Bus/{API}/{範圍路徑}?$format=JSON`（範圍路徑見附錄 A）。
-- **更新判斷**：不帶 `force` 時，先打各範圍的 DataVersion，和清單檔記錄的版本比，只抓版本有變的範圍（DataVersion 分得出是哪個 API 變了，就只抓那個 API；驗證後決定）。
-  `force=1` 不看版本全部重抓。票價（`category=fare`）只在指定時才抓。
-- **分頁**：要不要分頁、每頁筆數由驗證（Q1–Q3）決定，做成設定。分頁先存暫存區，全部抓完才逐頁串流合併成一個 `<TDX 路徑>.json` 換上
-  （一個 TDX 路徑一個檔；不整包讀進記憶體）。分頁時加 `$orderby`，合併後用主鍵去重並檢查總筆數（Q2）。可跨多次呼叫續抓。
-- **存檔**：curl 串流寫暫存檔，`downloadLooksLikeJson` 檢查後改名，同鐵路。
-- **清單檔**：每個檔抓完就更新清單檔（sha1、大小、DataVersion、抓取時間）。
+- **更新判斷**（13.3 Q4、Q5、Q7）：不帶 `force` 時，先打各範圍的 DataVersion，和清單檔記錄的版本比，版本沒變的範圍跳過；
+  變了就重抓該範圍的 Route、StopOfRoute、Schedule、Operator（DataVersion 一個範圍一個，分不出是哪個 API 變了）。
+  版本號屬於資料提供者，一個提供者的版本變了，它的範圍一起重抓（例如提供者 010 涵蓋 THB 與 14 個縣市）。
+  版本變了內容不一定變（實測 TPE、NWT 幾小時換一次版本，內容沒變），所以抓回來後算**內容指紋**：去掉每筆的 `UpdateTime`、`VersionID` 後的 sha1。
+  指紋和既有檔相同就不換原始檔、不重抽、不重建，只在清單檔記下新的 DataVersion 與檢查時間；原始檔的 sha1 不變，mirror 也不會重下載。
+  指紋用串流算（逐段去掉這兩個欄位再餵給 sha1），不整包讀進記憶體。
+- `force=1` 不看版本全部重抓（仍用內容指紋決定要不要換檔）。票價（`category=fare`）只在指定時才抓；票價設定（8.2 節）是 `config` 的範圍平常不抓 RouteFare，
+  只在 `category=fare&force=1` 時試抓，有資料就記品質旗標、提示改設定。
+- **不分頁**（13.3 Q1–Q3）：每個 TDX 路徑一次完整請求（不帶 `$top`），curl 串流寫暫存檔；一個 TDX 路徑一個檔，不整包讀進記憶體。
+  最大的檔是 TAO RouteFare 約 159 MB；階段三在主機上若抓不完（Q16）再加分頁，分頁時加 `$orderby`，合併後用主鍵去重並檢查總筆數。
+- **存檔**：`downloadLooksLikeJson` 檢查後改名，同鐵路。
+- **清單檔**：每個檔抓完就更新清單檔（sha1、內容指紋、大小、DataVersion、抓取時間、檢查時間）。
 
-驗收：首次建檔在主機上分次跑完；只改一個範圍的版本時只重抓那個範圍；請求紀錄（網址、狀態、大小、耗時、額度標頭）寫進更新紀錄。
+驗收：首次建檔在主機上分次跑完；只改一個範圍的版本時只重抓那個範圍；版本變了但內容指紋相同時不換檔、不重建；請求紀錄（網址、狀態、大小、耗時、額度標頭）寫進更新紀錄。
 
 ## 7. 抽取與中間檔
 
@@ -196,7 +202,7 @@ const TRANSPORTS = [
 
 只放公車的離線查詢資料（基礎資料與票價放同一個檔），和鐵路的 `rail.sqlite` 分開。每次由所有範圍的中間檔整份重建（`SqliteDao::rebuild`）。
 
-### 8.1 資料表（草案，欄位名等驗證時的實際回應確定）
+### 8.1 資料表（欄位名在實作時依實際回應確定）
 
 以 TDX 的 UID 當鍵。
 
@@ -205,33 +211,77 @@ const TRANSPORTS = [
 | `meta` | 資料版本、建檔時間、各範圍 DataVersion、中間檔格式版本 | 清單檔 |
 | `scope` | 範圍代碼、TDX 路徑、中文名 | 附錄 A 的資料檔 |
 | `operator` | 業者代碼、中英文名、電話 | Operator |
-| `route` | RouteUID、範圍、中英文名、起迄站名、票價說明、緩衝區說明、計費模組 | Route |
-| `subroute` | SubRouteUID、Direction、RouteUID、業者、中英文名 | Route、StopOfRoute |
-| `seq` | SubRouteUID、Direction、序號、StopUID、上下車限制 | StopOfRoute |
+| `route` | RouteUID、範圍、中英文名、起迄站名 | Route |
+| `subroute` | SubRouteUID、Direction、變體號、RouteUID、業者（共同經營時多個）、中英文名 | Route、StopOfRoute |
+| `seq` | SubRouteUID、Direction、變體號、序號（原值，不要求連號）、StopUID、上下車限制 | StopOfRoute |
 | `stop` | StopUID、StationID、中英文名、經緯度（乘 10 萬取整數） | StopOfRoute |
 | `stop_route` | StopUID → SubRouteUID、Direction、序號 | 由 `seq` 算出 |
-| `service` | 路線公告的服務類型原樣（例如平日、假日、特定日期），以及轉換規則所需的欄位 | Schedule（驗證後決定，Q13） |
-| `trip` | SubRouteUID、Direction、服務類型、起站發車時間、站間偏移樣式 | Schedule |
+| `service` | 服務日原樣：`ServiceDay` 的星期（7 個位元）、`NationalHolidays`、`ServiceTag`，以及 `SpecialDays`（日期或區間、`ServiceStatus`、`Description`） | Schedule |
+| `trip` | SubRouteUID、Direction、服務日、起站發車時間、站間偏移樣式（只有起站時間的路線沒有）、`TripID`、`IsLowFloor` | Schedule |
 | `offset` | 站間偏移樣式 | Schedule |
-| `freq` | SubRouteUID、Direction、服務類型、開始、結束、最短與最長間隔 | Schedule |
-| `quality` | 範圍、對象、旗標（無班表、時間格式錯、站序不連號等） | 建檔時產生 |
+| `freq` | SubRouteUID、Direction、服務日、開始、結束、最短與最長間隔 | Schedule |
+| `fare_*` | 票價：`fare_route`、`fare_section`、`fare_matrix`、`fare_raw`、`fare_text` | 見 8.2 節 |
+| `quality` | 範圍、對象、旗標（無班表、只有起站時間、單日班表、站序不連號、共同經營站序不同、票價對不到站序、計費方式改變等） | 建檔時產生 |
 
-時刻表照路線公告的方式存（D19）。查詢時依路線的服務類型，把星期或日期轉成對應的表；公告裡沒有的日期規則不自己推算。
+時刻表照路線公告的方式存（D19）。查詢時依路線的服務日，把星期或日期轉成對應的表；公告裡沒有的日期規則不自己推算。
+
+依 13.3 的實測定案（Melix 確認，2026-12-19）：
+
+- **共同經營**（Q9）：同一個 `SubRouteUID`＋`Direction` 有多筆時，站序相同的合併成一筆、業者記多個；站序不同的各存一個變體（變體號，以業者區分）並記品質旗標。
+- **站序**（Q9）：序號照原值存，查詢依序號排序、不要求連號；不連號記品質旗標。
+- **站牌**（Q15）：由 StopOfRoute 取得，不另外抓 Stop。
+- **只有起站時間的班表**（Q13；TPE、NWT、TAO、TNN、LIE、KIN，TXG 大多是）：只存、只顯示起站發車時間，不推算其他站。
+- **沒有班表**（Q10）：KHH 的 Schedule 0 筆，記「無班表」。
+- **KIN**：TDX 只給當天的班表（`ServiceDay` 是 null，`SpecialDays` 是當天）。把抓到的那天的班表當成 KIN 全部日子的班表，不分平假日（Melix 定案）；
+  建檔時忽略它的 `SpecialDays` 日期，並記品質旗標說明來源是單日班表。
 
 ### 8.2 票價模組（D20）
 
-每條路線依 RouteFare 的計費方式（FarePricingType）對到一個模組，查詢時依模組計算：
+只存全票（`TicketType` 1、`FareClass` 1；Melix 定案，2026-12-19）。三層的關聯：
 
-| 模組 | 計費方式 | 存法 |
-|---|---|---|
-| 段次 | FarePricingType 0 | 各站牌所屬的段次（分段點、緩衝區）＋各票種每段價格 |
-| 起迄 | FarePricingType 1 | 點對點，或相同價格連續的迄站合併成區段的矩陣 |
-| 計費站區間 | FarePricingType 2 | 計費站與區間價格 |
-| 註記 | 價格 -1、0 | -1 顯示「不提供售票」，0 照原值 |
+```
+設定檔 bus_fare.json（版控，人維護）
+  └ 每個範圍：資料來源（tdx／config）＋ 預設模組 ＋ 依路線編號（RouteUID）列出的例外路線與參數
+建檔：依設定產生「路線 → 模組」對照表 fare_route（每個子路線一筆，自動產生）
+  └ 依模組呼叫格式化函式，寫進該模組的資料表
+查詢：讀 fare_route 取得模組與參數 → 呼叫同一個模組的還原函式 → 回價格；查不到回 null
+```
 
-- 主管機關公告的計費規則（例如臺北市跨越分段點或緩衝區加收一段）屬官方規則，可以套用；規則依主管機關寫進版控的資料檔，不寫在程式裡。
-- 沒有票價資料的範圍回「無票價資料」，不推算。
-- 存哪些票種與身分：驗證後決定（Q12）。
+**設定檔** `server/libs/txapi/bus/data/bus_fare.json`（草稿已建立，2026-12-19）：
+
+- `tdx_pricing_type`：TDX 的 FarePricingType → 模組（0 `section`、1 `od`、2 `stage`）。
+- `scopes.<前三碼>.source`：
+  - `tdx`：各路線的模組由 RouteFare 決定。依 FarePricingType 對模組（範圍可用 `pricing_type` 覆蓋），`IsFreeBus` 且全部 0 元的歸 `free`，沒有票價內容的歸 `none`。
+    `expect` 列出預期的 FarePricingType；資料出現別的值時記品質旗標並在更新紀錄提示「計費方式可能改變」。
+  - `config`：不用 RouteFare。`default` 是整個範圍的模組與參數，`routes` 以 RouteUID 列出用其他模組的路線（`name` 是路線名稱，方便人看）。
+    RouteFare 若開始有資料，記品質旗標並提示改設定。
+- 每個 `config` 的模組都附 `ref`：價格的來源與日期（TDX 的官方說明原文，或 Melix 提供）。
+- 改計費方式時改這個檔並 commit；需要新的算法時新增模組。
+
+**模組**（名稱 → 格式化、還原函式與資料表的對照是 PHP 常數 `BUS_FARE_MODULES`）：
+
+| 模組 | 參數 | 存法（資料表） | 還原（查詢） | 使用者（2026-12-19） |
+|---|---|---|---|---|
+| `section` 段次 | 每段價格（tdx）或依段數的總價 `prices`（config）；分段點 `points`、緩衝區 `buffers` | `fare_section`：子路線、方向、分段點與緩衝區的站序範圍（TDX 的 `StopID`，或設定的站名，建檔時對到站序） | 依分段點與緩衝區規則算段數，取價格；沒有分段點資料（`points: null`）回 null | TPE、NWT、KIN（tdx）；TNN 10、11、32、98、101（config） |
+| `od` 起迄 | — | `fare_matrix`：站序矩陣 | 上下車站序查表 | TAO、KHH |
+| `stage` 計費站區間 | — | `fare_matrix`：站序矩陣（只有計費站），依 `FareName` 分票名 | 上下車站先對到計費站（規則寫資料檔），再查表；回各票名的價格 | 其他 14 個範圍與 THB |
+| `od_raw` 起迄原樣 | — | `fare_raw`：子路線、方向、起站與迄站的 `StopID`、價格 | 上下車站的 `StopID` 完全相同才回價格，否則 null | TXG |
+| `fixed` 固定票價 | `price` | 只在 `fare_route` 記參數 | 任何起迄都回這個價格 | KEE 15（Melix 提供）、LIE 15、TNN 19 條 18 |
+| `free` 免費 | — | 只在 `fare_route` 記模組 | 回 0 | TAO 46 條、NWT 348 條（tdx）；TNN H31、62（config） |
+| `none` 無票價資料 | — | 只在 `fare_route` 記模組 | 回 null | TNN 依里程計費 137 條、雙層巴士、「固定票價」沒寫金額；KHH 47、CYI 2、CYQ 2、PEN 1、THB 1 條（沒有票價內容） |
+
+站序矩陣（`od`、`stage` 共用）：
+
+- 起站、迄站都換成 StopOfRoute 的站序號；每個起站一列，迄站依站序只記價格改變的位置：`[迄站序, 價格, 迄站序, 價格, …, 最後迄站序]`，缺的迄站記 `null`。
+- 同一組起迄有兩筆不同價格的全票，兩個都存（例如 `"30/35"`，查詢回陣列；Melix 定案，2026-12-19）。`-1` 照存，查詢回 -1 由前端顯示「不提供售票」；`0` 照原值。
+- 共同經營時各家業者的站用不同 `StopID`、站序號一致，一筆票價的起站與迄站可能分屬不同業者的站序：依「起站業者>迄站業者」分組存，還原時各自取 `StopID`。
+- 對不到站序的起迄（站在別的子路線、環狀路線找不到迄站在後、沒有站序）存進 `fare_raw`，查詢方式同 `od_raw`，記品質旗標。
+
+其他：
+
+- 官方的票價說明原文（Route 的 `TicketPriceDescriptionZh/En`、`FareBufferZoneDescriptionZh/En`）另存 `fare_text`，給畫面顯示，不解析成價格。
+- 主管機關公告的計費規則（例如臺北市跨越分段點或緩衝區加收一段、計費站的上下車對應）屬官方規則，可以套用；規則寫進版控的資料檔，不寫在程式裡。
+- 查詢回 null 表示沒有票價，前端決定怎麼顯示；程式不推算票價。
 
 ## 9. 建檔、檢查、換上與換回
 
@@ -375,6 +425,55 @@ const TRANSPORTS = [
 | Q17 | 額度怎麼和鐵路、Proxy 使用者共用 | 已定案（D7）；階段三確認兩邊同時跑時每分鐘總數不超過上限 | — |
 | Q18 | TDX 的計次方式（分頁每頁算一次？有無每日總量） | 查 TDX 方案說明；Q3 記錄 `x-ratelimit` 標頭 | 每頁算一次 |
 
+### 13.3 實測結果（2026-12-19）
+
+用 `scripts/verify.mjs` 經 Proxy 打 153 次（全部沒有快取命中），中位數 0.8 秒、最長 4.5 秒。大小以 MB（10^6 位元組）計。
+
+| # | 結果 |
+|---|---|
+| Q1 | 不帶 `$top` 就回完整資料：TPE Route 416 筆，和 `$top=1000000` 相同；最大的 3 個 Schedule（THB 1724、NWT 976、TPE 590 筆）也相同 |
+| Q2 | 不帶 `$orderby` 的 `$skip=0`、`$skip=100` 和完整回應的順序一致，沒有重複 |
+| Q3 | 23 個範圍 × 5 個 API 只有 3 個失敗（見 Q11），其餘一次完整請求都成功。原始檔合計約 535 MB：RouteFare 315、Schedule 123、StopOfRoute 91、Route 5、Operator 0.1。最大的檔：TAO RouteFare 159（4.1 秒）、THB RouteFare 89、THB Schedule 62、KHH RouteFare 35、THB StopOfRoute 19 |
+| Q4 | `/v2/Bus/DataVersion/{範圍路徑}` 回 `{VersionID, UpdateTime, UpdateCheckTime}`，一個範圍一個版本，不分 API；回應標頭 `last-modified` 與 `UpdateTime` 相同 |
+| Q5 | 版本號屬於**資料提供者**（各筆的 `ProviderID`），不是範圍：提供者 010 同時涵蓋 THB 與 14 個縣市（KEE、HSZ、HSQ、MIA、CHA、NAN、YUN、CYI、CYQ、PIF、ILA、HUA、TTT、PEN），版本一起變。TPE 在 15:12 → 19:12 從 8586 變 8587、NWT 從 9056 變 9057，重抓後 Route、StopOfRoute、Schedule 的內容（不計 `UpdateTime`、`VersionID`）**一筆都沒變**：版本變了不代表資料變了。第 1、7 天的比對待補 |
+| Q7 | 每筆的 `VersionID` 等於該範圍當時的 DataVersion，`UpdateTime` 等於 DataVersion 的時間（整份一起換）；RouteFare、Operator 沒有 `VersionID`。不能代替 DataVersion，也不能判斷哪幾筆變了 |
+| Q8 | `Route.SubRoutes[]` 有 `SubRouteUID`、`Direction`、首末班時間，沒有 `RouteUID`（在外層 Route 上） |
+| Q9 | 同一個 `SubRouteUID`＋`Direction` 有多筆的：THB 79、CHA 8、ILA 5、NAN 4、PIF 2 組，**都是共同經營**：每家業者一筆，`Operators` 不同；THB 有 25 組連站序也不同。序號不連號（例如 1、2、3、5）：NWT 310、TPE 148、TNN 8、KHH 5、TXG 2、NAN 1 筆 |
+| Q10 | KHH Schedule 回 200 但 0 筆，沒有班表 |
+| Q11 | KEE、TNN、LIE 的 RouteFare 回 400（TDX 不提供）。另外 TXG 361 條只有 100 條有票價內容、KHH 301 條有 254 條、CYI、CYQ、PEN、THB 各有 1～2 條沒有 |
+| Q12 | 計費方式依範圍固定：0（`SectionFares`，段次）TPE、NWT、KIN；1（`ODFares`，起迄）TAO、TXG、KHH；2（`StageFares`，計費站區間）其他 14 個範圍。段次用 `BufferZones` 給段序、方向與緩衝區起迄 `StopID`；起迄用 `OriginStop`、`DestinationStop` 的 `StopID`；區間用 `OriginStage`、`DestinationStage` 的 `Sequence` 與 `StopID`。RouteFare 用 `RouteID`、`SubRouteID`（沒有 UID）。TAO 有 68.8 萬組起迄（全國 85.6 萬組）。價格 `-1`：THB 11,563、HUA 150、PIF 24 筆；`0`：TAO 66,453 筆（`IsFreeBus` 路線，另有 1 筆在非免費路線）、NWT 4,872、PIF 201、KIN 117。`TicketType` 1、2、3；`FareClass` 1、10 最普遍，TPE、NWT、KIN 另有 2、3、4、5、7、9；計費站區間的 `FareName` 形如「全票_不分時段_四排座」。`IsForAllSubRoutes` 全部是 0 |
+| Q13 | 星期在 `ServiceDay`（星期一到日各一個 0/1）。TPE、NWT 每個班次只標一個星期，另有 `Frequencys`（班距）。只有 TNN 有 `ServiceDay.NationalHolidays`（0/1），只有 TXG 有 `ServiceDay.ServiceTag`（平常日、節假日、春節、寒暑假、臨時調度）。`SpecialDays` 有三種：`{Dates[], ServiceStatus: 0, Description: "未營運"}`、`{DatePeriod{StartDate, EndDate}, ServiceStatus: 0, Description: "國定假日停駛"}`（提供者 010 的 12 個縣市與 THB，日期是近期的國定假日）、KIN 的 `{Dates: [當天], ServiceStatus: 1}`（`ServiceDay` 是 null，**只有當天的班表**）。TPE、NWT、TAO、TNN、LIE、KIN 的班次只有起站時間（`StopTimes` 只有 1 站），TXG 幾乎都只有起站；其他範圍有各站時間 |
+| Q15 | StopOfRoute 的 `StationID` 除了 LIE（0%）都有填；TPE Stop 28,782 筆，等於 TPE StopOfRoute 裡不重複的 `StopUID` 數 |
+| Q18 | 回應標頭 `x-ratelimit-limit-minute: 5` 與 `x-ratelimit-remaining-minute`（每個 token 每分鐘 5 次）；沒看到每日總量的標頭 |
+
+尚未完成：Q5 第 1、7 天（`verify.mjs fetch q5`、`q5d` 在之後幾天再跑）、Q14（4 週）、Q6、Q16、Q17（階段三）。
+
+### 13.4 定案（Melix 確認，2026-12-19；已寫進第 6、8、15 節）
+
+1. **不分頁**（Q1–Q3）：每個 TDX 路徑一次完整請求，串流寫檔。拿掉 `BUS_PAGE_SIZES`；階段三在主機上若抓不完最大的檔（TAO RouteFare 159 MB，Q16）再加分頁。
+2. **更新判斷**（Q4、Q5、Q7）：DataVersion 沒變的範圍跳過；變了就重抓該範圍的 Route、StopOfRoute、Schedule、Operator。
+   抓回來後算「去掉 `UpdateTime`、`VersionID` 的內容指紋」，和既有檔相同就不換原始檔、不重抽，只在清單檔記下新的 DataVersion，
+   這樣 mirror 不會因為版本號變了而重下載、資料庫也不重建。版本號屬於資料提供者，提供者 010 一變就是 15 個範圍一起重抓。
+3. **共同經營**（Q9）：子路線以 `SubRouteUID`＋`Direction` 為鍵；站序相同的多筆合併成一筆、業者記多個；站序不同的各存一個變體（以業者區分）並記品質旗標。
+   序號照原值存，查詢依序號排序、不要求連號；不連號記品質旗標。取代原本「重複取站數最多的」。
+4. **班表**（Q10、Q13）：存 `ServiceDay` 的星期、`NationalHolidays`、`ServiceTag` 與 `SpecialDays` 原樣（日期、區間、`ServiceStatus`、`Description`）；
+   只有起站時間的路線只顯示起站發車時間，不推算其他站。KHH 記「無班表」。KIN 只給當天的班表：**把抓到的那天的班表當成 KIN 全部日子的班表，不分平假日**（Melix 定案，2026-12-19）；建檔時忽略它的 `SpecialDays` 日期，並記品質旗標說明來源是單日班表。
+5. **票價**（Q11、Q12）：只存全票，模組與存法照 8.2 節（Melix 定案，2026-12-19）。RouteFare 以 `RouteID` 對路線（前三碼＋`RouteID` 等於 `RouteUID`，建檔時檢查，對不上的記品質旗標）。
+   原型（Node，scratch）逐筆格式化再還原，20 個有票價的範圍全部相符。只存全票時：起迄原樣約 40 MB，站序矩陣合計 4.66 MB（gzip 0.77 MB）；
+   其中 THB 2.58、TAO 1.21、KHH 0.33 MB，其他範圍都在 0.12 MB 以下。
+6. **不另外抓 Stop**（Q15）：站牌由 StopOfRoute 取得。
+
+TXG、TNN、KEE 的處理（Melix 定案，2026-12-19；設定見 8.2 節）：
+
+- KEE：基隆市公車全票固定 15 元，寫在設定檔，不用更新（Melix 提供）。
+- TXG：361 條只有 100 條有起迄票價，共 301 組。起迄站的 `StopID` 是 TXG 真的站牌，但屬於別的路線（例如 105 的票價用 45 路的「西屯健行路口」）；
+  依 `StationID`、站名、方向與順序找，沒有一組落在票價標示的路線上，92 筆找不到任何一條同時經過起迄兩站的路線。找不到對應方法，用 `od_raw` 原樣存。
+  另用 TDX 的站位資料反查（`verify.mjs fetch station --scopes=TXG`，2026-12-19）：Station API 6,783 個站位列出旗下站牌與路線（每個站位 1～62 個站牌），
+  票價的 323 個 `StopID` 都在裡面，`StopName` 也和站牌資料一致；StationGroup API 不接受 Taichung（400），改用 Station 的 `StationGroupID`。
+  把起迄站擴大到同站位、同站位群組的所有站牌後，對到票價標示路線的仍是 0 組；不限路線時，301 組只有 28 組有任何一條路線依序經過起迄兩站。
+  所以問題不在站牌 ID 的編碼，而是票價的路線標示與起迄組合對不上現行路網；站位關聯也對不到，維持 `od_raw`。
+- TNN：依官方的票價說明，19 條固定 18 元、5 條二段票（分段點站名都對得到站序；32 路沒有寫分段點，查詢回 null，之後補上分段點再計算）、2 條免費接駁，其他回 null。
+
 ## 14. 動態 API 參數規則（D13）
 
 放版控的資料檔 `server/libs/txapi/bus/data/bus_rt_rules.json`（TDX 改版時改這個檔並 commit），內容：
@@ -398,13 +497,12 @@ const TRANSPORTS = [
 
 | 名稱（暫定） | 內容 |
 |---|---|
-| `BUS_PAGE_SIZES` 或各 API 一項 | 分頁每頁筆數（驗證後決定；計畫建議的起始值：Route 1000、StopOfRoute 300、Schedule 100、RouteFare 200、Operator 1000） |
 | `BUS_SYNC_MAX_SECONDS` | 一次 `sync` 呼叫最多跑幾秒 |
 | `BUS_BUILD_MAX_DIFF_PERCENT` | 換上前各表筆數落差上限，預設 20 |
 | `BUS_LOG_KEEP` | 更新紀錄保留幾筆 |
 | `QUERY_MIRROR_IP_TIMES` | 既有項目，預設改為 400 |
 
-不新增目錄位置的設定（D10）。
+不新增目錄位置的設定（D10）。不分頁，所以沒有分頁筆數的設定（13.4）。票價的範圍與模組設定放版控的資料檔 `bus_fare.json`（8.2 節），不放 `config.json`。
 
 ## 16. agent 文件與腳本
 
@@ -461,4 +559,7 @@ const TRANSPORTS = [
 - 原始檔（第三方 2026-10-24 抓的 v2，Route＋StopOfRoute＋Schedule 合計）：臺北約 24 MB、新北約 24 MB、基隆約 9 MB、
   公路客運約 80 MB（其中 Schedule 約 61 MB）。其他 19 個範圍沒有數據。
 - 最小化後（用 2026-11-14 的 GTFS 全國檔算，不是 v2）：不含票價 JSON 約 18.6 MB、SQLite 約 20.9 MB；含成人全票 JSON 約 31.2 MB、SQLite 約 39.7 MB。
-- v2 最小化後的實際大小：階段二、三實測後補上。
+- v2 原始檔（2026-12-19 實測，Q3）：23 個範圍合計約 535 MB，RouteFare 315、Schedule 123、StopOfRoute 91、Route 5、Operator 0.1。
+  範圍別：THB 約 171（其中 RouteFare 89、Schedule 62）、TAO 約 171（其中 RouteFare 159）、TPE 約 26、NWT 約 27。
+- v2 最小化估算（2026-12-19 的原始檔只留查詢需要的欄位、精簡 JSON，不是 SQLite）：路線 0.4、站牌 12.0、站序 3.8、班表 10.0 MB，
+  不含票價約 26 MB；票價只留全票與半票約 55 MB，合計約 81 MB。SQLite 的實際大小在階段三補上。
