@@ -351,7 +351,7 @@ function transferEnsureGroups($wait = false)
         return ['rebuilt' => false, 'reason' => $c['reason']];
     }
     $hasGroups = is_file(TRANSFER_GROUPS_FILE);
-    if ($hasGroups && !$wait && function_exists('downloadSyncRunning') && downloadSyncRunning('tdx')) {
+    if ($hasGroups && !$wait && function_exists('downloadSyncRunning') && downloadSyncRunning('tdx', 'rail')) {
         return ['rebuilt' => false, 'reason' => 'download sync in progress; using old groups'];
     }
     if (!is_dir(TRANSFER_GEN_DIR)) {
@@ -464,7 +464,7 @@ function transferSendHelp()
     $md = <<<MD
 # /txapi/transfer：軌道轉乘
 
-臺鐵、高鐵、各捷運與輕軌轉乘的基礎資料：轉乘群組、路線與路線連結、車站搜尋。資料全部來自離線的 `sqlite/finder.sqlite`（見 `/txapi/finder`）與轉乘群組檔，不呼叫 TDX。
+臺鐵、高鐵、各捷運與輕軌轉乘的基礎資料：轉乘群組、路線與路線連結、車站搜尋。資料全部來自離線的 `sqlite/rail.sqlite`（見 `/txapi/finder`）與轉乘群組檔，不呼叫 TDX。
 轉乘查詢（路由、時刻表串接、RAPTOR 補充）在 `/txapi/app_trip`（`routes`、`journeys`，見 `/txapi/readme`）。
 
 | func | 用途 |

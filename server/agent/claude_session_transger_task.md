@@ -44,7 +44,7 @@
 - 改線上一律先備份（`dev_sync.php push` 會自動先備份），部署後用 `livecmp.php` 與回歸測試驗證
 - `dev_sync.php pull` 會把本機檔案換成線上版本：本機改了還沒部署的檔案會被蓋掉，pull 前先 `status`
 - pull 依開始時抓的檔案清單下載：pull 期間線上才改的檔案不會抓到，pull 完再 `status` 一次
-- pull 會保留線上的修改時間；沒保留的話，本機會以為離線資料比資料庫新而自己重建 finder.sqlite、transfer_runs，跟線上不再是同一份
+- pull 會保留線上的修改時間；沒保留的話，本機會以為離線資料比資料庫新而自己重建 rail.sqlite（舊名 finder.sqlite）、transfer_runs，跟線上不再是同一份
 - 停止背景程式不要用 `pkill -f <字串>`：會比對到自己的 shell 指令而把自己砍掉。用 `ps -eo pid,args | awk '/809[9]/'` 找到 pid 再 kill
 - 本機伺服器（`serve`）要用工具的背景執行啟動；在 shell 裡用 `( … & )` 起的會隨那次指令結束被收掉
 - 判斷本機伺服器有沒有在跑不要用 `ps | grep`（同樣會比對到自己），直接 `curl` 試 `/txapi/status`

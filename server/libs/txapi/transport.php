@@ -1,0 +1,102 @@
+<?php
+/**
+ * 運具（transport）：離線資料依交通工具分開存放、分開建資料庫。
+ *
+ * 資料來源（service，例如 tdx）與運具是兩個維度：鐵路與公車都是 TDX 的資料（service=tdx），
+ * 用 transport 區分。離線資料的 API（/txapi/download、/txapi/admin_download、/txapi/admin_download_to_sqlite）
+ * 一律要帶 transport：rail、bus 或 all（全部已提供的運具）；沒帶或值不對回 400。
+ *
+ * 這是架構面的對照（不是給人調整的設定），所以寫成 PHP 常數。新增運具時在 TRANSPORTS 加一列，
+ * 做好資料庫的建檔函式後登記到 TRANSPORT_DB_FUNCS，相關 API 就會開放。
+ *
+ * 各運具的路徑（資料根目錄底下，見 libs/env_path.php）：
+ *   download/tdx/<TDX 路徑>.json            原始檔；屬於哪個運具看 tdx_paths
+ *   download/tdx.<transport>.syncing        同步進行中的標記
+ *   sqlite/<db>.sqlite                      離線資料庫；換上新版時保留 <db>_backup、<db>_backup_old 兩份
+ */
+
+const TRANSPORTS = [
+    'rail' => ['db' => 'rail', 'tdx_paths' => ['/v2/Rail/', '/v3/Rail/'], 'title' => '軌道',     'core' => true],
+    'bus'  => ['db' => 'bus',  'tdx_paths' => ['/v2/Bus/'],               'title' => '公車客運', 'core' => false],
+];
+
+// 參數值 all：全部已提供的運具
+const TRANSPORT_ALL = 'all';
+
+// 各運具資料庫的處理函式（函式名稱）：狀態、確保最新（過期就重建）、整份重建。
+// 還沒做好的運具不列，相關 API 回 501「尚未提供」
+const TRANSPORT_DB_FUNCS = [
+    'rail' => ['status' => 'finderDbStatus', 'ensure' => 'finderDbEnsure', 'build' => 'finderDbBuild'],
+];
+
+/** 運具是否已提供（有資料庫的建檔函式） */
+function transportImplemented($t)
+{
+    return isset(TRANSPORT_DB_FUNCS[$t]);
+}
+
+/** 已提供的運具 */
+function transportImplementedList()
+{
+    return array_values(array_filter(array_keys(TRANSPORTS), 'transportImplemented'));
+}
+
+/** 參數可用的值（TRANSPORTS 的鍵＋all） */
+function transportValues()
+{
+    return array_merge(array_keys(TRANSPORTS), [TRANSPORT_ALL]);
+}
+
+/** TDX 路徑屬於哪個運具（看 tdx_paths 的開頭）；都不屬於回 null */
+function transportOfPath($path)
+{
+    foreach (TRANSPORTS as $t => $cfg) {
+        foreach ($cfg['tdx_paths'] as $prefix) {
+            if (strncmp((string) $path, $prefix, strlen($prefix)) === 0) {
+                return $t;
+            }
+        }
+    }
+    return null;
+}
+
+/** 運具的資料庫名稱（SqliteDao 用的名稱，sqlite/<名稱>.sqlite） */
+function transportDbName($t)
+{
+    return TRANSPORTS[$t]['db'];
+}
+
+/**
+ * 讀 transport 參數，回傳要處理的運具清單（all 展開成已提供的運具）。
+ * 沒帶或值不對回 400；指定了還沒提供的運具回 501。$allowAll＝false 時不接受 all（例如 rollback 一次只換一個）
+ */
+function transportParam($allowAll = true)
+{
+    $v = strtolower(trim((string) ($_GET['transport'] ?? '')));
+    $values = $allowAll ? transportValues() : array_keys(TRANSPORTS);
+    if ($v === '' || !in_array($v, $values, true)) {
+        sendJson(400, ['ok' => false, 'error' => $v === '' ? 'Missing transport' : 'Unknown transport: ' . $v,
+                       'transports' => $values,
+                       'hint' => 'transport 必帶：' . implode('、', array_keys(TRANSPORTS)) . ($allowAll ? '，或 all（全部已提供的運具）' : '')]);
+    }
+    if ($v === TRANSPORT_ALL) {
+        return transportImplementedList();
+    }
+    if (!transportImplemented($v)) {
+        sendJson(501, ['ok' => false, 'error' => 'Transport not available yet: ' . $v, 'message' => TRANSPORTS[$v]['title'] . '的離線資料尚未提供',
+                       'available' => transportImplementedList()]);
+    }
+    return [$v];
+}
+
+/** 參數原值（回應裡標示用）：rail、bus 或 all */
+function transportParamRaw()
+{
+    return strtolower(trim((string) ($_GET['transport'] ?? '')));
+}
+
+/** 呼叫運具資料庫的處理函式（$kind：status、ensure、build） */
+function transportDbCall($t, $kind, array $args = [])
+{
+    return call_user_func_array(TRANSPORT_DB_FUNCS[$t][$kind], $args);
+}

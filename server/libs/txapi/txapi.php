@@ -20,6 +20,7 @@ require_once __DIR__ . '/errors.php';         // 錯誤代碼表（APP_ERRORS）
 require_once __DIR__ . '/querylimit.php';     // 自訂查詢 API 的同一 IP 次數限制
 require_once __DIR__ . '/docs.php';           // readme、status
 require_once __DIR__ . '/agentguide.php';     // readme/agent、/llms.txt：給 AI agent 的查詢指引
+require_once __DIR__ . '/transport.php';      // 運具對照表（TRANSPORTS）與 transport 參數
 require_once __DIR__ . '/monitor.php';        // monitor（面板公開資料）
 require_once __DIR__ . '/download.php';       // download、admin_download
 require_once __DIR__ . '/finderdb.php';       // download → SQLite、admin_download_to_sqlite

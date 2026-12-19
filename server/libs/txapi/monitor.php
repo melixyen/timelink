@@ -41,11 +41,14 @@ function actionMonitor()
     if (function_exists('railCacheSummary')) {
         $out['cache'] = railCacheSummary(true);
     }
-    // 下載狀態（/panel/#/download）
+    // 下載狀態（/panel/#/download）：依運具分開（download.rail、download.bus…），只列已提供的運具
     if (function_exists('downloadListData')) {
-        $d = downloadListData('tdx');
-        unset($d['ok'], $d['action']);
-        $out['download'] = $d;
+        $out['download'] = [];
+        foreach (transportImplementedList() as $t) {
+            $d = downloadListData('tdx', [$t]);
+            unset($d['ok'], $d['action']);
+            $out['download'][$t] = $d;
+        }
     }
     // SQLite 與下載資料是否完整（/panel/#/download）；finder 各功能與資料表的明細改在後臺 /txapi/admin_finder
     if (function_exists('finderStatus')) {

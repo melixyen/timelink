@@ -165,15 +165,15 @@ function adminSetupChecklist()
         $dlDone ? '查詢需要的 TDX 靜態資料都已下載'
                 : ($keys ? '還缺 ' . $missing . ' 個檔案。重複呼叫同步直到 done=true（每分鐘最多 3 次 TDX 呼叫，全部約需 20 分鐘以上）；完成時自動建立查詢資料庫'
                          : '要先設定 TDX 金鑰'),
-        $dlDone || !$keys ? [] : ['api' => '/txapi/admin_download/sync?service=tdx', 'cli' => $pipeline . ' download']);
+        $dlDone || !$keys ? [] : ['api' => '/txapi/admin_download/sync?service=tdx&transport=rail', 'cli' => $pipeline . ' download --transport=rail']);
 
     // 6. 查詢資料庫
     $db = $fs ? $fs['sqlite'] : ['exists' => false, 'fresh' => false];
     $dbOk = $db['exists'] && $db['fresh'];
-    $add('finder_db', '查詢資料庫 sqlite/finder.sqlite', $dbOk ? 'ok' : ($dlDone ? 'todo' : 'wait'),
+    $add('finder_db', '查詢資料庫 sqlite/rail.sqlite', $dbOk ? 'ok' : ($dlDone ? 'todo' : 'wait'),
         $dbOk ? '已建立且是最新' . (!empty($db['built_at']) ? '（' . $db['built_at'] . '）' : '')
               : ($dlDone ? ($db['exists'] ? '資料庫比下載資料舊，重建一次' : '還沒建立，建立一次') : '下載完成時會自動建立'),
-        $dbOk || !$dlDone ? [] : ['api' => '/txapi/admin_download_to_sqlite/build']);
+        $dbOk || !$dlDone ? [] : ['api' => '/txapi/admin_download_to_sqlite/build?transport=rail']);
 
     // 7. 轉乘群組、連結、里程
     $gen = function_exists('transferGeneratedFiles') ? transferGeneratedFiles() : [];
@@ -189,7 +189,7 @@ function adminSetupChecklist()
         $count[$it['status']]++;
     }
     return ['done' => $count['todo'] === 0 && $count['wait'] === 0, 'count' => $count, 'items' => $items,
-            'note' => '離線資料之後也要定期更新：重跑 pipeline.php download groups（資料沒變會自動跳過）'];
+            'note' => '離線資料之後也要定期更新：重跑 pipeline.php download groups --transport=rail（資料沒變會自動跳過）'];
 }
 
 /**

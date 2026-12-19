@@ -95,6 +95,9 @@ MD;
     $fullTimes = (int) QUERY_FULL_SEARCH_IP_TIMES;
     $mirrorSec = (int) QUERY_MIRROR_IP_SECONDS;
     $mirrorTimes = (int) QUERY_MIRROR_IP_TIMES;
+    $railFiles = count(downloadCatalog('tdx', ['rail']));
+    $transportValues = implode('、', array_map(function ($v) { return '`' . $v . '`'; }, transportValues()));
+    $transportDbs = implode('、', array_map(function ($t) { return '`' . $t . '`→`sqlite/' . TRANSPORTS[$t]['db'] . '.sqlite`'; }, array_keys(TRANSPORTS)));
     $dlSec = (int) QUERY_DOWNLOAD_IP_SECONDS;
     $dlTimes = (int) QUERY_DOWNLOAD_IP_TIMES;
     $cfgTable = docsConfigTable();
@@ -242,13 +245,15 @@ https://{$host}/panel/
 
 ```
 GET https://{$host}/txapi/download                                         說明（Markdown）
-GET https://{$host}/txapi/download/list?service=tdx                   可下載清單（JSON）
-GET https://{$host}/txapi/download/download?service=tdx&path=/v2/Rail/TRA/Station   下載檔案
+GET https://{$host}/txapi/download/list?service=tdx&transport=rail                   可下載清單（JSON）
+GET https://{$host}/txapi/download/download?service=tdx&transport=rail&path=/v2/Rail/TRA/Station   下載檔案
 ```
 
 把 TDX 的完整靜態資料存到伺服器、以檔案下載提供，目錄結構對應 API 路徑（`download/tdx/v2/Rail/TRA/Station.json`）。
-範圍為軌道轉乘查詢所需的最小基礎資料：臺鐵、高鐵、臺北捷運、新北捷運（環狀線、三鶯線、淡海輕軌、安坑輕軌）、
-機場捷運、臺中捷運、高雄捷運與輕軌的車站、路線、站序與里程、轉乘、定期時刻，與捷運站間行駛時間，共 52 個檔案（約 18 MB）。
+`service` 是資料來源（`tdx`），`transport` 是運具（{$transportValues}；`all`＝全部已提供的運具），除了說明以外都**必帶**，
+沒帶回 400（2026-12 起；舊的呼叫方式要補上）。各運具的原始檔目錄、同步標記與離線資料庫分開（{$transportDbs}），互不干擾。
+鐵路的範圍為軌道轉乘查詢所需的最小基礎資料：臺鐵、高鐵、臺北捷運、新北捷運（環狀線、三鶯線、淡海輕軌、安坑輕軌）、
+機場捷運、臺中捷運、高雄捷運與輕軌的車站、路線、站序與里程、轉乘、定期時刻，與捷運站間行駛時間，共 {$railFiles} 個檔案。
 能由其他項目推導的 API 不下載，推導方式、分組與清單見 `/txapi/download` 的說明；同步在後臺 `/txapi/admin_download`（`func=sync`，分批進行）。
 
 ### `/txapi/finder` — 靜態資料查詢（讀取）
@@ -263,8 +268,8 @@ GET https://{$host}/txapi/finder/metro_travel_time?from=TRTC-BL12&to=TRTC-BL01  
 GET https://{$host}/txapi/finder/metro_trip_time?from=TRTC-BL12&to=TRTC-BL05&week=1  捷運兩站間每班的出發與抵達時刻
 ```
 
-只從 SQLite 資料庫（`sqlite/finder.sqlite`，由 download 的檔案轉成）檢索，不讀 JSON、不呼叫 TDX、不消耗額度。
-每個 func 登記它查詢的資料表，執行前先確認資料表是最新，來源檔有更新就先重建再查詢；下載資料不完整時回 503 與缺少的 path。
+只從 SQLite 資料庫（`sqlite/rail.sqlite`，由 download 的檔案轉成）檢索，不讀 JSON、不呼叫 TDX、不消耗額度。
+每個 func 登記它查詢的資料表，執行前先確認資料表是最新，來源檔有更新就先重建再查詢（下載同步進行中、或換回上一版後除外：先用現有的資料庫，同步完成或手動 `build` 時才重建）；下載資料不完整時回 503 與缺少的 path。
 臺鐵、高鐵、捷運的時刻整理成同一種格式（以臺鐵 v3 欄位為基底，所有欄位一律存在、沒有值為空字串）。
 車站時刻每筆帶 `TrainKey`，可再用 `rail_train_time&key=` 查該班列車；捷運沒有車次資料，列車查詢回空陣列。
 
@@ -288,16 +293,21 @@ GET https://{$host}/txapi/transfer/stations?q=台北                            
 - 上限設定在 `custom/libs/config.json`（`QUERY_RATE_LIMIT_PER_MINUTE`、`QUERY_RATE_LIMIT_PER_HOUR`、`QUERY_MAX_RANGE_MINUTES`）
 - 錯誤回應帶 `errorCode`、`errorName`、`errorMsg`，以及代入訊息的值 `errorVars`（物件，例 `{"limit": 30, "retry": 12}`；前端可依 `errorCode` 用自己的語言組訊息）；代碼表 `GET https://{$host}/txapi/errors`（`libs/txapi/errors.php` 的 `APP_ERRORS`）
 
-### `/txapi/admin_download_to_sqlite` — finder 資料庫狀態與重建（後臺）
+### `/txapi/admin_download_to_sqlite` — 各運具離線資料庫的狀態、重建與換回（後臺）
 
 ```
-GET  https://{$host}/txapi/admin_download_to_sqlite                 狀態（讀取權限）
-POST https://{$host}/txapi/admin_download_to_sqlite/build      重建（寫入權限）
+GET  https://{$host}/txapi/admin_download_to_sqlite/status?transport=rail     狀態與備份（讀取權限）
+POST https://{$host}/txapi/admin_download_to_sqlite/build?transport=rail      重建（寫入權限）
+POST https://{$host}/txapi/admin_download_to_sqlite/rollback?transport=rail   換回上一版（寫入權限）
 ```
 
-把 download 的最新內容整份轉成 SQLite（先寫暫存檔，完成後一次取代舊檔，查詢中的請求不受影響）。
+`transport` 必帶（{$transportValues}；`rollback` 一次只能一個運具，不接受 `all`）。帶一個運具時回應格式同以往，`all` 時 `status`、`rebuilt` 依運具分開。
+把 download 的最新內容整份轉成該運具的 SQLite（先寫暫存檔，完成後一次取代舊檔，查詢中的請求不受影響）。
+換上新版時保留上兩份：`sqlite/<db>_backup.sqlite`（上一版）、`sqlite/<db>_backup_old.sqlite`（上上版）。
+`rollback` 把上一版換成現用的、現用的變成上一版（再呼叫一次就換回來）；換回後來源檔有變也不自動重建，直到下一次 `build`
+（`status` 的 `pinned` 記著換回的時間與版本）。鐵路的轉乘群組、連結與里程不跟著換回（另有 `admin_transfer` 的歷史版本）。
 下載清單任何一項缺檔或不是合法 JSON 就回 409 與缺少的 `missing[].path`，不寫入。
-`admin_download` 的 `func=sync` 全部完成時也會自動更新（資料沒變就不重建）。狀態見 `/txapi/finder/list`。
+`admin_download` 的 `func=sync` 該運具全部完成時也會自動更新（資料沒變就不重建）。鐵路的狀態也見 `/txapi/finder/list`。
 
 ### `/txapi/admin_sqlite` — SQLite 資料庫唯讀瀏覽（後臺）
 
@@ -462,8 +472,8 @@ TRA-0950.TRA.local.TRA-1000.TRA.express.TRA-3300                                
 | `admin_accounts` | `users`、`roles`、`routes`、`logs`、`tokens`；`user_create`、`user_update`、`user_delete`、`role_create`、`role_update`、`role_delete`、`token_revoke` | 帳號、角色與權限、登入紀錄（時間、IP）、所有 PAT |
 | `admin_settings` | `view`、`checklist`；`save`（POST changes）、`download`（POST，整包 custom/） | 設定管理：檢視、初始化檢查清單（新主機上線的步驟與下一步）、項目編輯器、整包下載（不提供上傳，請用 FTP） |
 | `admin_cache` | `summary`、`purge` | 見上方 |
-| `admin_download` | `sync`、`prune`、`refresh`、`mirror` | 見 `/txapi/download` 說明（`mirror`：讀取權限，主機上已存檔的清單與檔案，給本機新環境同步離線資料） |
-| `admin_download_to_sqlite` | `status`、`build` | 見上方 |
+| `admin_download` | `sync`、`prune`、`refresh`、`mirror`（都要帶 `service=tdx`、`transport`） | 見 `/txapi/download` 說明（`mirror`：讀取權限，主機上已存檔的清單與檔案，給本機新環境同步離線資料） |
+| `admin_download_to_sqlite` | `status`、`build`、`rollback`（都要帶 `transport`） | 見上方 |
 | `admin_transfer` | `build_groups`、`history`、`restore` | 轉乘群組產生、產生檔舊版與換回。`transfer_seed.json` 改過（雜湊與上次重建不同）、或下載／同步了新的離線資料時，第一次查詢會自動重建轉乘群組與里程（不必手動 `build_groups`） |
 | `admin_finder` | `status`；其餘同 `/txapi/finder` 的查詢 | 面板「查詢功能」（`admin_finder`）、「查詢測試」（`admin_finder_try`） |
 | `admin_traffic` | `list`、`ip`、`blocks`；`block`、`unblock`（POST） | 各 IP 的請求頻率與總量（保留 {$trafficDays} 天）、封鎖與解鎖；被封鎖的 IP 回 403（40303），已登入或帶 PAT 的請求除外 |

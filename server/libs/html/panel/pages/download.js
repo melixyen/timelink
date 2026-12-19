@@ -29,7 +29,8 @@ export default {
 .missing li { overflow-wrap: anywhere; }
 `,
   computed: {
-    dl() { return this.store.data && this.store.data.download; },
+    // 依運具分開（download.rail、download.bus…）；這一頁目前只顯示鐵路，運具分頁在公車階段加
+    dl() { return this.store.data && this.store.data.download && this.store.data.download.rail; },
     fd() { return this.store.data && this.store.data.finder; },
     items() { return (this.dl && this.dl.items) || []; },
     groups() {

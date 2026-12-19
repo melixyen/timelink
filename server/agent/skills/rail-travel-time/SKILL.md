@@ -249,7 +249,7 @@ API 輸出為 `ArrivalTimeSource`／`DepartureTimeSource`：
 ## 更新流程
 
 1. **看現況**（不消耗 TDX 額度）：
-   `/txapi/ratelimit`、`/txapi/download/list?service=tdx`、`/txapi/finder/list`、
+   `/txapi/ratelimit`、`/txapi/download/list?service=tdx&transport=rail`、`/txapi/finder/list`、
    `/txapi/finder/metro_travel_time?system=<SYS>`（看 `storage[]`）
 2. **確認 TDX 支援範圍**（需要時）：透過 proxy 每次 `$top=1`，**每分鐘不超過 `DOWNLOAD_MAX_PER_MINUTE` 次**。
    S2STravelTime 打不支援的代碼（例如 `NTDLRT`）會回 400 並列出全部支援的系統。
@@ -260,8 +260,8 @@ API 輸出為 `ArrivalTimeSource`／`DepartureTimeSource`：
    - 結構或規則有變：`FINDERDB_SCHEMA_VERSION` + 1
 3. **部署**：先備份再上傳改過的檔案（方式見 `custom/agent/` 的私密筆記）；密碼、PAT 向使用者取得或照筆記的位置讀，不寫進進版控的檔案。
    下載清單多了項目而檔案還沒下載時 finder 會回 503，所以部署後**立刻**同步
-4. **同步**：`/txapi/admin_download/sync?service=tdx[&category=traveltime|timetable][&force=1]`，
-   依 `next_in` 呼叫 `continue` 網址直到 `done: true`；完成時自動重建 SQLite（或 `/txapi/admin_download_to_sqlite/build`），接著重建轉乘群組、里程（回應的 `groups`；見 data-pipeline）
+4. **同步**：`/txapi/admin_download/sync?service=tdx&transport=rail[&category=traveltime|timetable][&force=1]`，
+   依 `next_in` 呼叫 `continue` 網址直到 `done: true`；完成時自動重建 SQLite（或 `/txapi/admin_download_to_sqlite/build?transport=rail`），接著重建轉乘群組、里程（回應的 `groups`；見 data-pipeline）
 5. **驗證**：重新產生上方兩張表並比對；看建置回應的 `rebuilt.filled`（哪些路線、車站用了非真實資料）；
    必要時用 `scripts/` 的獨立程式重算，真實資料的部分應與 API 完全相同
 6. **改演算法時的回歸測試**：改之前先把 `metro_travel`、`metro_travel_od`、`metro_group`（含每組班次數）、`metro_travel_set`

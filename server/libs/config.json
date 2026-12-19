@@ -111,8 +111,8 @@
         "QUERY_MIRROR_IP_TIMES": {
             "group": "查詢限制",
             "level": "public",
-            "default": 200,
-            "desc": "admin_download/mirror 同一 IP 在 QUERY_MIRROR_IP_SECONDS 秒的時間窗內最多呼叫幾次（清單 1 次＋每個檔案 1 次；全新環境同步一次約 60 次）。0＝不限制"
+            "default": 400,
+            "desc": "admin_download/mirror 同一 IP 在 QUERY_MIRROR_IP_SECONDS 秒的時間窗內最多呼叫幾次（清單 1 次＋每個檔案 1 次；全新環境同步一次＝各運具下載清單的檔案數＋清單次數，公車加入後原始檔、中間檔都要算）。0＝不限制"
         },
         "QUERY_DOWNLOAD_IP_SECONDS": {
             "group": "查詢限制",
@@ -124,7 +124,7 @@
             "group": "查詢限制",
             "level": "public",
             "default": 200,
-            "desc": "download/download 同一 IP 在 QUERY_DOWNLOAD_IP_SECONDS 秒的時間窗內最多下載幾次（每個檔案 1 次；整批下載一次約 60 次）。0＝不限制"
+            "desc": "download/download 同一 IP 在 QUERY_DOWNLOAD_IP_SECONDS 秒的時間窗內最多下載幾次（每個檔案 1 次；整批下載一次＝下載清單的檔案數）。0＝不限制"
         },
         "QUERY_MAX_RANGE_MINUTES": {
             "group": "查詢限制",
@@ -439,7 +439,7 @@
             "group": "TDX 呼叫",
             "level": "admin",
             "default": 3600,
-            "desc": "離線資料同步進行中的標記（download/tdx.syncing）多久沒更新就視為同步已放棄（秒）。標記有效時查詢不自動重建轉乘群組，避免用新舊混雜的資料重建；同步完成時會自動重建"
+            "desc": "離線資料同步進行中的標記（download/tdx.<transport>.syncing，每個運具一個）多久沒更新就視為同步已放棄（秒）。標記有效時查詢不自動重建離線資料庫與轉乘群組（先用現有的），避免用新舊混雜的資料重建；同步完成時會自動重建"
         },
         "DOWNLOAD_MAX_AGE": {
             "group": "TDX 呼叫",

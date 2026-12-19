@@ -122,8 +122,9 @@ const TRANSPORTS = [
 | 清理（prune） | 只掃該運具 `tdx_paths` 的子目錄（現在會掃整個 `download/tdx/`，公車檔會被當成清單外的檔案刪掉） |
 | 同步標記 | `download/tdx.syncing` → `download/tdx.<transport>.syncing`。鐵路轉乘群組「同步中不自動重建」只看 `rail` 的標記；`pipeline.php mirror` 一起改 |
 | mirror 上限 | `QUERY_MIRROR_IP_TIMES` 預設 200 → 400 |
-| 資料庫備份 | 換上新版時保留上兩份（D12），共用機制，所有運具都適用；新增 `rollback` |
-| 監控資料 | `/txapi/monitor` 的下載狀態按運具分開 |
+| 資料庫備份 | 換上新版時保留上兩份（D12），共用機制（`SqliteDao::rebuild` 的 `backup` 選項、`SqliteDao::rollback`），所有運具都適用；新增 `rollback`（第 9 節） |
+| 運具的資料庫函式 | `transport.php` 的 `TRANSPORT_DB_FUNCS` 登記各運具的 `status`、`ensure`、`build` 函式；沒登記的運具回 501「尚未提供」，登記後相關 API 就開放 |
+| 監控資料 | `/txapi/monitor` 的 `download` 改成依運具分開（`download.rail`…）；`/panel/#/download` 暫時只顯示 `rail`，運具分頁在階段五 |
 | `pipeline.php` | 加 `--transport=rail|bus|all`（必帶）；`--build` 照 transport 建對應的資料庫 |
 | 提示文字 | `admin/settings.php` 初始化清單、`finder.php`、`finderdb.php` 錯誤提示裡的網址加上 `transport=rail` |
 
@@ -243,6 +244,10 @@ const TRANSPORTS = [
 | 5 記錄 | 各範圍版本、請求次數、耗時、各表筆數差異寫進更新紀錄 | — |
 
 `rollback` 把 `_backup` 換回現用，現用的改成 `_backup`。換上與換回都用 rename，查詢中的連線照常完成。
+換上前另存現用的那一份用硬連結（不行才複製），現用的檔案一直都在，查詢不會碰到沒有檔案的空窗。
+換回後寫入 `sqlite/<db>.pinned.json`（換回時間、前後兩版的 `_built_at`），有這個檔時來源檔有變也不自動重建（結構版本改了、缺表時仍會重建），
+直到下一次 `build` 成功才刪除；`status` 的 `pinned` 顯示這個紀錄。`rollback` 一次只能指定一個運具，不接受 `all`。
+鐵路的轉乘群組、連結與里程不跟著換回（另有 `admin_transfer` 的歷史版本）。
 
 驗收：重建期間查詢讀到的是舊版完整資料；故意給壞檔時保留舊版；`rollback` 後查得到上一版資料。
 

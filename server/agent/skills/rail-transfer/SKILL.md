@@ -18,7 +18,7 @@ description: 本站 軌道轉乘的資料與演算法——轉乘群組 Transfer
 | `data/transfer_seed.json` | 人工補充：TDX 沒有的跨系統群組、railtime／rocptx 步行分鐘、同站換車分鐘、群組代碼的漢語拼音、設定 |
 | `custom/libs/txapi/transfer/data/transfer_groups.json` | 產生結果（給其他專案用的完整陣列，`/txapi/transfer/groups?raw=1` 下載） |
 
-查詢只讀 `sqlite/finder.sqlite` 與 `transfer_groups.json`，不呼叫 TDX。
+查詢只讀 `sqlite/rail.sqlite` 與 `transfer_groups.json`，不呼叫 TDX。
 
 ## 使用者指定的規則（2026-10）
 
@@ -83,7 +83,7 @@ description: 本站 軌道轉乘的資料與演算法——轉乘群組 Transfer
      下載同步完成（admin_download/sync 在 done 時、mirror --build：transferEnsureGroups(true)，排隊並在這次做完）、
      func=build_groups（排隊；preview 不寫檔不鎖）。拿到鎖後重新檢查（讀最新紀錄檔、重算簽章），別人剛建好就不再做。
      同一個行程拿著鎖時不再檢查、也不能重入（避免產生器讀到 transferLoadGroups 時在鎖裡等同一把鎖）
-   - 下載同步進行中（`download/tdx.syncing`，downloadSyncRunning；分批 sync 與 mirror 都會建立）且有舊群組時，查詢不重建：
+   - 下載同步進行中（`download/tdx.rail.syncing`，downloadSyncRunning；分批 sync 與 mirror 都會建立）且有舊群組時，查詢不重建：
      新舊資料混在一起時偵測到的轉乘連結會永久留在 transfer_links.json（只增不減），舊版紀錄（TRANSFER_HISTORY_KEEP 份）也會被中間版本擠掉。
      同步完成時刪除標記並重建；中途放棄的標記超過 `DOWNLOAD_SYNC_MARK_EXPIRE` 秒沒更新就失效
    - 寫入失敗（產生檔、紀錄檔）丟例外，不會被當成「內容沒變」而把紀錄檔記成最新；失敗時用舊群組、記 error_log，
