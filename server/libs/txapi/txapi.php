@@ -24,6 +24,11 @@ require_once __DIR__ . '/transport.php';      // 運具對照表（TRANSPORTS）
 require_once __DIR__ . '/monitor.php';        // monitor（面板公開資料）
 require_once __DIR__ . '/download.php';       // download、admin_download
 require_once __DIR__ . '/finderdb.php';       // download → SQLite、admin_download_to_sqlite
+require_once __DIR__ . '/bus/busjson.php';    // 公車：串流讀大型 JSON、內容指紋
+require_once __DIR__ . '/bus/busfare.php';    // 公車：票價模組（格式化、還原）
+require_once __DIR__ . '/bus/busextract.php'; // 公車：原始檔 → 中間檔
+require_once __DIR__ . '/bus/busdb.php';      // 公車：離線資料庫 bus.sqlite 的建檔、檢查、狀態
+require_once __DIR__ . '/bus/busdownload.php'; // 公車：DataVersion 檢查、內容指紋、清單檔、mirror 附加檔
 require_once __DIR__ . '/finder.php';         // finder
 require_once __DIR__ . '/sqlitebrowse.php';   // admin_sqlite（唯讀瀏覽）
 require_once __DIR__ . '/transfer/transfer.php';   // transfer、admin_transfer

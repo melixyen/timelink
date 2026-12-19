@@ -13,8 +13,9 @@ description: 本站的資料更新流程：離線資料下載（TDX 同步、重
 
 ## 運具（transport）
 
-離線資料依運具分開：`rail`（軌道，`download/tdx/v2/Rail/`、`v3/Rail/` → `sqlite/rail.sqlite`）、`bus`（公車客運，`download/tdx/v2/Bus/` → `sqlite/bus.sqlite`，
-階段三之前尚未提供）。對照表是 `libs/txapi/transport.php` 的 `TRANSPORTS`。資料來源還是 `service=tdx`，運具用 `transport` 區分。
+離線資料依運具分開：`rail`（軌道，`download/tdx/v2/Rail/`、`v3/Rail/` → `sqlite/rail.sqlite`）、`bus`（公車客運，`download/tdx/v2/Bus/`
+→ 中間檔 `download/tdx.extract/bus/` → `sqlite/bus.sqlite`）。對照表是 `libs/txapi/transport.php` 的 `TRANSPORTS`。資料來源還是 `service=tdx`，運具用 `transport` 區分。
+公車的更新規則（DataVersion、內容指紋、票價、建檔檢查）見 [bus-data](../bus-data/SKILL.md)。
 
 - 2026-12 起 `download`、`mirror` 階段**必帶** `--transport=rail|bus|all`（API 必帶 `transport=`），沒帶就停（API 回 400）；`all` 是全部已提供的運具
 - 各運具的原始檔目錄、同步標記（`download/tdx.<transport>.syncing`）、資料庫與備份分開，同步公車不會擋到鐵路、清理鐵路不會刪到公車
@@ -24,6 +25,7 @@ description: 本站的資料更新流程：離線資料下載（TDX 同步、重
 
 ```
 TDX_BASE=https://<本站> TDX_PAT=<後臺 PAT> php agent/skills/data-pipeline/scripts/pipeline.php download --transport=rail          # 只下載鐵路
+TDX_BASE=https://<本站> TDX_PAT=<後臺 PAT> php agent/skills/data-pipeline/scripts/pipeline.php download --transport=bus           # 只更新公車（先查版本，有變才抓）
 TDX_BASE=https://<本站> TDX_PAT=<後臺 PAT> php agent/skills/data-pipeline/scripts/pipeline.php groups                             # 只重建轉乘群組與里程
 TDX_BASE=https://<本站> TDX_PAT=<後臺 PAT> php agent/skills/data-pipeline/scripts/pipeline.php download groups --transport=rail   # 先下載，完成後接著重建轉乘群組
 TDX_BASE=https://<線上主機> TDX_PAT=<後臺 PAT> php agent/skills/data-pipeline/scripts/pipeline.php mirror --transport=all --build # 本機：同步線上的離線資料並重建本機資料庫
@@ -37,8 +39,8 @@ TDX_BASE=https://<線上主機> TDX_PAT=<後臺 PAT> php agent/skills/data-pipel
 | `--base=URL` | 網站，預設環境變數 `TDX_BASE`，再沒有用 `http://localhost` |
 | `--key=PAT` | 後臺 PAT；建議用環境變數 `TDX_PAT`，不留在命令列歷史 |
 | `--max-minutes=N` | 整個流程最多跑幾分鐘，預設 180；超過就停，進度留在網站上，下次接著做 |
-| `--build` | mirror：同步完立刻重建本機該運具的離線資料庫（鐵路 `sqlite/rail.sqlite`，再加轉乘群組；不加時第一次查詢自動重建） |
-| `--prune` | mirror：刪掉本機該運具目錄（鐵路是 `download/tdx/v2/Rail/`、`v3/Rail/`）裡主機清單沒有的檔案；其他運具的檔案不動 |
+| `--build` | mirror：同步完立刻重建本機該運具的離線資料庫（鐵路 `sqlite/rail.sqlite`，再加轉乘群組；公車 `sqlite/bus.sqlite`；不加時第一次查詢自動重建） |
+| `--prune` | mirror：刪掉本機該運具目錄（鐵路是 `download/tdx/v2/Rail/`、`v3/Rail/`；公車是 `download/tdx/v2/Bus/` 與中間檔目錄 `download/tdx.extract/bus/`）裡主機清單沒有的檔案；其他運具的檔案不動 |
 | `--dry-run` | mirror：只列出要下載、要刪除的檔案，不寫入 |
 | `--dir=PATH` | mirror：本機資料根目錄，預設 `libs/env_path.php` 的 `appEnvPath()`（`--build` 只能用預設） |
 
@@ -55,6 +57,9 @@ TDX_BASE=https://<線上主機> TDX_PAT=<後臺 PAT> php agent/skills/data-pipel
 ```
 
 - 哪些檔案、多久更新一次：`libs/txapi/download.php` 的下載清單（`/txapi/download/list?service=tdx&transport=rail` 可看）
+- 公車不看存檔天數：先查各範圍的 DataVersion（一次請求算一項），版本變了才重抓，內容指紋相同就不換檔；票價只在 `category=fare` 時抓。
+  全部完成時抽取有變的範圍、整份重建 `sqlite/bus.sqlite`，檢查沒過不換上（細節見 [bus-data](../bus-data/SKILL.md)）
+- 只想看這次要做什麼：`sync` 加 `dry_run=1`（不向 TDX 取得）
 - 只想重建資料庫：`/txapi/admin_download_to_sqlite/build?transport=rail`（後臺寫入權限）
 - 換上新版時保留上兩份（`sqlite/rail_backup.sqlite`、`rail_backup_old.sqlite`）。新資料有問題時 `/txapi/admin_download_to_sqlite/rollback?transport=rail`
   換回上一版（再呼叫一次換回來）；換回後來源檔有變也不自動重建，修好資料後 `build` 才換上新版。轉乘群組不跟著換回（用 `admin_transfer` 的歷史版本）
@@ -73,13 +78,16 @@ GET /txapi/admin_download/mirror?service=tdx&transport=all（Authorization: Bear
   └─ 本機沒有、或大小／sha1 不同的才下載：GET …/mirror?service=tdx&transport=all&path=<path>（只給既有存檔，不會讓主機向 TDX 下載、不耗額度）
        ├─ 先寫 .part，sha1 與標頭 X-Mirror-Sha1 相符才改名；mtime 設成主機的 X-Mirror-Mtime
        └─ 存到本機資料根目錄的 download/tdx/（appEnvPath()，網站根目錄的 env_path.php 可以改位置）；只接受這次運具目錄底下的路徑
---build：在本機載入網站程式，各運具跑一次資料庫的 ensure（鐵路 finderDbEnsure()），依新的來源檔重建 sqlite/rail.sqlite 等（來源檔 mtime、大小沒變就不重建）
+--build：在本機載入網站程式，各運具跑一次資料庫的 ensure（鐵路 finderDbEnsure()、公車 busDbEnsure()），依新的來源檔重建
+         sqlite/rail.sqlite、bus.sqlite（鐵路看來源檔 mtime、大小；公車看清單檔的 sha1 與中間檔的戳記，沒變就不重建）
 ```
 
 主機要先升級到帶 `transport` 的版本（舊版主機不認得 `transport`，清單沒有 `transports`，`--transport=all` 會因為路徑不在運具目錄而停下）。
 
 - 需要後臺帳號產生的 PAT（後臺「我的帳號」），角色要有 `admin_download` 的讀取權限；沒帶或錯誤回 401、沒有權限回 403
 - 可以重複執行：已相同的檔案不下載，只補 mtime
+- 公車另外帶中間檔（`download/tdx.extract/bus/`，本機不必重抽）與清單檔（`download/tdx.bus.manifest.json`，排在最後）；
+  本機程式的中間檔格式版本和主機不同時，`--build` 由原始檔重新抽取（不打 TDX）
 - 避免被頻繁 dump：主機限制同一 IP 在時間窗 `QUERY_MIRROR_IP_SECONDS` 秒內最多呼叫 mirror `QUERY_MIRROR_IP_TIMES` 次（libs/config.json，
   各站可覆蓋；例如「2 小時內 400 次」）。清單與每個檔案各算一次（全新環境＝檔案數＋1，之後只下載有變的檔案）；後臺身分也受限；
   超過回 429（錯誤代碼 42904，附 `Retry-After`）
@@ -113,7 +121,10 @@ GET /txapi/admin_transfer/build_groups（Authorization: Bearer <PAT>）
 
 ```
 TDX_BASE=https://<本站> TDX_PAT=<後臺 PAT> php /<網站根目錄>/agent/skills/data-pipeline/scripts/pipeline.php download groups --transport=rail --max-minutes=50 >> /<可寫的路徑>/pipeline.log 2>&1
+TDX_BASE=https://<本站> TDX_PAT=<後臺 PAT> php /<網站根目錄>/agent/skills/data-pipeline/scripts/pipeline.php download --transport=bus --max-minutes=50 >> /<可寫的路徑>/pipeline.log 2>&1
 ```
+
+公車可以每小時跑一次（版本檢查間隔 `BUS_VERSION_CHECK_SECONDS`；版本沒變時每個範圍只花一次請求）。鐵路與公車共用每分鐘的下載額度，錯開時間跑。
 
 沒跑完的部分（下載未完）存在網站上，下次排程會接著做。AI 代理只需要看摘要或日誌，處理失敗（例如 TDX 改格式）。
 

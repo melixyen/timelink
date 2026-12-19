@@ -82,6 +82,10 @@
 
 前一階段完成才開始下一階段。每一階段的 commit 與 push 照 Melix 的指示。
 
+階段三的實作（2026-12-19）：程式在 `server/libs/txapi/bus/`，流程、規則與實測寫在 [SKILL.md](SKILL.md)。
+本機用暫存的原始檔跑過抽取、建檔、檢查、壞檔保留舊版、換回，經由本站 Proxy 抽測過 DataVersion 檢查與內容指紋；
+主機上的完整同步（大檔的下載時間等）列在第 13 節的上線驗證筆記。
+
 ## 4. 階段一：鐵路重構
 
 ### 4.1 運具對照表
@@ -187,14 +191,19 @@ const TRANSPORTS = [
 - **不分頁**（13.3 Q1–Q3）：每個 TDX 路徑一次完整請求（不帶 `$top`），curl 串流寫暫存檔；一個 TDX 路徑一個檔，不整包讀進記憶體。
   最大的檔是 TAO RouteFare 約 159 MB；階段三在主機上若抓不完（Q16）再加分頁，分頁時加 `$orderby`，合併後用主鍵去重並檢查總筆數。
 - **存檔**：`downloadLooksLikeJson` 檢查後改名，同鐵路。
-- **清單檔**：每個檔抓完就更新清單檔（sha1、內容指紋、大小、DataVersion、抓取時間、檢查時間）。
+- **清單檔**：每個檔抓完就更新清單檔（sha1、內容指紋、大小、DataVersion、抓取時間、內容改變時間）；範圍的版本、檢查時間、
+  還沒抓完的 API（`pending`）也記在清單檔，分批同步時接著抓。
+- 一次 `sync` 呼叫開始超過 `BUS_SYNC_MAX_SECONDS` 就不再開始下一項；`dry_run=1` 只列出要做的事。
+- 實作（階段三）：`libs/txapi/bus/busdownload.php`；`download.php` 的 `downloadSync` 依運具產生待辦（`downloadSyncTodo`），
+  `downloadFetch` 換檔前呼叫驗收函式（公車：完整解析＋內容指紋）。命令列設了 `TDX_BASE` 時改經由該站的 Proxy 取得（只供本機測試，見 SKILL.md）。
 
 驗收：首次建檔在主機上分次跑完；只改一個範圍的版本時只重抓那個範圍；版本變了但內容指紋相同時不換檔、不重建；請求紀錄（網址、狀態、大小、耗時、額度標頭）寫進更新紀錄。
 
 ## 7. 抽取與中間檔
 
 - 每個範圍一份 `download/tdx.extract/bus/<範圍>.json`，只含第 8 節資料庫需要的欄位，格式化後存。
-- 原始檔沒變（清單檔的 sha1 相同）的範圍不重抽。
+- 原始檔沒變（清單檔的 sha1 相同）的範圍不重抽。清單檔沒有紀錄的原始檔，建檔時補算 sha1 寫進清單檔。
+- 中間檔格式：`{version, scope, extracted_at, sources: {API: {path, size, sha1}}, tables: {表: {cols, rows}}}`，列的欄位順序同 `BUS_DB_TABLES`。
 - 中間檔格式版本是 PHP 常數（例如 `BUS_EXTRACT_VERSION`），寫進清單檔。本機程式的格式版本和清單檔不同時，不用同步來的中間檔，改由原始檔重新抽取。
 - 抽取時記錄哪個檔、哪一筆出錯，寫進更新紀錄與品質旗標。
 
@@ -213,17 +222,17 @@ const TRANSPORTS = [
 | `operator` | 業者代碼、中英文名、電話 | Operator |
 | `route` | RouteUID、範圍、中英文名、起迄站名 | Route |
 | `subroute` | SubRouteUID、Direction、變體號、RouteUID、業者（共同經營時多個）、中英文名 | Route、StopOfRoute |
-| `seq` | SubRouteUID、Direction、變體號、序號（原值，不要求連號）、StopUID、上下車限制 | StopOfRoute |
+| `seq` | SubRouteUID、Direction、變體號、序號（原值，不要求連號）、StopUID、上下車限制；`stop_uid` 有索引（站牌 → 路線，不另建 `stop_route` 表） | StopOfRoute |
 | `stop` | StopUID、StationID、中英文名、經緯度（乘 10 萬取整數） | StopOfRoute |
-| `stop_route` | StopUID → SubRouteUID、Direction、序號 | 由 `seq` 算出 |
 | `service` | 服務日原樣：`ServiceDay` 的星期（7 個位元）、`NationalHolidays`、`ServiceTag`，以及 `SpecialDays`（日期或區間、`ServiceStatus`、`Description`） | Schedule |
-| `trip` | SubRouteUID、Direction、服務日、起站發車時間、站間偏移樣式（只有起站時間的路線沒有）、`TripID`、`IsLowFloor` | Schedule |
-| `offset` | 站間偏移樣式 | Schedule |
-| `freq` | SubRouteUID、Direction、服務日、開始、結束、最短與最長間隔 | Schedule |
+| `trip` | SubRouteUID、Direction、變體號、業者、服務日、起站發車分鐘、起站序號、站間偏移樣式（只有起站時間的路線沒有）、`TripID`、`IsLowFloor` | Schedule |
+| `trip_offset` | 站間偏移樣式（`offset` 是 SQL 關鍵字，改名） | Schedule |
+| `freq` | SubRouteUID、Direction、變體號、業者、服務日、開始、結束（分鐘）、最短與最長間隔 | Schedule |
 | `fare_*` | 票價：`fare_route`、`fare_section`、`fare_matrix`、`fare_raw`、`fare_text` | 見 8.2 節 |
 | `quality` | 範圍、對象、旗標（無班表、只有起站時間、單日班表、站序不連號、共同經營站序不同、票價對不到站序、計費方式改變等） | 建檔時產生 |
 
 時刻表照路線公告的方式存（D19）。查詢時依路線的服務日，把星期或日期轉成對應的表；公告裡沒有的日期規則不自己推算。
+實際的欄位、型別與索引以 `libs/txapi/bus/busdb.php` 的 `BUS_DB_TABLES` 為準；另有 `_sources`（各範圍中間檔的戳記，判斷要不要重建）。
 
 依 13.3 的實測定案（Melix 確認，2026-12-19）：
 
@@ -298,6 +307,10 @@ const TRANSPORTS = [
 換回後寫入 `sqlite/<db>.pinned.json`（換回時間、前後兩版的 `_built_at`），有這個檔時來源檔有變也不自動重建（結構版本改了、缺表時仍會重建），
 直到下一次 `build` 成功才刪除；`status` 的 `pinned` 顯示這個紀錄。`rollback` 一次只能指定一個運具，不接受 `all`。
 鐵路的轉乘群組、連結與里程不跟著換回（另有 `admin_transfer` 的歷史版本）。
+
+- 抽取失敗的範圍沿用舊的中間檔（同格式版本）；檢查沒過時現用的不動。兩種情況都記在 `sqlite/bus.failed.json`（時間、原因、當時的 stale），
+  之後狀態和失敗時相同就先用現有的資料庫，不在每次查詢重試；資料再變或後臺指定 `build` 時才再試，成功後刪除。
+- 確定資料真的大改（筆數落差超過門檻）時用 `admin_download_to_sqlite/build?transport=bus&skip_diff=1`。
 
 驗收：重建期間查詢讀到的是舊版完整資料；故意給壞檔時保留舊版；`rollback` 後查得到上一版資料。
 
@@ -446,7 +459,13 @@ const TRANSPORTS = [
 | Q15 | StopOfRoute 的 `StationID` 除了 LIE（0%）都有填；TPE Stop 28,782 筆，等於 TPE StopOfRoute 裡不重複的 `StopUID` 數 |
 | Q18 | 回應標頭 `x-ratelimit-limit-minute: 5` 與 `x-ratelimit-remaining-minute`（每個 token 每分鐘 5 次）；沒看到每日總量的標頭 |
 
-尚未完成：Q5 第 1、7 天（`verify.mjs fetch q5`、`q5d` 在之後幾天再跑）、Q14（4 週）、Q6、Q16、Q17（階段三）。
+**上線驗證筆記**（不擋開發，Melix 定案，2026-12-19）：以下項目不等結果，照 13.4 的定案開發；上線後由更新紀錄與 `verify.mjs` 確認，結果補回本節，有出入再調整。
+
+- Q5 第 1、7 天：`verify.mjs fetch q5`、`q5d` 在之後幾天再跑，確認版本與內容的變動關係。
+- Q14：上線後看更新紀錄 4 週，確認各項資料實際多久變一次。
+- Q6：條件請求（304）是否算額度，上線後看更新紀錄。
+- Q16：主機的時限、記憶體、磁碟，首次建檔時記錄峰值記憶體與耗時。
+- Q17：和鐵路、Proxy 同時跑時每分鐘總數不超過上限。
 
 ### 13.4 定案（Melix 確認，2026-12-19；已寫進第 6、8、15 節）
 
@@ -493,20 +512,22 @@ TXG、TNN、KEE 的處理（Melix 定案，2026-12-19；設定見 8.2 節）：
 
 ## 15. 設定項目（新增，`libs/config.json`）
 
-名稱與預設值在實作時定案，以下是必要的項目：
+階段三定案（說明與預設值以 `libs/config.json` 為準）：
 
-| 名稱（暫定） | 內容 |
+| 名稱 | 內容 |
 |---|---|
-| `BUS_SYNC_MAX_SECONDS` | 一次 `sync` 呼叫最多跑幾秒 |
-| `BUS_BUILD_MAX_DIFF_PERCENT` | 換上前各表筆數落差上限，預設 20 |
+| `BUS_SYNC_MAX_SECONDS` | 一次 `sync` 呼叫開始超過幾秒就不再開始下一項 |
+| `BUS_VERSION_CHECK_SECONDS` | 各範圍的 DataVersion 多久內查過就不再查 |
+| `BUS_BUILD_MAX_DIFF_PERCENT` | 換上前各表筆數落差上限 |
 | `BUS_LOG_KEEP` | 更新紀錄保留幾筆 |
-| `QUERY_MIRROR_IP_TIMES` | 既有項目，預設改為 400 |
+| `TIME_LIMIT_BUS_BUILD` | 重建公車資料庫（含抽取）的 PHP 執行時間上限 |
+| `QUERY_MIRROR_IP_TIMES` | 既有項目（公車的中間檔與清單檔也算進 mirror 次數） |
 
 不新增目錄位置的設定（D10）。不分頁，所以沒有分頁筆數的設定（13.4）。票價的範圍與模組設定放版控的資料檔 `bus_fare.json`（8.2 節），不放 `config.json`。
 
 ## 16. agent 文件與腳本
 
-- `server/agent/skills/bus-data/SKILL.md`：公車資料的流程、規則與已實測的事實（階段三完成時建立；本規格完成的部分移過去，本文件只留未解決的項目）。
+- `server/agent/skills/bus-data/SKILL.md`：公車資料的流程、規則與已實測的事實（階段三建立）。
 - `pipeline.php` 共用（D17）：`download`、`mirror`、`--build` 都帶 `--transport`。
 - `server/agent/README.md` 的 skills 表加 bus-data。
 

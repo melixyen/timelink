@@ -1,0 +1,100 @@
+---
+name: bus-data
+description: 公車客運離線資料：TDX 下載（DataVersion 檢查、內容指紋、票價只在指定時抓）、抽取中間檔、建 sqlite/bus.sqlite 與換上前檢查、換回，以及票價模組與設定檔 bus_fare.json。更新公車資料、改票價設定、查建檔失敗、在本機測試下載流程時照做。
+---
+
+# 公車客運離線資料
+
+開發規格與實測紀錄在 [DEV_SPEC_BUS_INITIAL.md](DEV_SPEC_BUS_INITIAL.md)（第 13 節的實測結果與上線驗證筆記、附錄 A 的範圍）。
+下載、mirror 的共用流程在 [data-pipeline](../data-pipeline/SKILL.md)，這裡只寫公車不同的部分。
+
+## 檔案與流程
+
+```
+TDX /v2/Bus/{API}/{範圍路徑}
+  → download/tdx/v2/Bus/{API}/{範圍路徑}.json        原始檔（每個範圍 Route、StopOfRoute、Schedule、Operator，票價 RouteFare 只在指定時抓）
+  → download/tdx.bus.manifest.json                    清單檔：各原始檔的 sha1、內容指紋、大小、DataVersion、抓取時間；各範圍的版本、檢查時間、pending
+  → download/tdx.extract/bus/<範圍>.json              中間檔：只含資料庫要的欄位（原始檔 sha1 變了才重抽）
+  → sqlite/bus.sqlite                                 由全部中間檔整份重建（保留 bus_backup、bus_backup_old）
+     download/tdx.bus.log.json                        更新紀錄：最近 BUS_LOG_KEEP 筆請求
+     sqlite/bus.failed.json                           建檔失敗紀錄（成功後刪除）
+```
+
+| 程式（`libs/txapi/bus/`） | 內容 |
+| --- | --- |
+| `data/bus_rt_rules.json` | 範圍代碼 → TDX 範圍路徑、中文名（`busScopes()`）；動態 API 的參數規則 |
+| `data/bus_fare.json` | 票價設定（版控，人維護；見下方「票價」） |
+| `busjson.php` | 串流讀大型 JSON（`busJsonEach`，一次解一筆）、內容指紋（`busJsonFingerprint`） |
+| `busdownload.php` | 下載清單、DataVersion 檢查、抓檔與內容指紋比對、清單檔、更新紀錄、mirror 附加檔 |
+| `busextract.php` | 原始檔 → 中間檔（`busExtractScope`）、要不要重抽（`busExtractNeeded`） |
+| `busfare.php` | 票價模組的格式化與還原 |
+| `busdb.php` | 資料表結構 `BUS_DB_TABLES`、建檔 `busDbBuild`、檢查、狀態 `busDbStatus`、`busDbEnsure` |
+
+## 下載（`/txapi/admin_download/sync?service=tdx&transport=bus`）
+
+- 各範圍的 DataVersion 超過 `BUS_VERSION_CHECK_SECONDS` 沒查就查一次；版本變了（或原始檔缺少）才把該範圍的 API 列進清單檔的 `pending`，分批抓完
+- DataVersion 屬於資料提供者，一個提供者的版本變了，它的範圍一起變；版本常常只換號、內容沒變
+- 抓回來先完整解析一遍（壞檔不換上），再比內容指紋（去掉 `UpdateTime`、`VersionID` 的 sha1）：相同就不換檔，只記新的版本與檢查時間
+- `force=1`：每個範圍先查版本，再全部重抓（仍比內容指紋）
+- 票價：`category=fare` 時才抓，沒有檔的抓、`force=1` 重抓；票價設定是 `config` 的範圍只在 `category=fare&force=1` 時試抓（有資料時記品質旗標，提示改設定）。
+  沒有票價檔不擋建檔，查詢時票價回 null
+- 一次呼叫開始超過 `BUS_SYNC_MAX_SECONDS` 就不再開始下一項；全部完成（`done`）時自動建資料庫
+- `dry_run=1` 只列出要做的事
+
+## 抽取規則（`busextract.php`，改規則時 `BUS_EXTRACT_VERSION` +1）
+
+- 共同經營：同一個 SubRouteUID＋Direction 有多筆 StopOfRoute 時，StopUID 序列相同的合併成一個變體（業者記多個），不同的各成一個變體（依業者代碼排序編號），記 `cooperate_seq_diff`
+- 站序照原值存，不要求連號（`seq_gap`）；站牌由 StopOfRoute 取得，經緯度乘 10 萬取整數
+- 班表照公告存：班次存起站發車分鐘與站間偏移樣式（`trip_offset`，相同的共用）；只有起站時間的班次沒有偏移樣式（`schedule_first_stop_only`），不推算其他站
+- 服務日原樣存（星期位元、`NationalHolidays`、`ServiceTag`、`SpecialDays`），範圍內相同的共用一個 `service_id`
+- 時間：同一班次後面的站比前一站早超過 12 小時視為跨午夜；其他倒退照原值存並記 `schedule_time_order`。班距的結束早於開始時加 1440
+- KIN：TDX 只給當天班表，當成每天的班表（星期全開、忽略 `SpecialDays`），記 `schedule_single_day`；KHH 沒有班表（`schedule_none`）
+- 單筆資料出錯記 `extract_record_error`（哪個 API、第幾筆）後繼續；整個原始檔讀不了時該範圍抽取失敗，沿用舊的中間檔
+
+品質旗標都在 `quality` 表（`scope`、`target`、`flag`、`detail`），票價的旗標見下方。
+
+## 建檔、檢查、換回
+
+- 判斷「資料有沒有變」只看清單檔的 sha1 與中間檔的戳記（格式版本、抽取時間、來源 sha1），**不看檔案修改時間**（FTP 上傳通常不保留）
+- 清單檔沒有紀錄的原始檔（例如手動放進來的），建檔時補算 sha1 寫進清單檔
+- 換上前檢查：範圍都在、每個範圍都有路線、子路線、站序、站牌；必要欄位不空；站序的站牌、子路線的路線、班次的服務日與偏移樣式都對得到；
+  各表筆數和現用版的落差不超過 `BUS_BUILD_MAX_DIFF_PERCENT`（`quality` 表不比）
+- 檢查沒過、或有範圍抽取失敗：記 `sqlite/bus.failed.json`。之後的狀態和失敗時相同（資料沒再變）就先用現有的資料庫，不在每次查詢重試
+- 確定資料真的大改：`/txapi/admin_download_to_sqlite/build?transport=bus&skip_diff=1`
+- 換回上一版：`/txapi/admin_download_to_sqlite/rollback?transport=bus`；換回後不自動重建，下一次 `build` 成功才換上新版
+
+## 票價（`data/bus_fare.json` → `fare_route` → 模組）
+
+只存全票（TicketType 1、FareClass 1）。三層的關聯與模組表在規格第 8.2 節；程式在 `busfare.php`：
+
+- 設定檔每個範圍一個 `source`：`tdx`（模組由 RouteFare 的 FarePricingType 決定，`expect` 列出預期的值）或 `config`（`default` 與依 RouteUID 列出的 `routes`）
+- 每筆 RouteFare 格式化後立刻還原比對，不符記 `fare_roundtrip_mismatch`；對不到站序的起迄存 `fare_raw`（`fare_pair_unmatched`）
+- 計費方式和 `expect` 不同記 `fare_pricing_type_changed`；`config` 的範圍 RouteFare 有資料記 `fare_config_has_tdx_data`；設定的路線不在資料裡記 `fare_config_route_missing`；
+  `tdx` 範圍沒有票價檔記 `fare_missing`
+- 改計費方式：改 `bus_fare.json` 並 commit；需要新的算法時在 `BUS_FARE_MODULES` 加模組（格式化與還原函式都要寫，還原要能完整比對）
+- 價格只來自官方資料（TDX 或主管機關公告），不推算
+
+## mirror 與 FTP 上傳
+
+- `pipeline.php mirror --transport=bus [--build]`：原始檔、中間檔、清單檔（最後）一起帶；本機程式的中間檔格式版本不同時由原始檔重抽，不打 TDX
+- 本機建好後 FTP 上傳到主機：順序與不要傳的檔見規格第 10.3 節（原始檔 → 中間檔 → 清單檔最後；資料庫可省略）
+
+## 在本機測試下載流程
+
+本機沒有 TDX 金鑰。命令列（`php_sapi_name()` 是 cli）設了 `TDX_BASE` 時，`downloadFetch` 改經由該站的 `/api/`（Proxy）取得、不帶金鑰、帶 `Origin` 標頭
+（`downloadUpstream()`；網站上一律直接打 TDX）。抽測時每分鐘最多 3 次、每次間隔 20 秒以上。
+
+```
+export TDX_BASE=https://<本站>
+php -r '$_SERVER["REQUEST_URI"]="/"; foreach (["config.php","http.php","sqlite.php","tdx.php","proxy.php","ratelimit.php","railcache.php","txapi/txapi.php"] as $f) require "server/libs/$f";
+        $_GET = ["transport" => "bus", "limit" => "1"]; downloadSync("tdx", ["bus"]);'
+```
+
+- 不連網就能測的：`downloadSyncTodo`（待辦）、`busExtractScope`（抽取）、`busDbBuild`（建檔）；原始檔可以先用 mirror 取得
+- 規格第 13 節的驗證腳本 `scripts/verify.mjs`（Node.js）抓的原始回應只放在工作區的暫存目錄，不進 repo
+
+## 實測（本機，2026-12-19 的資料）
+
+- 全部範圍抽取約 30 秒，最大的是 TAO（票價檔約 159 MB，串流處理約 10 秒）；單一範圍峰值記憶體約 150 MB（THB）
+- 由中間檔建資料庫約 4 秒，`bus.sqlite` 約 69 MB；狀態檢查一次約 3 毫秒
+- 主機上的下載時間（大檔能不能在 `DOWNLOAD_FETCH_TIMEOUT` 內抓完）待上線驗證（規格第 13 節的上線驗證筆記）

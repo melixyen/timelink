@@ -1,0 +1,120 @@
+{
+    "version": 1,
+    "updated": "2026-12-19",
+    "scopes": {
+        "TPE": {
+            "path": "City/Taipei",
+            "name": "臺北市"
+        },
+        "NWT": {
+            "path": "City/NewTaipei",
+            "name": "新北市"
+        },
+        "KEE": {
+            "path": "City/Keelung",
+            "name": "基隆市"
+        },
+        "TAO": {
+            "path": "City/Taoyuan",
+            "name": "桃園市"
+        },
+        "TXG": {
+            "path": "City/Taichung",
+            "name": "臺中市"
+        },
+        "TNN": {
+            "path": "City/Tainan",
+            "name": "臺南市"
+        },
+        "KHH": {
+            "path": "City/Kaohsiung",
+            "name": "高雄市"
+        },
+        "HSZ": {
+            "path": "City/Hsinchu",
+            "name": "新竹市"
+        },
+        "HSQ": {
+            "path": "City/HsinchuCounty",
+            "name": "新竹縣"
+        },
+        "MIA": {
+            "path": "City/MiaoliCounty",
+            "name": "苗栗縣"
+        },
+        "CHA": {
+            "path": "City/ChanghuaCounty",
+            "name": "彰化縣"
+        },
+        "NAN": {
+            "path": "City/NantouCounty",
+            "name": "南投縣"
+        },
+        "YUN": {
+            "path": "City/YunlinCounty",
+            "name": "雲林縣"
+        },
+        "CYI": {
+            "path": "City/Chiayi",
+            "name": "嘉義市"
+        },
+        "CYQ": {
+            "path": "City/ChiayiCounty",
+            "name": "嘉義縣"
+        },
+        "PIF": {
+            "path": "City/PingtungCounty",
+            "name": "屏東縣"
+        },
+        "ILA": {
+            "path": "City/YilanCounty",
+            "name": "宜蘭縣"
+        },
+        "HUA": {
+            "path": "City/HualienCounty",
+            "name": "花蓮縣"
+        },
+        "TTT": {
+            "path": "City/TaitungCounty",
+            "name": "臺東縣"
+        },
+        "PEN": {
+            "path": "City/PenghuCounty",
+            "name": "澎湖縣"
+        },
+        "KIN": {
+            "path": "City/KinmenCounty",
+            "name": "金門縣"
+        },
+        "LIE": {
+            "path": "City/LienchiangCounty",
+            "name": "連江縣"
+        },
+        "THB": {
+            "path": "InterCity",
+            "name": "公路客運"
+        }
+    },
+    "realtime": {
+        "eta": {
+            "by_route_uid": [
+                "TPE",
+                "NWT"
+            ],
+            "default": "subroute_uid",
+            "note": "預估到站（EstimatedTimeOfArrival）：臺北、新北用 RouteUID eq '…' and Direction eq …，其他範圍用 SubRouteUID eq '…' and Direction eq …（實測 2026-12-19）"
+        },
+        "near_stop": {
+            "default": "subroute_uid",
+            "note": "車輛到離站（RealTimeNearStop）：一律 SubRouteUID eq '…' and Direction eq …"
+        },
+        "eta_unobserved": [
+            "PIF",
+            "ILA",
+            "NAN",
+            "KIN",
+            "LIE"
+        ],
+        "eta_unobserved_note": "測試時段只看到到離站、沒有即時預估（Q20，之後再確認）"
+    }
+}

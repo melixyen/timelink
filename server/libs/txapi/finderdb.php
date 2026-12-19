@@ -2158,7 +2158,7 @@ function finderDbBuildMetro(SqliteDao $db)
 
 /**
  *   func=status    狀態（讀取）：資料庫是否最新、各表筆數、備份、換回紀錄
- *   func=build     整份重建（寫入）：保留上兩份後換上新版
+ *   func=build     整份重建（寫入）：保留上兩份後換上新版；skip_diff=1 時公車不做筆數落差檢查（確定資料大改時）
  *   func=rollback  換回上一版（寫入）：<db>_backup 換成現用的，現用的變成 <db>_backup；一次只能指定一個運具（不接受 all）
  * 帶一個運具時回應格式與重構前相同（status、rebuilt 是該運具的）；transport=all 時 status、rebuilt 依運具分開
  */
@@ -2210,11 +2210,13 @@ function actionAdminDownloadToSqlite()
     foreach ($transports as $t) {
         try {
             $reports[$t] = SqliteDao::lock(transportDbName($t), function () use ($t) {
-                return transportDbCall($t, 'build');
+                return transportDbCall($t, 'build', $t === 'bus' && !empty($_GET['skip_diff']) ? [['skip_diff' => true]] : []);
             });
         } catch (Throwable $e) {
             $errors[$t] = ['error' => $e->getMessage()] + (isset($e->missing) ? ['missing' => $e->missing,
-                          'hint' => 'Run /txapi/admin_download/sync?service=tdx&transport=' . $t . ' until done, then retry'] : []);
+                          'hint' => 'Run /txapi/admin_download/sync?service=tdx&transport=' . $t . ' until done, then retry'] : [])
+                        + (isset($e->problems) ? ['problems' => $e->problems,
+                          'hint' => '檢查沒過，現用的不動；確定資料真的大改時加 skip_diff=1 重建'] : []);
         }
     }
     if ($errors) {

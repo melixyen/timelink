@@ -139,6 +139,17 @@ function pipelineMirror(TdxSite $site, $key, $transport, array $opt, $deadline)
             $dirs[] = 'download/tdx' . $prefix;
         }
     }
+    // 運具的附加檔（公車的中間檔目錄與清單檔；TRANSPORTS 的 mirror_files，結尾 / 是目錄）
+    $extraFiles = [];
+    foreach ($ts as $t) {
+        foreach (TRANSPORTS[$t]['mirror_files'] ?? [] as $f) {
+            if (substr($f, -1) === '/') {
+                $dirs[] = $f;
+            } else {
+                $extraFiles[] = $f;
+            }
+        }
+    }
     // 同步進行中的標記（與網站 download.php 的 downloadSyncMarkFile 同一個檔）：標記存在時查詢不自動重建轉乘群組，
     // 避免用新舊混雜的資料重建；同步完成才刪除（中途失敗就留著，超過 DOWNLOAD_SYNC_MARK_EXPIRE 秒沒更新視為放棄）
     $marks = array_map(function ($t) use ($root) { return $root . '/download/tdx.' . $t . '.syncing'; }, $ts);
@@ -146,7 +157,10 @@ function pipelineMirror(TdxSite $site, $key, $transport, array $opt, $deadline)
         @mkdir($root . '/download', 0755, true);
         array_map('touch', $marks);
     }
-    $inDirs = function ($rel) use ($dirs) {
+    $inDirs = function ($rel) use ($dirs, $extraFiles) {
+        if (in_array($rel, $extraFiles, true)) {
+            return true;
+        }
         foreach ($dirs as $d) {
             if (strncmp($rel, $d, strlen($d)) === 0) {
                 return true;

@@ -13,20 +13,23 @@
  *   download/tdx/<TDX 路徑>.json            原始檔；屬於哪個運具看 tdx_paths
  *   download/tdx.<transport>.syncing        同步進行中的標記
  *   sqlite/<db>.sqlite                      離線資料庫；換上新版時保留 <db>_backup、<db>_backup_old 兩份
+ *   mirror_files（運具有附加檔時）           mirror 時一起帶的檔（相對資料根目錄；結尾 / 是目錄）：公車的中間檔與清單檔
  */
 
 const TRANSPORTS = [
     'rail' => ['db' => 'rail', 'tdx_paths' => ['/v2/Rail/', '/v3/Rail/'], 'title' => '軌道',     'core' => true],
-    'bus'  => ['db' => 'bus',  'tdx_paths' => ['/v2/Bus/'],               'title' => '公車客運', 'core' => false],
+    'bus'  => ['db' => 'bus',  'tdx_paths' => ['/v2/Bus/'],               'title' => '公車客運', 'core' => false,
+               'mirror_files' => ['download/tdx.extract/bus/', 'download/tdx.bus.manifest.json']],
 ];
 
 // 參數值 all：全部已提供的運具
 const TRANSPORT_ALL = 'all';
 
-// 各運具資料庫的處理函式（函式名稱）：狀態、確保最新（過期就重建）、整份重建。
+// 各運具資料庫的處理函式（函式名稱）：狀態、確保最新（過期就重建）、整份重建；mirror：附加檔（mirror 路徑 => 檔案）。
 // 還沒做好的運具不列，相關 API 回 501「尚未提供」
 const TRANSPORT_DB_FUNCS = [
     'rail' => ['status' => 'finderDbStatus', 'ensure' => 'finderDbEnsure', 'build' => 'finderDbBuild'],
+    'bus'  => ['status' => 'busDbStatus',    'ensure' => 'busDbEnsure',    'build' => 'busDbBuild', 'mirror' => 'busMirrorFiles'],
 ];
 
 /** 運具是否已提供（有資料庫的建檔函式） */

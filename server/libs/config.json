@@ -423,6 +423,12 @@
             "default": 300,
             "desc": "重建 finder 資料庫的 PHP 執行時間上限（秒）"
         },
+        "TIME_LIMIT_BUS_BUILD": {
+            "group": "連線與執行時間",
+            "level": "public",
+            "default": 600,
+            "desc": "重建公車離線資料庫（含抽取中間檔）的 PHP 執行時間上限（秒）"
+        },
         "DOWNLOAD_MAX_PER_MINUTE": {
             "group": "TDX 呼叫",
             "level": "public",
@@ -446,6 +452,30 @@
             "level": "public",
             "default": 604800,
             "desc": "離線資料檔超過幾秒算過期、要重新下載（預設 7 天）"
+        },
+        "BUS_SYNC_MAX_SECONDS": {
+            "group": "TDX 呼叫",
+            "level": "public",
+            "default": 90,
+            "desc": "公車同步（admin_download/sync）一次呼叫開始超過幾秒就不再開始下一個請求（大檔一個可能要一分鐘以上），回應 next_in 後再呼叫"
+        },
+        "BUS_VERSION_CHECK_SECONDS": {
+            "group": "TDX 呼叫",
+            "level": "public",
+            "default": 3600,
+            "desc": "公車同步時，各範圍的 DataVersion 多久內查過就不再查（秒）；查到版本變了才重抓該範圍"
+        },
+        "BUS_BUILD_MAX_DIFF_PERCENT": {
+            "group": "TDX 呼叫",
+            "level": "admin",
+            "default": 20,
+            "desc": "重建公車離線資料庫時，各表筆數和現用版的落差超過幾 % 就不換上（保留現用的，記錄原因）；確定資料大改時用 skip_diff 重建"
+        },
+        "BUS_LOG_KEEP": {
+            "group": "TDX 呼叫",
+            "level": "admin",
+            "default": 200,
+            "desc": "公車更新紀錄（download/tdx.bus.log.json）保留最近幾筆"
         },
         "RATELIMIT_PROBE_MIN_INTERVAL": {
             "group": "TDX 呼叫",

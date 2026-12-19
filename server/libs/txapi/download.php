@@ -26,6 +26,7 @@
  * 清單範圍：軌道轉乘查詢（接軌時刻 TimeLink）所需的最小基礎資料：臺鐵、高鐵、臺北捷運、新北捷運（環狀線、三鶯線、
  * 淡海輕軌、安坑輕軌）、桃園機場捷運、臺中捷運、高雄捷運、高雄輕軌的車站、路線、站序與里程、轉乘、定期時刻。
  * 不含阿里山林鐵、貓空纜車、業者資料。能由其他項目推導的 API 不下載，推導方式寫在 func=help「省略的 API 與推導方式」。
+ * 公車客運：各範圍（縣市與公路客運，bus/data/bus_rt_rules.json）的 Route、StopOfRoute、Schedule、Operator 與 RouteFare（同步規則不同，見 bus/busdownload.php）。
  */
 
 define('DOWNLOAD_DIR', appEnvPath('download'));   // 資料根目錄的 download/（預設＝網站根目錄，見 libs/env_path.php）
@@ -104,6 +105,8 @@ const DOWNLOAD_CATEGORIES = [
     'timetable'  => '時刻表',
     'traveltime' => '站間行駛時間',
     'distance'   => '站間里程',
+    'operator'   => '業者',
+    'fare'       => '票價',
 ];
 
 // ================================================================
@@ -181,6 +184,9 @@ function downloadCatalogBuild($service)
             '相鄰兩站之間的距離（公里）；高鐵的站序與累計里程由此依序累加');
     }
 
+    // --- 公車客運：各範圍（縣市＋公路客運）的 API（bus/busdownload.php）
+    busDownloadCatalog($add);
+
     return $c;
 }
 
@@ -215,9 +221,12 @@ function downloadFmtTime($ts)
     return (new DateTime('@' . $ts))->setTimezone(new DateTimeZone('Asia/Taipei'))->format('Y-m-d H:i:s');
 }
 
-/** 需要（重新）取得嗎：沒有存檔，或存檔超過 DOWNLOAD_MAX_AGE */
+/** 需要（重新）取得嗎：沒有存檔，或存檔超過 DOWNLOAD_MAX_AGE（公車依 DataVersion，見 busDownloadNeedsFetch） */
 function downloadNeedsFetch($service, $path, $cfg)
 {
+    if ($cfg['transport'] === 'bus') {
+        return busDownloadNeedsFetch($path, $cfg);
+    }
     $file = downloadFile($service, $path);
     if (!is_file($file)) {
         return true;
@@ -317,10 +326,28 @@ function downloadRateRemaining()
 }
 
 /**
- * 向 TDX 取得完整資料，直接串流寫進暫存檔（不佔記憶體），驗證後置換成正式檔。
- * 一律使用本服務的金鑰。成功回傳 ['ok'=>true,'size'=>…]，失敗回傳 ['ok'=>false,'status'=>…,'error'=>…]。
+ * 下載的來源：主機一律用本服務的金鑰直接打 TDX。
+ * 只有命令列（php_sapi_name() 是 cli）而且設了環境變數 TDX_BASE 時，改經由該站的 /api/（Proxy）取得、不帶金鑰：
+ * 本機或 AI 代理的工作區沒有 TDX 金鑰，測試下載流程時用（帶 Origin 標頭；額度由該站控管）。
+ * 回傳 ['base' => 網址開頭（後接 /api/…）, 'token' => 要不要換 token 帶 Authorization, 'headers' => 其他標頭]
  */
-function downloadFetch($service, $path, $cfg)
+function downloadUpstream()
+{
+    $base = php_sapi_name() === 'cli' ? rtrim((string) getenv('TDX_BASE'), '/') : '';
+    if ($base !== '') {
+        return ['base' => $base, 'token' => false, 'headers' => ['Origin: ' . $base]];
+    }
+    return ['base' => TDX_HOST, 'token' => true, 'headers' => []];
+}
+
+/**
+ * 向 TDX 取得完整資料，直接串流寫進暫存檔（不佔記憶體），驗證後置換成正式檔。
+ * 一律使用本服務的金鑰（命令列測試例外，見 downloadUpstream）。
+ * $opts['accept']：callable($tmp, $size)，JSON 檢查通過後、置換前呼叫：回傳 null 換上；'keep' 內容有效但不換（例如內容沒變，暫存檔刪掉）；
+ *                  其他字串是錯誤原因（不換，回 502）。
+ * 成功回傳 ['ok'=>true,'size'=>…,'replaced'=>bool,'ratelimit'=>額度標頭]，失敗回傳 ['ok'=>false,'status'=>…,'error'=>…]。
+ */
+function downloadFetch($service, $path, $cfg, array $opts = [])
 {
     if ($service !== 'tdx') {
         return ['ok' => false, 'status' => 400, 'error' => 'Unsupported service'];
@@ -336,7 +363,8 @@ function downloadFetch($service, $path, $cfg)
 
     $pathAndQuery = '/api/' . $cfg['level'] . $path . '?$format=JSON';
     $tmp = $file . '.' . getmypid() . '.tmp';
-    $token = getAccessToken();
+    $up = downloadUpstream();
+    $token = $up['token'] ? getAccessToken() : '';
     if ($token === null) {
         // 換 token 被 TDX 拒絕時帶回 TDX 的狀態碼與內容（例如額度用完）
         $t = $GLOBALS['TDX_TOKEN_FAILURE'] ?? null;
@@ -351,10 +379,10 @@ function downloadFetch($service, $path, $cfg)
             return ['ok' => false, 'status' => 500, 'error' => 'Cannot write temp file'];
         }
         $headers = [];
-        $ch = curl_init(TDX_HOST . $pathAndQuery);
+        $ch = curl_init($up['base'] . $pathAndQuery);
         curl_setopt_array($ch, [
             CURLOPT_FILE           => $fh,
-            CURLOPT_HTTPHEADER     => ['Authorization: Bearer ' . $token, 'Accept: application/json'],
+            CURLOPT_HTTPHEADER     => array_merge($up['token'] ? ['Authorization: Bearer ' . $token] : [], ['Accept: application/json'], $up['headers']),
             CURLOPT_ENCODING       => '',          // 接受 gzip，curl 自動解壓
             CURLOPT_CONNECTTIMEOUT => 10,
             CURLOPT_TIMEOUT        => DOWNLOAD_FETCH_TIMEOUT,
@@ -378,7 +406,7 @@ function downloadFetch($service, $path, $cfg)
         if ($err === null && function_exists('rateLimitRecord')) {
             rateLimitRecord($status, $headers, $pathAndQuery);
         }
-        if ($status === 401 && $attempt === 0) {
+        if ($status === 401 && $attempt === 0 && $up['token']) {
             $token = getAccessToken($token);
             if ($token === null) {
                 break;
@@ -389,10 +417,18 @@ function downloadFetch($service, $path, $cfg)
     }
 
     $size = is_file($tmp) ? filesize($tmp) : 0;
-    $fail = function ($st, $msg, $extra = []) use ($tmp) {
+    // 額度相關的標頭（更新紀錄用）
+    $ratelimit = [];
+    foreach ($headers as $k => $line) {
+        if (strpos($k, 'ratelimit') !== false || $k === 'retry-after') {
+            $ratelimit[$k] = trim(substr($line, strpos($line, ':') + 1));
+        }
+    }
+    $fail = function ($st, $msg, $extra = []) use ($tmp, $ratelimit) {
         $body = is_file($tmp) ? (string) @file_get_contents($tmp, false, null, 0, 300) : '';
         @unlink($tmp);
-        return ['ok' => false, 'status' => $st, 'error' => $msg] + $extra + ($body !== '' ? ['body' => $body] : []);
+        return ['ok' => false, 'status' => $st, 'error' => $msg] + $extra + ($body !== '' ? ['body' => $body] : [])
+             + ($ratelimit ? ['ratelimit' => $ratelimit] : []);
     };
     if ($err !== null) {
         return $fail(502, 'Proxy failed to reach TDX: ' . $err);
@@ -408,12 +444,20 @@ function downloadFetch($service, $path, $cfg)
     if (!downloadLooksLikeJson($tmp, $size)) {
         return $fail(502, 'TDX response is not valid JSON');
     }
+    $verdict = isset($opts['accept']) ? $opts['accept']($tmp, $size) : null;
+    if ($verdict === 'keep') {
+        @unlink($tmp);
+        return ['ok' => true, 'size' => $size, 'replaced' => false] + ($ratelimit ? ['ratelimit' => $ratelimit] : []);
+    }
+    if ($verdict !== null) {
+        return $fail(502, 'TDX response rejected: ' . $verdict);
+    }
     if (!@rename($tmp, $file)) {
         @unlink($tmp);
         return ['ok' => false, 'status' => 500, 'error' => 'Cannot write ' . downloadRelPath($service, $path)];
     }
     clearstatcache(true, $file);
-    return ['ok' => true, 'size' => $size];
+    return ['ok' => true, 'size' => $size, 'replaced' => true] + ($ratelimit ? ['ratelimit' => $ratelimit] : []);
 }
 
 /** 檢查是否為 JSON：小檔完整解析；大檔只檢查頭尾字元，避免吃掉大量記憶體 */
@@ -522,12 +566,25 @@ function downloadMirrorList($service, array $transports)
         $file = downloadFile($service, $path);
         clearstatcache(true, $file);
         if (!is_file($file)) {
-            $missing[] = $path;
+            if (empty($cfg['on_demand'])) {   // 只在指定時才抓的（公車票價）沒有存檔不算缺
+                $missing[] = $path;
+            }
             continue;
         }
         $size = filesize($file);
         $bytes += $size;
         $items[] = ['path' => $path, 'transport' => $cfg['transport'], 'file' => downloadRelPath($service, $path), 'size' => $size,
+                    'mtime' => filemtime($file), 'saved_at' => downloadFmtTime(filemtime($file)), 'sha1' => sha1_file($file)];
+    }
+    // 運具的附加檔（公車的中間檔與清單檔），排在原始檔之後、清單檔最後
+    foreach (downloadMirrorExtras($transports) as $path => [$t, $file]) {
+        clearstatcache(true, $file);
+        if (!is_file($file)) {
+            continue;
+        }
+        $size = filesize($file);
+        $bytes += $size;
+        $items[] = ['path' => $path, 'transport' => $t, 'file' => 'download/' . substr($file, strlen(DOWNLOAD_DIR) + 1), 'size' => $size,
                     'mtime' => filemtime($file), 'saved_at' => downloadFmtTime(filemtime($file)), 'sha1' => sha1_file($file)];
     }
     $sqlite = [];
@@ -580,11 +637,28 @@ function downloadFindOrFail($service, array $transports, $extra = [])
     sendJson(404, ['ok' => false, 'error' => 'Path not in download list: ' . $raw] + $extra);
 }
 
+/**
+ * mirror 附加的檔（不在下載清單）：path => [運具, 檔案]。由各運具的 TRANSPORT_DB_FUNCS['mirror'] 提供（公車：中間檔、清單檔）；
+ * 本機寫入的位置限定在 TRANSPORTS 的 mirror_files（pipeline.php 檢查）
+ */
+function downloadMirrorExtras(array $transports)
+{
+    $out = [];
+    foreach ($transports as $t) {
+        $fn = TRANSPORT_DB_FUNCS[$t]['mirror'] ?? null;
+        foreach ($fn ? $fn() : [] as $path => $file) {
+            $out[$path] = [$t, $file];
+        }
+    }
+    return $out;
+}
+
 /** func=mirror&path=…：回傳主機上的存檔（只提供既有存檔，不向 TDX 取得；沒有存檔回 404）；標頭帶 X-Mirror-Mtime、X-Mirror-Sha1 */
 function downloadMirrorSend($service, array $transports)
 {
-    $found = downloadFindOrFail($service, $transports);
-    $file = downloadFile($service, $found[0]);
+    $extra = downloadMirrorExtras($transports)[(string) ($_GET['path'] ?? '')] ?? null;
+    $found = $extra ? [(string) $_GET['path']] : downloadFindOrFail($service, $transports);
+    $file = $extra ? $extra[1] : downloadFile($service, $found[0]);
     clearstatcache(true, $file);
     if (!is_file($file)) {
         sendJson(404, ['ok' => false, 'error' => 'Not stored on this host (mirror never fetches from TDX): ' . $found[0]]);
@@ -637,7 +711,7 @@ function downloadListData($service, array $transports)
         $i = downloadInfo($service, $path, $cfg);
         $items[] = $i;
         $g = &$groups[$cfg['group']];
-        $g = ($g ?? ['name' => DOWNLOAD_GROUPS[$cfg['group']] ?? $cfg['group'], 'count' => 0, 'downloaded' => 0, 'bytes' => 0]);
+        $g = ($g ?? ['name' => $cfg['group_name'] ?? DOWNLOAD_GROUPS[$cfg['group']] ?? $cfg['group'], 'count' => 0, 'downloaded' => 0, 'bytes' => 0]);
         $g['count']++;
         $sum['count']++;
         if ($i['downloaded']) {
@@ -758,20 +832,22 @@ function downloadSyncRunning($service, $transport)
  * 回應 done=false 與 next_in（建議幾秒後再呼叫）。重複呼叫直到 done=true。
  *   force=1  忽略存檔時間，全部重新取得（仍分批）
  *   group=…、category=…  只處理符合的項目
+ *   dry_run=1  只列出這次要做的事，不向 TDX 取得
  * $transports：要同步的運具（transport=all 時是全部已提供的運具，依清單順序處理）
+ * 公車另有規則（bus/busdownload.php）：先查各範圍的 DataVersion（一次請求算一項），版本變了才重抓；票價只在 category=fare 時處理
  */
 function downloadSync($service, array $transports)
 {
     $limit = max(1, min(10, (int) ($_GET['limit'] ?? 4)));
     $force = !empty($_GET['force']);
-    $since = time();   // force 時以本次同步開始前的檔案為「舊」
+    $since = (int) ($_GET['since'] ?? time());   // force 時以本次同步開始前的檔案為「舊」
 
-    $todo = [];
-    foreach (downloadFiltered($service, $transports) as $path => $cfg) {
-        $file = downloadFile($service, $path);
-        if ($force ? (!is_file($file) || filemtime($file) < (int) ($_GET['since'] ?? $since)) : downloadNeedsFetch($service, $path, $cfg)) {
-            $todo[$path] = $cfg;
-        }
+    $todo = downloadSyncTodo($service, $transports, $force, $since);
+    if (!empty($_GET['dry_run'])) {
+        sendJson(200, ['ok' => true, 'action' => 'download', 'func' => 'sync', 'service' => $service, 'transport' => transportParamRaw(),
+                       'dry_run' => true, 'count' => count($todo), 'todo' => array_map(function ($it) {
+                           return ['kind' => $it['kind'], 'transport' => $it['transport'], 'path' => $it['path']];
+                       }, $todo)]);
     }
 
     foreach (array_unique(array_column($todo, 'transport')) as $t) {
@@ -781,9 +857,14 @@ function downloadSync($service, array $transports)
     $results = [];
     $stopReason = null;
     $nextIn = 0;
-    foreach ($todo as $path => $cfg) {
+    $t00 = microtime(true);
+    foreach ($todo as $it) {
         if (count($results) >= $limit) {
             $stopReason = 'batch limit reached';
+            break;
+        }
+        if ($it['transport'] === 'bus' && $results && microtime(true) - $t00 >= BUS_SYNC_MAX_SECONDS) {
+            $stopReason = 'time limit reached (' . BUS_SYNC_MAX_SECONDS . ' seconds per call)';
             break;
         }
         $rate = downloadRateRemaining();
@@ -799,8 +880,16 @@ function downloadSync($service, array $transports)
             break;
         }
         $t0 = microtime(true);
-        $r = downloadFetch($service, $path, $cfg);
-        $results[] = ['path' => $path, 'file' => downloadRelPath($service, $path), 'secs' => round(microtime(true) - $t0, 1)] + $r;
+        $path = $it['path'];
+        if ($it['kind'] === 'check') {
+            $r = busDownloadCheck($it['scope'], $force);
+        } elseif ($it['transport'] === 'bus') {
+            $r = busDownloadFetch($path, $it['cfg']);
+        } else {
+            $r = downloadFetch($service, $path, $it['cfg']);
+        }
+        $results[] = ['path' => $path, 'kind' => $it['kind']] + ($it['kind'] === 'fetch' ? ['file' => downloadRelPath($service, $path)] : [])
+                   + ['secs' => round(microtime(true) - $t0, 1)] + $r;
         if (!$r['ok'] && $r['status'] === 429) {
             $stopReason = 'TDX rate limited (429)';
             $nextIn = $r['retry_after'] ?? 60;
@@ -808,18 +897,14 @@ function downloadSync($service, array $transports)
         }
     }
 
-    $remaining = 0;
     $remainingBy = array_fill_keys($transports, 0);
-    foreach (downloadFiltered($service, $transports) as $path => $cfg) {
-        $file = downloadFile($service, $path);
-        if ($force ? (!is_file($file) || filemtime($file) < (int) ($_GET['since'] ?? $since)) : downloadNeedsFetch($service, $path, $cfg)) {
-            $remaining++;
-            $remainingBy[$cfg['transport']]++;
-        }
+    foreach (downloadSyncTodo($service, $transports, $force, $since) as $it) {
+        $remainingBy[$it['transport']]++;
     }
+    $remaining = array_sum($remainingBy);
     $failed = count(array_filter($results, function ($r) { return !$r['ok']; }));
     if ($remaining > 0 && $nextIn === 0) {
-        $nextIn = $stopReason === 'batch limit reached' ? 5 : 15;
+        $nextIn = $stopReason === 'batch limit reached' || strncmp((string) $stopReason, 'time limit', 10) === 0 ? 5 : 15;
     }
     $out = [
         'ok'        => $failed === 0,
@@ -837,7 +922,8 @@ function downloadSync($service, array $transports)
     ];
     if ($force && $remaining > 0) {
         $out['continue'] = '/txapi/admin_download/sync?service=' . $service . '&transport=' . transportParamRaw()
-                           . '&force=1&since=' . (int) ($_GET['since'] ?? $since);
+                           . '&force=1&since=' . $since . (isset($_GET['category']) ? '&category=' . rawurlencode((string) $_GET['category']) : '')
+                           . (isset($_GET['group']) ? '&group=' . rawurlencode((string) $_GET['group']) : '');
     }
     // 運具全部同步完成：資料有變就把 download 轉進該運具的 SQLite，鐵路接著重建轉乘群組、連結與里程（資料沒變就不做）
     $sqlite = [];
@@ -850,7 +936,8 @@ function downloadSync($service, array $transports)
         try {
             $r = transportDbCall($t, 'ensure');
             $sqlite[$t] = ['ok' => true, 'rebuilt' => $r['rebuilt'], 'report' => $r['report']]
-                        + (!empty($r['pinned']) ? ['pinned' => $r['pinned'], 'hint' => '已換回上一版（rollback），不自動重建；要換上新版呼叫 /txapi/admin_download_to_sqlite/build?transport=' . $t] : []);
+                        + (!empty($r['pinned']) ? ['pinned' => $r['pinned'], 'hint' => '已換回上一版（rollback），不自動重建；要換上新版呼叫 /txapi/admin_download_to_sqlite/build?transport=' . $t] : [])
+                        + (!empty($r['failed']) ? ['failed' => $r['failed']] : []);
         } catch (Throwable $e) {
             $sqlite[$t] = ['ok' => false, 'error' => $e->getMessage()] + (isset($e->missing) ? ['missing' => $e->missing] : []);
         }
@@ -871,6 +958,27 @@ function downloadSync($service, array $transports)
         $out['groups'] = $groups;
     }
     sendJson(200, $out);
+}
+
+/**
+ * 同步要做的事（依清單順序）：['kind' => 'fetch'|'check', 'path', 'cfg', 'transport'(, 'scope')]
+ * 鐵路：沒有存檔或超過 DOWNLOAD_MAX_AGE（force：本次同步開始前的檔）；公車：busDownloadTodo（DataVersion 檢查與 pending）
+ */
+function downloadSyncTodo($service, array $transports, $force, $since)
+{
+    $todo = [];
+    $bus = [];
+    foreach (downloadFiltered($service, $transports) as $path => $cfg) {
+        if ($cfg['transport'] === 'bus') {
+            $bus[$path] = $cfg;
+            continue;
+        }
+        $file = downloadFile($service, $path);
+        if ($force ? (!is_file($file) || filemtime($file) < $since) : downloadNeedsFetch($service, $path, $cfg)) {
+            $todo[] = ['kind' => 'fetch', 'path' => $path, 'cfg' => $cfg, 'transport' => $cfg['transport']];
+        }
+    }
+    return $bus ? array_merge($todo, busDownloadTodo($bus, $force, $since, trim((string) ($_GET['category'] ?? '')))) : $todo;
 }
 
 /**
@@ -946,7 +1054,7 @@ function downloadSendHelp()
     $total = ['n' => 0, 'd' => 0, 'b' => 0];
     foreach (downloadCatalog('tdx') as $path => $cfg) {
         $c = &$counts[$cfg['group']];
-        $c = $c ?? ['n' => 0, 'd' => 0, 'b' => 0, 'cats' => []];
+        $c = $c ?? ['n' => 0, 'd' => 0, 'b' => 0, 'cats' => [], 'name' => $cfg['group_name'] ?? DOWNLOAD_GROUPS[$cfg['group']] ?? $cfg['group']];
         $c['n']++;
         $c['cats'][$cfg['category']] = ($c['cats'][$cfg['category']] ?? 0) + 1;
         $total['n']++;
@@ -961,7 +1069,7 @@ function downloadSendHelp()
     }
     foreach ($counts as $g => $c) {
         $cats = implode('、', array_map(function ($k, $n) { return (DOWNLOAD_CATEGORIES[$k] ?? $k) . ' ' . $n; }, array_keys($c['cats']), $c['cats']));
-        $groupRows .= "| `{$g}` | " . (DOWNLOAD_GROUPS[$g] ?? $g) . " | {$c['n']} | {$cats} | {$c['d']} | " . number_format($c['b'] / 1048576, 2) . " MB |\n";
+        $groupRows .= "| `{$g}` | {$c['name']} | {$c['n']} | {$cats} | {$c['d']} | " . number_format($c['b'] / 1048576, 2) . " MB |\n";
     }
     $groupRows .= "| **合計** | | **{$total['n']}** | | **{$total['d']}** | **" . number_format($total['b'] / 1048576, 2) . " MB** |\n";
     $totalMb = number_format($total['b'] / 1048576, 1);
@@ -972,7 +1080,7 @@ function downloadSendHelp()
     }
     $ttRows = '';
     foreach (downloadCatalog('tdx') as $path => $cfg) {
-        if ($cfg['category'] !== 'timetable' || strpos($path, '/Metro/') !== false) {
+        if ($cfg['category'] !== 'timetable' || strpos($path, '/Metro/') !== false || $cfg['transport'] !== 'rail') {
             continue;
         }
         $f = downloadFile('tdx', $path);
@@ -984,7 +1092,15 @@ function downloadSendHelp()
     $reserve = DOWNLOAD_RATE_RESERVE;
 
     $perMin = DOWNLOAD_MAX_PER_MINUTE;
-    $mirrorCalls = $total['n'] + 1;   // 全新環境 mirror 一次：清單 1 次＋每個檔案 1 次
+    // 全新環境 mirror 一次：清單 1 次＋每個檔案 1 次（只在指定時才抓的公車票價不算；公車另有中間檔與清單檔）
+    $onDemand = count(array_filter(downloadCatalog('tdx'), function ($cfg) { return !empty($cfg['on_demand']); }));
+    $extras = count(downloadMirrorExtras(transportImplementedList()));
+    $mirrorCalls = $total['n'] - $onDemand + $extras + 1;
+    $busScopes = count(busScopes());
+    $busApis = implode('、', BUS_BASE_APIS);
+    $busCheck = (int) BUS_VERSION_CHECK_SECONDS;
+    $busMaxSec = (int) BUS_SYNC_MAX_SECONDS;
+    $busDiff = (int) BUS_BUILD_MAX_DIFF_PERCENT;
     $transportRows = '';
     foreach (TRANSPORTS as $t => $cfg) {
         $transportRows .= "| `{$t}` | {$cfg['title']} | " . implode('、', array_map(function ($p) { return '`' . $p . '`'; }, $cfg['tdx_paths']))
@@ -1006,6 +1122,9 @@ function downloadSendHelp()
 （環狀線、三鶯線、淡海輕軌、安坑輕軌）、桃園機場捷運、臺中捷運、高雄捷運、高雄輕軌的車站、路線、站序與里程、
 轉乘、定期時刻。**不含**阿里山林鐵、貓空纜車、業者資料，也不含只能套用在特定日期的臺鐵加班車（查詢只選星期）。
 
+公車客運（`transport=bus`）：{$busScopes} 個範圍（縣市與公路客運）各抓 {$busApis}，以及只在指定時才抓的票價 `RouteFare`；
+分組是範圍代碼（例如 `TPE`）。整份抓、不分頁，存檔方式同上（例如 `/v2/Bus/Route/City/Taipei` → `download/tdx/v2/Bus/Route/City/Taipei.json`）。
+
 清單**已最小化**以降低維護成本：v2、v3 內容相同時只留一份，能由其他項目推導的 API 不下載
 （推導方式見下方「省略的 API 與推導方式」）。只有清單內的 path 可以下載，清單以外一律回 404。
 
@@ -1018,10 +1137,11 @@ function downloadSendHelp()
 | `service` | `help` 以外必填 | `tdx` | 資料來源：TDX 運輸資料流通服務 |
 | `transport` | `help` 以外必填 | {$transportValues} | 運具：只處理該運具的檔案（見下方「運具」）；`all`＝全部已提供的運具。沒帶或值不對回 400 |
 | `path` | `download` 必填 | 見 `func=list` | API 路徑，不分大小寫；不含 `/api/basic` 與查詢參數 |
-| `group` | 否 | 見下方「分組」 | `list`、`sync` 只處理該業者 |
+| `group` | 否 | 見下方「分組」 | `list`、`sync` 只處理該業者（公車是範圍代碼） |
 | `category` | 否 | 見下方「分類」 | `list`、`sync` 只處理該分類 |
 | `limit` | 否 | `1`～`10`，預設 `4` | 配合 `sync`：這次最多處理幾個 |
 | `force` | 否 | `1` | 配合 `sync`：忽略存檔時間全部重新取得（依回應的 `continue` 網址繼續） |
+| `dry_run` | 否 | `1` | 配合 `sync`：只列出要做的事，不向 TDX 取得 |
 | `confirm` | 否 | `1` | 配合 `prune`：實際刪除（省略時只列出） |
 | header `Authorization: Bearer <PAT>` | `admin_download` 必填 | 後臺 PAT | 或登入後臺 |
 
@@ -1092,6 +1212,23 @@ TDX 金鑰每分鐘只有少量額度，全部項目無法一次取完，因此�
 - 同步進行中（還有沒下載完的檔案，標記 `download/tdx.<transport>.syncing`）時查詢不自動重建離線資料庫與轉乘群組，用現有的；
   全部完成時才重建，避免新舊資料混雜（也避免備份被中間版本擠掉）。各運具的標記分開，同步公車不會擋到鐵路。
   同步中途放棄時，標記超過 `DOWNLOAD_SYNC_MARK_EXPIRE` 秒沒更新就失效，之後的查詢照常依來源檔重建
+- `dry_run=1`：只列出這次要做的事（`todo`），不向 TDX 取得
+
+**公車（`transport=bus`）** 不看存檔天數，看 TDX 的資料版本：
+
+- 每個範圍（{$busScopes} 個）的 `DataVersion` 超過 {$busCheck} 秒（`BUS_VERSION_CHECK_SECONDS`）沒查就查一次（一次請求算一項，`results[].kind` 是 `check`），
+  版本變了才重抓該範圍的 {$busApis}（記在清單檔 `download/tdx.bus.manifest.json` 的 `pending`，分批抓完）
+- 抓回來的檔先完整解析一遍（壞檔不換上），再比**內容指紋**（去掉 `UpdateTime`、`VersionID` 的 sha1）：和既有檔相同就不換檔（`replaced: false`），
+  不重抽、不重建。TDX 的版本號常常只是換號、內容沒變
+- `force=1`：每個範圍先查一次版本，再全部重抓（仍用內容指紋決定換不換檔）；沒做完時照回應的 `continue` 接著呼叫
+- 票價（RouteFare）只在 `category=fare` 時處理：沒有檔的抓，`force=1` 時重抓；票價由設定檔決定的範圍只在 `category=fare&force=1` 時試抓。
+  沒有票價檔不影響建檔（查詢時票價回 null）
+- 一次呼叫開始超過 {$busMaxSec} 秒（`BUS_SYNC_MAX_SECONDS`）就不再開始下一項（大檔一個可能要一分鐘以上）
+- 每次請求（網址、狀態、大小、耗時、額度標頭、結果）記在 `download/tdx.bus.log.json`（保留最近 `BUS_LOG_KEEP` 筆）
+- 全部完成時建 `sqlite/bus.sqlite`：原始檔有變的範圍先抽成中間檔 `download/tdx.extract/bus/<範圍>.json`，再由全部中間檔整份重建；
+  換上前檢查範圍都在、各表筆數和現用版的落差不超過 {$busDiff}%（`BUS_BUILD_MAX_DIFF_PERCENT`）、必要欄位不空，沒過就不換上（現用的不動）。
+  確定資料真的大改時用 `/txapi/admin_download_to_sqlite/build?transport=bus&skip_diff=1`。建檔失敗記在 `sqlite/bus.failed.json`，
+  之後資料沒再變就先用現有的、不在每次查詢重試
 
 ### `func=prune` — 清除清單外的舊檔（`/txapi/admin_download`）
 
@@ -1128,7 +1265,8 @@ Authorization: Bearer <PAT>
 - 帶 `path`：回傳該存檔，標頭 `X-Mirror-Mtime`、`X-Mirror-Sha1`；**只提供既有存檔，不向 TDX 取得、不消耗額度**（沒有存檔回 404）
 - 本機照 `file` 存放並把 mtime 設成一樣，離線資料庫就會依來源檔重建成同一份。
   腳本：`TDX_BASE=<主機> TDX_PAT=<PAT> php agent/skills/data-pipeline/scripts/pipeline.php mirror --transport=all [--build]`
-- 只含 TDX 下載檔；轉乘產生檔（轉乘群組、里程）不同步：同步完第一次查詢會依新資料自動重建（沒有時自動建立）
+- 只含 TDX 下載檔；公車另外附上中間檔（`path=/extract/bus/<範圍>`）與清單檔（`path=/manifest/bus`，排在最後），本機不必重抽。
+  轉乘產生檔（轉乘群組、里程）不同步：同步完第一次查詢會依新資料自動重建（沒有時自動建立）
 - 避免被頻繁 dump：同一 IP {$mirrorSec} 秒內最多呼叫 {$mirrorTimes} 次（清單、每個檔案各算一次；目前全新環境同步全部運具一次 {$mirrorCalls} 次；後臺身分也受限），
   超過回 429（錯誤代碼 42904）與 `Retry-After`。設定 `QUERY_MIRROR_IP_SECONDS`、`QUERY_MIRROR_IP_TIMES`，執行標記 `REQUEST_ADMIN_DOWNLOAD__MIRROR_LIMIT_IP`
 
