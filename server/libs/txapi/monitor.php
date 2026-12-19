@@ -50,6 +50,27 @@ function actionMonitor()
             $out['download'][$t] = $d;
         }
     }
+    // 各運具的資料庫狀態與是否對外開放（/panel/#/download 的運具分頁）；公車另附各範圍的 DataVersion 與上次檢查時間（不含更新紀錄）
+    $out['transports'] = [];
+    foreach (transportImplementedList() as $t) {
+        try {
+            $st = transportDbCall($t, 'status');
+            $db = ['db' => $st['db'], 'exists' => $st['exists'], 'fresh' => $st['fresh'], 'built_at' => $st['built_at'] ?? null,
+                   'size' => $st['size'] ?? null, 'stale' => $st['stale'], 'failed' => !empty($st['failed'])];
+        } catch (Throwable $e) {
+            $db = ['error' => $e->getMessage()];
+        }
+        $info = ['transport' => $t, 'title' => TRANSPORTS[$t]['title'], 'core' => !empty(TRANSPORTS[$t]['core']),
+                 'open' => transportOpen($t), 'syncing' => downloadSyncRunning('tdx', $t), 'sqlite' => $db];
+        if (isset(TRANSPORT_DB_FUNCS[$t]['download_status'])) {
+            $extra = transportDbCall($t, 'download_status');
+            foreach ($extra as $k => $v) {
+                unset($extra[$k]['log'], $extra[$k]['log_total']);
+            }
+            $info += $extra;
+        }
+        $out['transports'][$t] = $info;
+    }
     // SQLite 與下載資料是否完整（/panel/#/download）；finder 各功能與資料表的明細改在後臺 /txapi/admin_finder
     if (function_exists('finderStatus')) {
         try {

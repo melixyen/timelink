@@ -39,7 +39,7 @@ TDX /v2/Bus/{API}/{範圍路徑}
 - 票價：`category=fare` 時才抓，沒有檔的抓、`force=1` 重抓；票價設定是 `config` 的範圍只在 `category=fare&force=1` 時試抓（有資料時記品質旗標，提示改設定）。
   沒有票價檔不擋建檔，查詢時票價回 null
 - 一次呼叫開始超過 `BUS_SYNC_MAX_SECONDS` 就不再開始下一項；全部完成（`done`）時自動建資料庫
-- `dry_run=1` 只列出要做的事
+- `dry_run=1` 只列出要做的事（讀取權限即可）；`/txapi/admin_download/status?service=tdx&transport=bus` 回各範圍的版本、待抓的 API 與更新紀錄（讀取）
 
 ## 抽取規則（`busextract.php`，改規則時 `BUS_EXTRACT_VERSION` +1）
 
@@ -86,8 +86,13 @@ TDX /v2/Bus/{API}/{範圍路徑}
 
 `/txapi/public_bus_route`、`public_bus_stop`、`public_bus_fare`，說明在網站的 `/txapi/readme`（「公車 `public_bus_` API」一節）。
 
-- 運具開關：`transportOpen('bus')` 讀 `custom/libs/txapi/transports.json`（`{"bus": {"open": true}}`，由後臺開放時寫入）。未開放回 503（50321）；
+- 運具開關：`transportOpen('bus')` 讀 `custom/libs/txapi/transports.json`（`{"bus": {"open": true, …}, "history": […]}`），
+  只由 `/txapi/admin_transport/enable`、`disable`（後臺「離線資料」頁的按鈕）寫入，不要手改：開放前要過 `busOpenCheck()`
+  （資料庫存在、結構版本相同、上次建檔沒失敗、每個範圍都有路線、子路線、站序、站牌；不要求最新）。未開放回 503（50321）；
   後臺身分（登入或 PAT）照常可查，回應改 `Cache-Control: no-store`、不帶 ETag
+- 前端啟動讀 `/txapi/public_info/init`（`Cache-Control: no-store`）：只列已開放且資料庫可用（`transportUsable`）的運具；公車不在裡面時前端隱藏公車導航，`/bus` 導回首頁
+- 後臺：「離線資料」頁（`#/data?transport=bus`：開放與關閉、同步、重建與換回、各範圍版本、更新紀錄）、「查詢功能」「查詢測試」的公車分頁、
+  「資料庫」頁的 `bus.sqlite` 欄位說明（`busDbBrowseDocs()`）；首頁檢查清單的公車項目標「選用」
 - `meta.dataUpdatedAt` 讀 `bus.sqlite` 的 `_meta._built_at`（`appTransport('bus')` 由 `appBusGate()` 設定）
 - 班表的 `date` 篩選：星期＋SpecialDays（停駛優先排除、加開加入）；國定假日旗標（TNN）與 ServiceTag（TXG）不篩，`Notes` 會註明
 - 即時 API 網址依 `bus_rt_rules.json` 的 `realtime` 組出（雙北預估到站用 RouteUID）；網址是本站 `/api/basic/v2/Bus/...`

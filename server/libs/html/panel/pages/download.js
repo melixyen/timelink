@@ -1,4 +1,5 @@
-/* 下載狀態：/txapi/download 的清單、各業者容量、每個檔案的存檔時間與時刻表適用期間，以及轉進 SQLite 的狀態 */
+/* 下載狀態：/txapi/download 的清單、各業者容量、每個檔案的存檔時間與時刻表適用期間，以及轉進 SQLite 的狀態。
+   依運具分頁（#/download?transport=bus；清單來自 /txapi/monitor 的 download 與 transports）；公車另列各範圍的資料版本與上次檢查時間 */
 import { store, bytes } from '../ui/index.js';
 
 const GROUP_NAME = {
@@ -27,11 +28,31 @@ export default {
 .entry .meta { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 6px; font-size: 12.5px; color: var(--muted); align-items: center; }
 .missing { margin: 8px 0 0; padding-left: 18px; font-size: 13px; }
 .missing li { overflow-wrap: anywhere; }
+.dl-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.dl-tabs a { padding: 8px 14px; border: 1px solid var(--line); border-radius: 10px; text-decoration: none; color: var(--text); font-weight: 600; }
+.dl-tabs a.cur { background: var(--accent); border-color: var(--accent); color: #fff; }
+.dl-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.dl-tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
+.dl-tbl th, .dl-tbl td { text-align: left; padding: 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.dl-tbl th { color: var(--muted); font-weight: 600; white-space: nowrap; }
+.dl-tbl td.n { text-align: right; font-variant-numeric: tabular-nums; }
 `,
   computed: {
-    // 依運具分開（download.rail、download.bus…）；這一頁目前只顯示鐵路，運具分頁在公車階段加
-    dl() { return this.store.data && this.store.data.download && this.store.data.download.rail; },
-    fd() { return this.store.data && this.store.data.finder; },
+    // 依運具分開（download.rail、download.bus…）；分頁依 monitor 回的運具
+    tabs() {
+      const d = this.store.data || {};
+      const info = d.transports || {};
+      return Object.keys(d.download || {}).map(k => ({ t: k, title: (info[k] && info[k].title) || k }));
+    },
+    t() {
+      const q = this.$route.query.transport;
+      return this.tabs.some(x => x.t === q) ? q : (this.tabs[0] && this.tabs[0].t) || 'rail';
+    },
+    dl() { return this.store.data && this.store.data.download && this.store.data.download[this.t]; },
+    ti() { return (this.store.data && this.store.data.transports && this.store.data.transports[this.t]) || null; },
+    bus() { return this.ti && this.ti.bus; },
+    // 鐵路沿用 finder 的資料庫與下載完整度；其他運具用 transports 的資料庫狀態
+    fd() { return this.t === 'rail' ? this.store.data && this.store.data.finder : this.ti && { sqlite: this.ti.sqlite }; },
     items() { return (this.dl && this.dl.items) || []; },
     groups() {
       const g = (this.dl && this.dl.groups) || {};
@@ -62,9 +83,10 @@ export default {
       return s.fresh ? '已是最新' : '待更新（下次查詢或同步完成時自動重建）';
     }
   },
+  watch: { t() { this.q = ''; this.group = ''; this.state = ''; } },
   methods: {
     bytes,
-    groupName(k) { return GROUP_NAME[k] || k; },
+    groupName(k) { return GROUP_NAME[k] || (this.dl && this.dl.groups && this.dl.groups[k] && this.dl.groups[k].name) || k; },
     catName(k) { return (this.dl && this.dl.categories && this.dl.categories[k]) || k; },
     validity(v) { return v ? (v.effective || '?') + ' ～ ' + (v.expire || '未定') : ''; }
   },
@@ -72,6 +94,9 @@ export default {
 <div v-if="!store.data" class="pageloading">{{ store.error || '載入中⋯' }}</div>
 <div v-else-if="!dl" class="pageloading">監控資料沒有下載狀態</div>
 <div v-else class="stack">
+  <nav v-if="tabs.length > 1" class="dl-tabs" aria-label="運具">
+    <router-link v-for="x in tabs" :key="x.t" :to="{ path: '/download', query: { transport: x.t } }" :class="{ cur: x.t === t }">{{ x.title }}</router-link>
+  </nav>
   <Card title="下載狀態">
     <template #side>{{ dl.root }}</template>
     <div class="dl-sum">
@@ -82,10 +107,13 @@ export default {
     </div>
   </Card>
 
-  <Card title="轉入 SQLite（finder 查詢用）">
+  <Card :title="t === 'rail' ? '轉入 SQLite（finder 查詢用）' : '轉入 SQLite（' + (ti ? ti.title : t) + '查詢用）'">
+    <template v-if="ti" #side><span class="mono">sqlite/{{ fd && fd.sqlite && fd.sqlite.db }}.sqlite</span></template>
     <KvRow k="資料庫"><Chip :tone="sqliteTone">{{ sqliteText }}</Chip></KvRow>
     <KvRow k="最後建置">{{ (fd && fd.sqlite && fd.sqlite.built_at) || '—' }}</KvRow>
-    <KvRow k="下載資料">
+    <KvRow v-if="ti" k="對外開放"><Chip :tone="ti.open ? 'ok' : 'warn'">{{ ti.core ? '一律開放' : ti.open ? '已開放' : '未開放' }}</Chip></KvRow>
+    <KvRow v-if="ti && ti.syncing" k="同步"><Chip tone="warn">進行中</Chip></KvRow>
+    <KvRow v-if="t === 'rail'" k="下載資料">
       <Chip :tone="fd && fd.download && fd.download.complete ? 'ok' : 'bad'">
         {{ fd && fd.download && fd.download.complete ? '完整' : '不完整，不會寫入資料庫' }}
       </Chip>
@@ -95,7 +123,22 @@ export default {
     </ul>
   </Card>
 
-  <Card title="各系統">
+  <Card v-if="bus" title="各範圍的資料版本">
+    <template #side>清單檔更新 {{ bus.manifest_updated_at || '—' }}</template>
+    <div class="dl-scroll">
+      <table class="dl-tbl">
+        <thead><tr><th>範圍</th><th>DataVersion</th><th>待抓</th><th>上次檢查</th></tr></thead>
+        <tbody><tr v-for="s in bus.scopes" :key="s.scope">
+          <td><span class="mono">{{ s.scope }}</span> {{ s.name }}</td>
+          <td class="n">{{ s.data_version ?? '—' }}</td>
+          <td>{{ s.pending.length ? s.pending.join('、') : '—' }}</td>
+          <td>{{ s.checked_at || '—' }}</td>
+        </tr></tbody>
+      </table>
+    </div>
+  </Card>
+
+  <Card :title="t === 'bus' ? '各範圍' : '各系統'">
     <div class="dl-groups">
       <div v-for="g in groups" :key="g.key" class="dl-group">
         <span class="name">{{ g.name }}</span>
@@ -110,7 +153,7 @@ export default {
     <div class="toolbar">
       <input v-model="q" type="search" placeholder="搜尋路徑或名稱，例如 StationTimeTable、臺鐵" autocomplete="off">
       <select v-model="group" aria-label="系統">
-        <option value="">全部系統</option>
+        <option value="">{{ t === 'bus' ? '全部範圍' : '全部系統' }}</option>
         <option v-for="g in groups" :key="g.key" :value="g.key">{{ groupName(g.key) }}</option>
       </select>
       <select v-model="state" aria-label="狀態">

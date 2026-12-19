@@ -89,6 +89,10 @@
 階段四的實作（2026-12-19）：程式在 `server/libs/txapi/app/bus.php`、`app/busfare.php`，定案的 func 與計費規則見第 11 節；
 本機用驗收腳本 `scripts/query_check.mjs` 跑過五個範例與票價規則，基隆 302 的預估到站網址經由本站 Proxy 實際打過一次。
 
+階段五的實作（2026-12-19）：後端在 `server/libs/txapi/admin/transport.php`、`transport.php`、`app/public.php`（`init`），
+後臺在 `server/libs/html/admin_panel/pages/data.js`、`ui/transport.js`，前端在 `client/src/main.js`、`stores/transports.js`；
+細節與本機驗收結果見 12.7 節，開關的驗收腳本 `scripts/transport_check.mjs`。
+
 ## 4. 階段一：鐵路重構
 
 ### 4.1 運具對照表
@@ -131,7 +135,7 @@ const TRANSPORTS = [
 | mirror 上限 | `QUERY_MIRROR_IP_TIMES` 預設 200 → 400 |
 | 資料庫備份 | 換上新版時保留上兩份（D12），共用機制（`SqliteDao::rebuild` 的 `backup` 選項、`SqliteDao::rollback`），所有運具都適用；新增 `rollback`（第 9 節） |
 | 運具的資料庫函式 | `transport.php` 的 `TRANSPORT_DB_FUNCS` 登記各運具的 `status`、`ensure`、`build` 函式；沒登記的運具回 501「尚未提供」，登記後相關 API 就開放 |
-| 監控資料 | `/txapi/monitor` 的 `download` 改成依運具分開（`download.rail`…）；`/panel/#/download` 暫時只顯示 `rail`，運具分頁在階段五 |
+| 監控資料 | `/txapi/monitor` 的 `download` 改成依運具分開（`download.rail`…）；`/panel/#/download` 暫時只顯示 `rail`，運具分頁在階段五（已完成） |
 | `pipeline.php` | 加 `--transport=rail|bus|all`（必帶）；`--build` 照 transport 建對應的資料庫 |
 | 提示文字 | `admin/settings.php` 初始化清單、`finder.php`、`finderdb.php` 錯誤提示裡的網址加上 `transport=rail` |
 
@@ -409,7 +413,8 @@ const TRANSPORTS = [
 ### 12.4 初始 API `public_info/init`
 
 - 回傳 `{ transports: [...] }`：只列**已開放且資料庫可用**的運具。之後啟動要用的其他資料也放這裡。
-- 公開、可快取；開關一變 ETag 跟著變。
+- 公開、**不快取**（`Cache-Control: no-store`）：開關屬於設定類，改了要立即反映（Melix 定案，2026-12-19；取代原本的「可快取、開關一變 ETag 跟著變」）。
+  「服務未開放」（50321）的錯誤回應同樣不快取。
 
 ### 12.5 前端（`client/`，只做開關機制）
 
@@ -425,6 +430,27 @@ const TRANSPORTS = [
 - 資料不完整時 `enable?transport=bus` 被拒並說明原因；完整時開放成功，前端重新進站後看得到公車。
 - `disable?transport=rail` 被拒。
 - `init` 失敗或超時時，前端仍能進入鐵路功能。
+
+### 12.7 實作紀錄（2026-12-19）
+
+Melix 確認的細節：`sync` 帶 `dry_run=1` 只要讀取權限；新權限 `admin_transport` 預設不給非管理者角色（super 角色有全部權限）；其餘照建議。
+
+| 項目 | 實作 |
+|---|---|
+| 開關 | `admin/transport.php`：`status`、`enable`、`disable`；狀態與開關紀錄（最近 `TRANSPORT_HISTORY_KEEP` 筆）寫在 `transports.json`（`transportSetOpen`）；開放前檢查是 `TRANSPORT_DB_FUNCS` 的 `open_check`（公車 `busOpenCheck`） |
+| 資料庫可用 | `transportUsable()`：資料庫存在，而且最新、`usable`，或過期原因都只是來源檔有變（查詢時會自動重建、失敗先用現有的）；`init` 與開關頁用 |
+| `init` | `public_info/init`：`{transports: [{Transport, Title, Core, DataUpdatedAt}]}`；核心運具一律列出 |
+| 後臺狀態 | `admin_download/status`（讀取）：檔案、資料庫（筆數、備份）、開放狀態、TDX 額度；公車另有各範圍版本與更新紀錄（`TRANSPORT_DB_FUNCS` 的 `download_status`） |
+| 後臺頁面 | 「離線資料」`#/data`；「查詢功能」「查詢測試」的運具分頁（清單來自 `admin_auth/me` 的 `transports`）；`bus.sqlite` 的欄位說明；檢查清單的 `optional` 狀態 |
+| 公開面板 | 「下載狀態」的運具分頁；`/txapi/monitor` 多了 `transports` |
+| 前端 | `index.html` 的載入畫面；`main.js` 的 `boot()`；`stores/transports.js` 的 `hasTransport()`；路由守衛；`App.vue` 導航過濾（手機底部列依按鈕數平分）。等待上限是 `VITE_INIT_TIMEOUT`（預設 5000 毫秒） |
+
+驗收（本機，2026-12-19）：
+
+- 公車關閉：`init` 只有鐵路；桌機導航、手機底部列（兩顆）沒有公車；直接輸入 `#/bus` 導回首頁；`public_bus_*` 回 503（50321）
+- 公車開放：`init` 有公車；導航與 `#/bus` 正常
+- `disable?transport=rail` 回 409；資料不完整（建檔失敗紀錄存在）時 `enable?transport=bus` 回 409 並列出原因
+- `init` 失敗：載入畫面在等待上限內解開，只有鐵路，背景再試一次；`init` 逾時（7 秒才回）：5 秒先顯示鐵路，回來後補上公車
 
 ## 13. 階段二：驗證
 

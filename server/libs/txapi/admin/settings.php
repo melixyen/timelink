@@ -106,7 +106,7 @@ function actionAdminSettings()
 /**
  * 初始化檢查清單（GET /txapi/admin_settings/checklist，admin_settings 讀取）：新主機從空的 repo 上線要完成的步驟，
  * 逐項回報是否完成與下一步。只回狀態，不含任何設定值。
- *   status：ok 完成、todo 待處理（服務需要）、warn 建議處理、wait 要先完成前面的步驟
+ *   status：ok 完成、todo 待處理（服務需要）、warn 建議處理、wait 要先完成前面的步驟、optional 選用（非核心運具，不算未完成）
  *   panel：後臺頁面（#/settings 等）；api：要呼叫的 API；cli：命令列做法
  */
 function adminSetupChecklist()
@@ -161,7 +161,7 @@ function adminSetupChecklist()
     $fs = function_exists('finderStatus') ? finderStatus() : null;
     $missing = $fs ? count($fs['download']['missing']) : null;
     $dlDone = $fs && $fs['download']['complete'];
-    $add('download', '下載離線資料', $dlDone ? 'ok' : ($keys ? 'todo' : 'wait'),
+    $add('download', '下載離線資料：' . TRANSPORTS['rail']['title'], $dlDone ? 'ok' : ($keys ? 'todo' : 'wait'),
         $dlDone ? '查詢需要的 TDX 靜態資料都已下載'
                 : ($keys ? '還缺 ' . $missing . ' 個檔案。重複呼叫同步直到 done=true（每分鐘最多 3 次 TDX 呼叫，全部約需 20 分鐘以上）；完成時自動建立查詢資料庫'
                          : '要先設定 TDX 金鑰'),
@@ -184,7 +184,39 @@ function adminSetupChecklist()
                   : ($dbOk ? '還沒產生：' . implode('、', $groupMissing) : '要先建立查詢資料庫'),
         $groupsOk || !$dbOk ? [] : ['api' => '/txapi/admin_transfer/build_groups', 'cli' => $pipeline . ' groups']);
 
-    $count = ['ok' => 0, 'todo' => 0, 'warn' => 0, 'wait' => 0];
+    // 8. 非核心運具（公車…）：下載與資料庫各一項，標「選用」（optional），沒做不算初始化未完成；做好後到「離線資料」頁開放
+    foreach (TRANSPORTS as $t => $cfg) {
+        if (!empty($cfg['core']) || !transportImplemented($t)) {
+            continue;
+        }
+        $title = $cfg['title'];
+        $miss = 0;
+        foreach (downloadFiltered('tdx', [$t]) as $path => $c) {
+            if (empty($c['on_demand']) && empty($c['optional']) && !is_file(downloadFile('tdx', $path))) {
+                $miss++;
+            }
+        }
+        $add('download_' . $t, '下載離線資料：' . $title . '（選用）', $miss ? 'optional' : 'ok',
+            $miss ? '還缺 ' . $miss . ' 個檔案。要提供' . $title . '查詢時，在「離線資料」頁同步（重複呼叫直到 done=true）'
+                  : $title . '的 TDX 靜態資料都已下載',
+            $miss ? ['panel' => ['label' => '離線資料', 'href' => '#/data?transport=' . $t],
+                     'api' => '/txapi/admin_download/sync?service=tdx&transport=' . $t, 'cli' => $pipeline . ' download --transport=' . $t] : []);
+        try {
+            $st = transportDbCall($t, 'status');
+        } catch (Throwable $e) {
+            $st = ['exists' => false, 'fresh' => false];
+        }
+        $ok = $st['exists'] && $st['fresh'];
+        $open = transportOpen($t);
+        $add('db_' . $t, '查詢資料庫 sqlite/' . transportDbName($t) . '.sqlite（選用）', $ok ? 'ok' : 'optional',
+            ($ok ? '已建立且是最新' . (!empty($st['built_at']) ? '（' . $st['built_at'] . '）' : '')
+                 : ($st['exists'] ? '資料庫比下載資料舊，重建一次' : ($miss ? '下載完成後建立' : '還沒建立，建立一次')))
+            . '；' . ($open ? '已對外開放' : '尚未對外開放（資料備妥後在「離線資料」頁開放）'),
+            $ok && $open ? [] : ['panel' => ['label' => '離線資料', 'href' => '#/data?transport=' . $t]]
+                               + ($ok || $miss ? [] : ['api' => '/txapi/admin_download_to_sqlite/build?transport=' . $t]));
+    }
+
+    $count = ['ok' => 0, 'todo' => 0, 'warn' => 0, 'wait' => 0, 'optional' => 0];
     foreach ($items as $it) {
         $count[$it['status']]++;
     }

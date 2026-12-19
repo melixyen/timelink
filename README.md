@@ -61,6 +61,8 @@ return '/home/me/timelink-data';      // 絕對路徑
 - 各運具的離線資料分開放（對照表在 `libs/txapi/transport.php`）：鐵路是 `download/tdx/v2/Rail/`、`download/tdx/v3/Rail/` → `sqlite/rail.sqlite`，
   公車是 `download/tdx/v2/Bus/` → `sqlite/bus.sqlite`；資料庫換上新版時保留上兩份（`<db>_backup.sqlite`、`<db>_backup_old.sqlite`）。
   舊版的 `sqlite/finder.sqlite` 第一次執行時自動改名為 `rail.sqlite`
+- 非核心運具（公車）要在後臺「離線資料」頁（`/admin_panel/#/data`）開放後才對外提供：開放前會檢查資料是否完整，狀態存在
+  `custom/libs/txapi/transports.json`（不要手改）。前端啟動時讀 `/txapi/public_info/init`，只顯示已開放的運具
 - 後臺首次設定用的 `admin-setup.txt` 是證明能改網站的觸發檔，仍放在網站根目錄
 
 ## 資料來源與授權

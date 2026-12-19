@@ -501,6 +501,12 @@
             "default": 200,
             "desc": "公車更新紀錄（download/tdx.bus.log.json）保留最近幾筆"
         },
+        "BUS_STATUS_LOG_DEFAULT": {
+            "group": "TDX 呼叫",
+            "level": "admin",
+            "default": 50,
+            "desc": "後臺離線資料頁（admin_download/status）預設帶最近幾筆公車更新紀錄（參數 log 可改，上限 BUS_LOG_KEEP）"
+        },
         "RATELIMIT_PROBE_MIN_INTERVAL": {
             "group": "TDX 呼叫",
             "level": "public",

@@ -15,7 +15,8 @@
  *   /txapi/download/download?service=tdx&transport=rail&path=…   下載主機上已存檔的檔案（不向 TDX 取得；沒有存檔回 404）；
  *                                                同一 IP QUERY_DOWNLOAD_IP_SECONDS 秒內最多下載 QUERY_DOWNLOAD_IP_TIMES 次（比照 mirror）
  * 管理動作在 /txapi/admin_download（後臺身分，見 libs/txapi/admin/）：
- *   /txapi/admin_download/sync?service=tdx&transport=rail             分批向 TDX 取得並存檔（寫入權限，重複呼叫直到 done）
+ *   /txapi/admin_download/status?service=tdx&transport=all            後臺「離線資料」頁的狀態（讀取）：檔案、資料庫、開放狀態、TDX 額度；公車另有各範圍版本與更新紀錄
+ *   /txapi/admin_download/sync?service=tdx&transport=rail             分批向 TDX 取得並存檔（寫入權限，重複呼叫直到 done；帶 dry_run=1 時只列要做的事，讀取權限）
  *   /txapi/admin_download/prune?service=tdx&transport=rail            列出（讀取）／刪除（confirm=1，寫入）該運具目錄內不在清單上的舊存檔
  *   /txapi/admin_download/refresh?service=tdx&transport=rail&path=…   重新向 TDX 取得並回傳檔案（寫入）
  *   /txapi/admin_download/mirror?service=tdx&transport=rail[&path=…]  鏡像（讀取）：主機上已存檔的清單（大小、mtime、sha1），帶 path 時回傳該存檔；
@@ -526,7 +527,7 @@ function actionAdminDownload()
 {
     $func = strtolower(trim((string) ($_GET['func'] ?? '')));
     $service = strtolower(trim((string) ($_GET['service'] ?? 'tdx')));
-    $funcs = ['sync', 'prune', 'refresh', 'mirror'];
+    $funcs = ['status', 'sync', 'prune', 'refresh', 'mirror'];
     if (!in_array($func, $funcs, true)) {
         adminRequire('admin_download', 'read');
         sendJson(400, ['ok' => false, 'error' => $func === '' ? 'Missing func' : 'Unknown func: ' . $func,
@@ -535,9 +536,14 @@ function actionAdminDownload()
     if ($service !== 'tdx') {
         sendJson(400, ['ok' => false, 'error' => 'Unknown service: ' . $service, 'services' => ['tdx']]);
     }
-    adminRequire('admin_download', ($func === 'prune' && empty($_GET['confirm'])) || $func === 'mirror' ? 'read' : 'write');
+    // 只讀的：status、mirror、清理前預覽（prune 不帶 confirm）、先檢查（sync 帶 dry_run，不向 TDX 取得）
+    $readOnly = in_array($func, ['status', 'mirror'], true) || ($func === 'prune' && empty($_GET['confirm']))
+              || ($func === 'sync' && !empty($_GET['dry_run']));
+    adminRequire('admin_download', $readOnly ? 'read' : 'write');
     $transports = transportParam();
     switch ($func) {
+        case 'status':
+            downloadAdminStatus($service, $transports);
         case 'sync':
             downloadSync($service, $transports);
         case 'prune':
@@ -549,6 +555,33 @@ function actionAdminDownload()
             queryLimitMark('REQUEST_ADMIN_DOWNLOAD__MIRROR_LIMIT_IP');
             isset($_GET['path']) ? downloadMirrorSend($service, $transports) : downloadMirrorList($service, $transports);
     }
+}
+
+/**
+ * func=status：後臺「離線資料」頁用（讀取權限）。各運具：檔案清單（同 /txapi/download/list）、同步是否進行中、
+ * 資料庫狀態（含筆數與備份）、是否對外開放；運具另有下載狀態函式時（TRANSPORT_DB_FUNCS 的 download_status，
+ * 公車：各範圍的 DataVersion、上次檢查時間、待抓的 API，與更新紀錄最後 log 筆）一起回。
+ * 另回 TDX 每分鐘額度（最近一次觀察到的）與本服務的每分鐘下載預算
+ */
+function downloadAdminStatus($service, array $transports)
+{
+    $out = [];
+    foreach ($transports as $t) {
+        $list = downloadListData($service, [$t]);
+        $out[$t] = ['transport' => $t, 'title' => TRANSPORTS[$t]['title'], 'core' => !empty(TRANSPORTS[$t]['core']),
+                    'open' => transportOpen($t), 'syncing' => downloadSyncRunning($service, $t),
+                    'summary' => $list['summary'], 'groups' => $list['groups'], 'items' => $list['items'],
+                    'sqlite' => transportDbCall($t, 'status', [null, true])];
+        if (isset(TRANSPORT_DB_FUNCS[$t]['download_status'])) {
+            $out[$t] += transportDbCall($t, 'download_status');
+        }
+    }
+    $budget = downloadCallBudget(false);
+    sendJson(200, ['ok' => true, 'action' => 'admin_download', 'func' => 'status', 'service' => $service,
+                   'transport' => transportParamRaw(), 'categories' => DOWNLOAD_CATEGORIES,
+                   'rate' => downloadRateRemaining(), 'budget' => ['per_minute' => DOWNLOAD_MAX_PER_MINUTE, 'left' => $budget['left'],
+                   'next_in' => $budget['next_in']],
+                   'status' => count($transports) === 1 && transportParamRaw() !== TRANSPORT_ALL ? $out[$transports[0]] : $out]);
 }
 
 /**
@@ -1190,7 +1223,7 @@ GET https://{$host}/txapi/download/download?service=tdx&transport=rail&path=/v2/
 - 避免被頻繁 dump：同一 IP {$dlSec} 秒內最多下載 {$dlTimes} 次（每個檔案各算一次，`help`、`list` 不算；後臺身分也受限），
   超過回 429（錯誤代碼 42904）與 `Retry-After`。設定 `QUERY_DOWNLOAD_IP_SECONDS`、`QUERY_DOWNLOAD_IP_TIMES`，執行標記 `REQUEST_DOWNLOAD__DOWNLOAD_LIMIT_IP`
 
-### `func=sync` — 分批同步（`/txapi/admin_download`，寫入權限）
+### `func=sync` — 分批同步（`/txapi/admin_download`，寫入權限；帶 `dry_run=1` 只要讀取權限）
 
 ```
 GET https://{$host}/txapi/admin_download/sync?service=tdx&transport=rail[&limit=4][&group=…][&force=1]
@@ -1212,7 +1245,7 @@ TDX 金鑰每分鐘只有少量額度，全部項目無法一次取完，因此�
 - 同步進行中（還有沒下載完的檔案，標記 `download/tdx.<transport>.syncing`）時查詢不自動重建離線資料庫與轉乘群組，用現有的；
   全部完成時才重建，避免新舊資料混雜（也避免備份被中間版本擠掉）。各運具的標記分開，同步公車不會擋到鐵路。
   同步中途放棄時，標記超過 `DOWNLOAD_SYNC_MARK_EXPIRE` 秒沒更新就失效，之後的查詢照常依來源檔重建
-- `dry_run=1`：只列出這次要做的事（`todo`），不向 TDX 取得
+- `dry_run=1`：只列出這次要做的事（`todo`），不向 TDX 取得（讀取權限即可）
 
 **公車（`transport=bus`）** 不看存檔天數，看 TDX 的資料版本：
 
@@ -1249,6 +1282,13 @@ Authorization: Bearer <PAT>
 ```
 
 - 先向 TDX 重新取得並存檔，再像 `func=download` 一樣回傳檔案
+
+### `func=status` — 離線資料的狀態（`/txapi/admin_download`，讀取權限）
+
+- 後臺「離線資料」頁（`/admin_panel/#/data`）用；`transport=all` 時 `status` 依運具分開
+- 各運具：`summary`、`groups`、`items`（同 `func=list`）、`syncing`（同步進行中）、`sqlite`（資料庫狀態、各表筆數、兩份備份）、`open`（是否對外開放）
+- 公車另有 `bus.scopes`（各範圍的 DataVersion、待抓的 API、上次檢查時間）與 `bus.log`（更新紀錄，新的在前；`log=` 筆數，預設 `BUS_STATUS_LOG_DEFAULT`）
+- `rate`：最近一次觀察到的 TDX 每分鐘額度；`budget`：本服務的每分鐘下載預算
 
 ### `func=mirror` — 鏡像主機上的存檔（`/txapi/admin_download`，讀取權限）
 

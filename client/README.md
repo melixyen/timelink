@@ -57,10 +57,15 @@ npm run build:demo  # demo 打包到 demo-dist/
 | `stores/publicInfo.js` | 系統／營運單位 | `/txapi/public_info/systems` |
 | `stores/publicStation.js` | 車站清單、車站搜尋（依關鍵字快取） | `/txapi/public_station/list`、`/search` |
 | `stores/publicLine.js` | 路線清單、路線站序（依路線代碼快取） | `/txapi/public_line/list`、`/detail` |
+| `stores/transports.js` | 可用的運具（啟動時載入，`hasTransport()` 決定導航、路由與連結要不要顯示某運具） | `/txapi/public_info/init` |
 
 每個 store 都提供 `ensureLoaded()`：已載入就直接回傳，載入中則共用同一個進行中的請求，
 不會重複打 API。需要強制重新載入時傳 `{ force: true }`。
 查詢結果（`stores/search.js`）與站名搜尋結果也會保留，切回頁面時條件未變就不重查。
+
+啟動流程（`main.js` 的 `boot()`）：`index.html` 先顯示載入畫面，取得 `public_info/init` 的可用運具、存進 `stores/transports.js` 後才掛載畫面。
+等待上限 `VITE_INIT_TIMEOUT`；逾時或失敗時只顯示軌道並解開載入畫面，背景再試一次，成功就補上其他運具。
+路由標 `meta.transport`（例如 `/bus`）的頁面，運具不可用時路由守衛導回首頁；導航與連結一律經過 `hasTransport()`。
 
 ## 前端設定（`src/config/`）
 
@@ -114,6 +119,7 @@ cp .env .env.local   # 本機想覆蓋時另存 .env.local（.env.local 不進�
 | --- | --- | --- |
 | `VITE_TDX_BASE_URL` | `https://tdx.jiapi.net` | 後端查詢服務網址；自己架設後端時改成自己的。設成空字串＝使用同源 `/txapi`（前端與後端同網域時） |
 | `VITE_API_TIMEOUT` | `30000` | 單次 API 逾時（毫秒） |
+| `VITE_INIT_TIMEOUT` | `5000` | 啟動時等可用運具（`public_info/init`）的上限（毫秒）；超過或失敗時先只顯示軌道並解開載入畫面，背景再試一次 |
 | `VITE_APP_NAME` | `接軌時刻` | 產品名稱（頁首、頁尾、瀏覽器標題） |
 | `VITE_APP_SUBTITLE` | `TimeLink` | 產品副標題 |
 | `VITE_ORG_NAME` | `極光駭客` | 發行單位／所屬組織 |
@@ -229,7 +235,7 @@ client/
 │  ├─ zh-TW.json  zh-CN.json  en.json  ja.json
 │  ├─ th.json（泰文）vi.json（越南文）id.json（印尼文）es.json（西班牙文）ko.json（韓文）
 ├─ src/
-│  ├─ main.js              進入點（Pinia + Router + i18n）
+│  ├─ main.js              進入點：boot() 先取得可用運具，再掛載（Pinia + Router + i18n）
 │  ├─ App.vue              框架、選單、語言切換、頁尾聲明
 │  ├─ config/              前端設定：index.js、env.js（環境變數）、menu.js（業者與路線順序）
 │  ├─ api/txapi.js         /txapi 呼叫層（統一錯誤處理、重試、同請求合併）

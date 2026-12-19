@@ -4,6 +4,7 @@
  *   admin_auth      登入、登出、目前身分、改自己的密碼、自己的 PAT（每個帳號都能用）
  *   admin_accounts  帳號管理：帳號、角色與權限、登入紀錄、所有 PAT（路由權限 admin_accounts）
  *   admin_settings  檢視所有設定（路由權限 admin_settings）
+ *   admin_transport 運具開放與關閉（路由權限 admin_transport，admin/transport.php）
  * 讀取用 GET；寫入用 POST（JSON 本文或表單），用 cookie 登入時另需 X-CSRF-Token 標頭。
  */
 
@@ -11,6 +12,7 @@ require_once __DIR__ . '/admin.php';
 require_once __DIR__ . '/traffic.php';
 require_once __DIR__ . '/settings.php';
 require_once __DIR__ . '/cache.php';
+require_once __DIR__ . '/transport.php';
 
 function adminFunc()
 {
@@ -64,7 +66,7 @@ function adminMeInfo()
     return ['ok' => true, 'action' => 'admin_auth', 'func' => 'me',
             'user' => ['id' => $u['id'], 'username' => $u['username'], 'role' => $u['role'], 'is_super' => $u['is_super'],
                        'is_default_password' => $u['is_default_password'], 'via' => $u['via']],
-            'permissions' => $perms, 'routes' => adminRouteList(),
+            'permissions' => $perms, 'routes' => adminRouteList(), 'transports' => adminTransportList(),
             'csrf' => $u['via'] === 'session' ? adminCsrf() : null,
             'notice' => $u['is_default_password'] ? '還在使用預設密碼，建議盡快更換（/txapi/admin_auth/password）' : null];
 }
@@ -180,7 +182,7 @@ function adminLoginInfo($userId, $token)
     return ['ok' => true, 'action' => 'admin_auth', 'func' => 'login',
             'user' => ['id' => $u['id'], 'username' => $u['username'], 'role' => $u['role'], 'is_super' => $u['is_super'],
                        'is_default_password' => $u['is_default_password'], 'via' => 'session'],
-            'permissions' => $perms, 'routes' => adminRouteList(),
+            'permissions' => $perms, 'routes' => adminRouteList(), 'transports' => adminTransportList(),
             'csrf' => hash_hmac('sha256', 'csrf|' . $token, appSecretKey()),
             'notice' => $u['is_default_password'] ? '還在使用預設密碼，建議盡快更換' : null];
 }

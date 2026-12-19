@@ -116,6 +116,7 @@ MD;
     $busRadiusDef = (int) APP_BUS_NEARBY_RADIUS_DEFAULT;
     $busRadiusMax = (int) APP_BUS_NEARBY_RADIUS_MAX;
     $busTitle = TRANSPORTS['bus']['title'];
+    $coreTitles = implode('、', array_map(function ($c) { return $c['title']; }, array_filter(TRANSPORTS, function ($c) { return !empty($c['core']); })));
     $busOpen = transportOpen('bus') ? '**已開放**' : '**未開放**（回 503，`errorCode` 50321；後臺身分照常可查，回應不快取）';
     $agentGuide = docsAgentGuideUrl();
     return <<<MD
@@ -236,6 +237,7 @@ GET https://{$host}/txapi/monitor
 - `service`：金鑰是否已設定、允許的網域
 - `ratelimit`：與 `/txapi/ratelimit` 相同的流量紀錄
 - `cache`：快取開關、各模式筆數與容量、命中統計、目前的快取時間設定，以及每一筆快取的清單
+- `download`、`transports`：依運具分開的下載清單、資料庫狀態與是否對外開放（公車另有各範圍的資料版本與上次檢查時間）
 
 ### 監控面板 `/panel/`
 
@@ -317,6 +319,19 @@ POST https://{$host}/txapi/admin_download_to_sqlite/rollback?transport=rail   �
 下載清單任何一項缺檔或不是合法 JSON 就回 409 與缺少的 `missing[].path`，不寫入。
 `admin_download` 的 `func=sync` 該運具全部完成時也會自動更新（資料沒變就不重建）。鐵路的狀態也見 `/txapi/finder/list`。
 
+### `/txapi/admin_transport` — 運具對外開放與關閉（後臺）
+
+```
+GET  https://{$host}/txapi/admin_transport/status                  各運具的開放狀態、資料庫是否可用、開關紀錄（讀取權限）
+POST https://{$host}/txapi/admin_transport/enable?transport=bus    開放：先跑開放前檢查，沒通過回 409 與 problems（寫入權限）
+POST https://{$host}/txapi/admin_transport/disable?transport=bus   關閉（寫入權限）
+```
+
+開放前檢查：資料庫存在、結構版本相同、上次建檔沒有失敗、每個範圍都有路線、子路線、站序、站牌（不要求最新）。
+核心運具（{$coreTitles}）一律開放，`enable`、`disable` 都回 409。狀態與最近的開關紀錄存在 `custom/libs/txapi/transports.json`
+（不開放給設定管理頁直接改，一定要經過開放前檢查）。關閉時該運具的 `public_` API 回 503（50321），後臺身分照常可查（回應不快取），
+前端（`public_info/init`）不列出該運具。後臺「離線資料」頁（`/admin_panel/#/data`）有按鈕。
+
 ### `/txapi/admin_sqlite` — SQLite 資料庫唯讀瀏覽（後臺）
 
 ```
@@ -374,6 +389,7 @@ GET https://{$host}/txapi/public_station/search?q=taibei&limit=10             �
 GET https://{$host}/txapi/public_station/detail?station=TRA-1000              單一車站：路線與前後站、同站換車、轉乘群組
 GET https://{$host}/txapi/public_line/list?system=TRA                         路線清單
 GET https://{$host}/txapi/public_line/detail?line=TRA-WL                      路線站序、顯示區段、各站可轉乘的路線
+GET https://{$host}/txapi/public_info/init                                    前端啟動：已開放且資料庫可用的運具（不快取）
 GET https://{$host}/txapi/public_info/systems                                 系統、時刻資料性質、慢車／快車分類
 GET https://{$host}/txapi/public_info/calendar                                營運日定義、資料更新時間
 GET https://{$host}/txapi/public_info/names                                   多語系名稱的欄位與退回順序
@@ -514,8 +530,9 @@ TRA-0950.TRA.local.TRA-1000.TRA.express.TRA-3300                                
 | `admin_accounts` | `users`、`roles`、`routes`、`logs`、`tokens`；`user_create`、`user_update`、`user_delete`、`role_create`、`role_update`、`role_delete`、`token_revoke` | 帳號、角色與權限、登入紀錄（時間、IP）、所有 PAT |
 | `admin_settings` | `view`、`checklist`；`save`（POST changes）、`download`（POST，整包 custom/） | 設定管理：檢視、初始化檢查清單（新主機上線的步驟與下一步）、項目編輯器、整包下載（不提供上傳，請用 FTP） |
 | `admin_cache` | `summary`、`purge` | 見上方 |
-| `admin_download` | `sync`、`prune`、`refresh`、`mirror`（都要帶 `service=tdx`、`transport`） | 見 `/txapi/download` 說明（`mirror`：讀取權限，主機上已存檔的清單與檔案，給本機新環境同步離線資料） |
+| `admin_download` | `status`、`sync`、`prune`、`refresh`、`mirror`（都要帶 `service=tdx`、`transport`） | 見 `/txapi/download` 說明。讀取權限即可的：`status`（後臺「離線資料」頁：檔案、資料庫、開放狀態、TDX 額度；公車另有各範圍的 DataVersion、上次檢查時間、待抓的 API 與更新紀錄，`log=` 筆數）、`mirror`（主機上已存檔的清單與檔案，給本機新環境同步離線資料）、`sync` 帶 `dry_run=1`（只列要做的事）、`prune` 不帶 `confirm` |
 | `admin_download_to_sqlite` | `status`、`build`、`rollback`（都要帶 `transport`） | 見上方 |
+| `admin_transport` | `status`；`enable`、`disable`（POST，帶 `transport`） | 見上方：運具對外開放與關閉 |
 | `admin_transfer` | `build_groups`、`history`、`restore` | 轉乘群組產生、產生檔舊版與換回。`transfer_seed.json` 改過（雜湊與上次重建不同）、或下載／同步了新的離線資料時，第一次查詢會自動重建轉乘群組與里程（不必手動 `build_groups`） |
 | `admin_finder` | `status`；其餘同 `/txapi/finder` 的查詢 | 面板「查詢功能」（`admin_finder`）、「查詢測試」（`admin_finder_try`） |
 | `admin_traffic` | `list`、`ip`、`blocks`；`block`、`unblock`（POST） | 各 IP 的請求頻率與總量（保留 {$trafficDays} 天）、封鎖與解鎖；被封鎖的 IP 回 403（40303），已登入或帶 PAT 的請求除外 |

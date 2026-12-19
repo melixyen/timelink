@@ -2,6 +2,7 @@
    車站用 StationPicker（營運單位 → 路線 → 站序，可捲動、可快查）。參數都放在網址 #/try?func=…，可分享、上一頁返回。 */
 import { StationPicker, loadStations, textOn } from '../../panel/ui/stationpicker.js';
 import { auth, can, txapiUrl } from '../../panel/ui/index.js';
+import { TransportTabs, BusTry, currentTransport } from '../ui/transport.js';
 
 const ACTION = 'admin_finder';   // /txapi/admin_finder/<func>
 const FUNCS = {
@@ -20,7 +21,7 @@ const empty = () => Object.fromEntries(ALL.map(k => [k, '']));
 
 export default {
   name: 'PageTry',
-  components: { StationPicker },
+  components: { StationPicker, TransportTabs, BusTry },
   data: () => ({
     func: 'rail_station_time', form: empty(), dateMode: 'week',
     res: null, status: 0, ms: 0, url: '', err: '', missing: [], loading: false, seq: 0,
@@ -87,6 +88,7 @@ button.lnk { background: none; border: 0; padding: 0; min-height: 0; color: var(
 .missing li { overflow-wrap: anywhere; }
 `,
   computed: {
+    transport() { return currentTransport(this.$route); },
     authOk() { return auth.checked && can('admin_finder_try', 'read'); },
     authMsg() {
       if (!auth.checked) return '載入中⋯';
@@ -118,7 +120,7 @@ button.lnk { background: none; border: 0; padding: 0; min-height: 0; color: var(
   methods: {
     /* 網址 → 表單；有查詢參數就執行 */
     sync() {
-      if (this.$route.path !== '/try') return;
+      if (this.$route.path !== '/try' || this.transport !== 'rail') return;   // 公車由 BusTry 處理
       const q = this.$route.query;
       this.func = FUNCS[q.func] ? q.func : 'rail_station_time';
       const f = empty();
@@ -217,6 +219,9 @@ button.lnk { background: none; border: 0; padding: 0; min-height: 0; color: var(
   template: `
 <div v-if="!authOk" class="pageloading">{{ authMsg }}</div>
 <div v-else class="stack">
+  <TransportTabs path="/try" />
+  <BusTry v-if="transport === 'bus'" />
+  <template v-else>
   <Card title="finder API 測試">
     <div class="try-tabs" role="tablist">
       <button v-for="(f, k) in funcs" :key="k" type="button" role="tab" :aria-selected="func === k ? 'true' : 'false'"
@@ -378,5 +383,6 @@ button.lnk { background: none; border: 0; padding: 0; min-height: 0; color: var(
   <Card v-if="res" title="原始回應">
     <details class="raw"><summary>JSON（{{ rawText.length.toLocaleString() }} 字）</summary><pre class="mono">{{ rawText }}</pre></details>
   </Card>
+  </template>
 </div>`
 };

@@ -32,7 +32,7 @@ require_once __DIR__ . '/bus/busdownload.php'; // 公車：DataVersion 檢查、
 require_once __DIR__ . '/finder.php';         // finder
 require_once __DIR__ . '/sqlitebrowse.php';   // admin_sqlite（唯讀瀏覽）
 require_once __DIR__ . '/transfer/transfer.php';   // transfer、admin_transfer
-require_once __DIR__ . '/admin/actions.php';  // admin_auth、admin_accounts、admin_settings、admin_finder、admin_traffic、admin_cache
+require_once __DIR__ . '/admin/actions.php';  // admin_auth、admin_accounts、admin_settings、admin_finder、admin_traffic、admin_cache、admin_transport
 require_once __DIR__ . '/app/app.php';        // 客端 API：public_（不分身分的基礎資料）、app_（Guest／Member）
 
 const TXAPI_PREFIX = '/txapi';
@@ -66,6 +66,7 @@ const APP_ACTIONS = [
     'admin_cache'              => 'actionAdminCache',            // 快取統計、清單、清除
     'admin_download'           => 'actionAdminDownload',         // 下載同步、強制更新、清理
     'admin_download_to_sqlite' => 'actionAdminDownloadToSqlite', // finder 資料庫狀態與重建
+    'admin_transport'          => 'actionAdminTransport',        // 運具開放與關閉（開放前檢查）
     'admin_transfer'           => 'actionAdminTransfer',         // 轉乘群組產生、產生檔舊版與換回
     'admin_finder'             => 'actionAdminFinder',           // 面板「查詢功能」「查詢測試」
     'admin_traffic'            => 'actionAdminTraffic',          // 各 IP 流量、封鎖與解鎖

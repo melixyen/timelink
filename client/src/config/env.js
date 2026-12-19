@@ -37,6 +37,7 @@ export const envConfig = {
   // API
   apiBaseUrl,
   apiTimeout: num('VITE_API_TIMEOUT', 30000),
+  initTimeout: num('VITE_INIT_TIMEOUT', 5000),
 
   // 產品與組織
   appName: str('VITE_APP_NAME', '接軌時刻'),

@@ -3,6 +3,7 @@ import { watch } from 'vue'
 import { i18n, t } from '@/i18n'
 import { config } from '@/config'
 import SearchView from '@/views/SearchView.vue'
+import { hasTransport } from '@/stores/transports'
 
 // 首頁就是時刻檢索：/search 帶 alias '/'，一進網站就能查詢（網址保持乾淨，按「尋找」後才換成 #/search?…，可分享）。
 // 同一個路由紀錄：從 / 查詢後換到 /search 不會重新載入頁面，導覽列的「時刻檢索」在 / 也標成目前頁面。
@@ -16,11 +17,11 @@ const routes = [
     meta: { titleKey: 'nav.search' },
   },
   {
-    // 公車客運專區（預留，目前施工中）
+    // 公車客運專區（預留，目前施工中）。meta.transport：運具沒開放（不在 public_info/init 的 transports）時擋下、導回首頁
     path: '/bus',
     name: 'bus',
     component: () => import('@/views/BusView.vue'),
-    meta: { titleKey: 'nav.bus' },
+    meta: { titleKey: 'nav.bus', transport: 'bus' },
   },
   {
     path: '/about',
@@ -69,6 +70,13 @@ const router = createRouter({
     if (from.name && to.name === from.name) return false
     return { top: 0 }
   },
+})
+
+// 運具守衛：路由標了 meta.transport 而該運具不可用時導回首頁（可用的運具在 main.js 啟動時載入）
+router.beforeEach((to) => {
+  const t = to.matched.find((r) => r.meta?.transport)?.meta.transport
+  if (t && !hasTransport(t)) return { path: '/', replace: true }
+  return true
 })
 
 router.afterEach((to) => applyTitle(to))

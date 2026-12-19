@@ -236,6 +236,57 @@ function busDbUsable(array $status)
 }
 
 /**
+ * 開放前檢查（admin_transport enable 用；第 12.3 節）：資料庫存在、結構版本相同、上次建檔沒有失敗、
+ * 每個範圍都有路線、子路線、站序、站牌。不要求 fresh（來源有更新但還沒重建時仍可開放，查詢照常用現有的）。
+ * 回傳 ['ok' => bool, 'problems' => [...], 'summary' => 範圍 => 各表筆數]
+ */
+function busOpenCheck()
+{
+    $st = busDbStatus();
+    $problems = [];
+    $summary = [];
+    if (!$st['exists']) {
+        return ['ok' => false, 'problems' => ['database not built'], 'summary' => $summary];
+    }
+    if ((int) $st['schema'] !== BUS_DB_SCHEMA_VERSION) {
+        $problems[] = 'schema version changed: rebuild the database';
+    }
+    if ($st['failed']) {
+        $problems[] = 'last build failed at ' . ($st['failed']['at'] ?? '?') . ': ' . ($st['failed']['error'] ?? '');
+    }
+    try {
+        $db = SqliteDao::open(BUS_DB_NAME, ['readonly' => true]);
+        $q = [
+            'route' => 'SELECT scope, COUNT(*) n FROM route GROUP BY scope',
+            'subroute' => 'SELECT r.scope, COUNT(*) n FROM subroute s JOIN route r ON r.route_uid = s.route_uid GROUP BY r.scope',
+            'seq' => 'SELECT r.scope, COUNT(*) n FROM seq q JOIN (SELECT DISTINCT subroute_uid, route_uid FROM subroute) s'
+                . ' ON s.subroute_uid = q.subroute_uid JOIN route r ON r.route_uid = s.route_uid GROUP BY r.scope',
+            'stop' => 'SELECT scope, COUNT(*) n FROM stop GROUP BY scope',
+        ];
+        $counts = [];
+        foreach ($q as $t => $sql) {
+            foreach ($db->all($sql) as $r) {
+                $counts[$r['scope']][$t] = (int) $r['n'];
+            }
+        }
+        $db->close();
+    } catch (SqliteDaoException $e) {
+        return ['ok' => false, 'problems' => array_merge($problems, ['cannot read database: ' . $e->getMessage()]), 'summary' => $summary];
+    }
+    foreach (array_keys(busScopes()) as $s) {
+        $summary[$s] = [];
+        foreach (array_keys($q) as $t) {
+            $summary[$s][$t] = $counts[$s][$t] ?? 0;
+        }
+        $empty = array_keys(array_filter($summary[$s], function ($n) { return $n === 0; }));
+        if ($empty) {
+            $problems[] = $s . ': no ' . implode(', ', $empty);
+        }
+    }
+    return ['ok' => !$problems, 'problems' => $problems, 'summary' => $summary];
+}
+
+/**
  * 需要時重建（同 finderDbEnsure 的回傳格式，另加 failed）。重建失敗而現有的資料庫還在時，回報失敗、先用現有的；
  * 沒有現有的資料庫時丟例外（BusDbIncomplete 等）。查詢只用整份狀態，$scopes 只影響要看哪些範圍。
  */
@@ -465,4 +516,92 @@ function busDbCheck(SqliteDao $db, array $counts, array $old = null, $skipDiff =
         }
     }
     return ['problems' => $p, 'diff' => $diff];
+}
+
+// ================================================================
+// 資料庫瀏覽（admin_sqlite）的欄位說明與關聯（登記在 sqlitebrowse.php 的 SQLITEBROWSE_DOCS）
+
+function busDbBrowseDocs()
+{
+    $d = function ($t) {
+        return BUS_DB_TABLES[$t]['title'];
+    };
+    $sub = ['subroute_uid' => 'SubRouteUID', 'direction' => '方向（0 去程、1 返程；環狀路線依 TDX）',
+            'variant' => '變體號：共同經營、站序不同時以業者區分（0 起），站序相同的合併成 0'];
+    $subRel = ['subroute_uid' => ['subroute', 'subroute_uid']];
+    $mask = '服務星期位元（bit 0＝星期日 … bit 6＝星期六）';
+    return [
+        'scope' => ['desc' => $d('scope'), 'columns' => [
+            'scope' => '範圍代碼（前三碼，例如 TPE、THB）', 'path' => 'TDX 路徑（City/Taipei、InterCity）', 'name' => '中文名',
+            'extracted_at' => '中間檔抽取時間', 'sources' => '中間檔的來源原始檔（JSON：API → 路徑、大小、sha1）']],
+        'operator' => ['desc' => $d('operator'), 'columns' => [
+            'scope' => '範圍代碼', 'operator_id' => 'OperatorID', 'name_zh' => '中文名', 'name_en' => '英文名', 'phone' => '電話',
+            'url' => '網址', 'code' => 'OperatorCode'],
+            'relations' => ['scope' => ['scope', 'scope']]],
+        'route' => ['desc' => $d('route'), 'columns' => [
+            'route_uid' => 'RouteUID（前三碼＋RouteID）', 'scope' => '範圍代碼', 'name_zh' => '路線中文名', 'name_en' => '路線英文名',
+            'dep_zh' => '起站中文名', 'dep_en' => '起站英文名', 'dest_zh' => '迄站中文名', 'dest_en' => '迄站英文名',
+            'route_type' => 'BusRouteType', 'operators' => '業者 OperatorID（JSON 陣列）'],
+            'relations' => ['scope' => ['scope', 'scope']]],
+        'subroute' => ['desc' => $d('subroute'), 'columns' => $sub + [
+            'route_uid' => '所屬 RouteUID（從 StopOfRoute 取，不能由 SubRouteUID 推出）', 'operators' => '業者（JSON 陣列；共同經營時多個）',
+            'name_zh' => '子路線中文名', 'name_en' => '子路線英文名', 'first_bus' => '首班車（HH:MM）', 'last_bus' => '末班車',
+            'holiday_first_bus' => '假日首班車', 'holiday_last_bus' => '假日末班車'],
+            'relations' => ['route_uid' => ['route', 'route_uid']]],
+        'seq' => ['desc' => $d('seq'), 'columns' => $sub + [
+            'seq' => '站序號（StopSequence 原值，不一定連號）', 'stop_uid' => 'StopUID',
+            'boarding' => 'StopBoarding 原值（0 可上下車、1 只可上車、-1 只可下車；沒有為空）'],
+            'relations' => $subRel + ['stop_uid' => ['stop', 'stop_uid']]],
+        'stop' => ['desc' => $d('stop'), 'columns' => [
+            'stop_uid' => 'StopUID', 'scope' => '範圍代碼', 'stop_id' => 'StopID', 'station_id' => 'StationID（同站位的站牌相同；LIE 沒有）',
+            'name_zh' => '站牌中文名', 'name_en' => '站牌英文名', 'lat' => '緯度 × 100000（整數）', 'lon' => '經度 × 100000（整數）',
+            'city' => 'LocationCityCode'],
+            'relations' => ['scope' => ['scope', 'scope']]],
+        'service' => ['desc' => $d('service'), 'columns' => [
+            'service_id' => '服務日代碼（範圍:流水號；同一組 ServiceDay＋SpecialDays 共用）', 'scope' => '範圍代碼',
+            'weekmask' => $mask . '；沒有 ServiceDay 時為空', 'holidays' => 'ServiceDay.NationalHolidays（只有 TNN）',
+            'tag' => 'ServiceDay.ServiceTag（只有 TXG）',
+            'special' => 'SpecialDays 原樣（JSON；ServiceStatus 0 停駛、1 加開；查詢時停駛優先）'],
+            'relations' => ['scope' => ['scope', 'scope']]],
+        'trip' => ['desc' => $d('trip'), 'columns' => $sub + [
+            'operator_id' => '業者 OperatorID', 'service_id' => '服務日代碼', 'dep' => '起站發車時間（自 00:00 起的分鐘）',
+            'first_seq' => '起站的站序號', 'offset_id' => '站間偏移樣式（只有起站時間的班次為空，不推算其他站）',
+            'trip_id' => 'TripID', 'low_floor' => 'IsLowFloor'],
+            'relations' => $subRel + ['service_id' => ['service', 'service_id'], 'offset_id' => ['trip_offset', 'offset_id'],
+                                      'operator_id' => ['operator', 'operator_id']]],
+        'trip_offset' => ['desc' => $d('trip_offset'), 'columns' => [
+            'offset_id' => '樣式代碼（範圍:流水號）', 'scope' => '範圍代碼',
+            'stops' => '各站相對起站發車的分鐘（JSON：[站序, 分鐘] 或到離站不同時 [站序, 到站, 離站]）']],
+        'freq' => ['desc' => $d('freq'), 'columns' => $sub + [
+            'operator_id' => '業者 OperatorID', 'service_id' => '服務日代碼', 'start_min' => '開始（自 00:00 起的分鐘）',
+            'end_min' => '結束（分鐘）', 'min_headway' => '最短間隔（分鐘）', 'max_headway' => '最長間隔（分鐘）'],
+            'relations' => $subRel + ['service_id' => ['service', 'service_id']]],
+        'fare_route' => ['desc' => $d('fare_route'), 'columns' => [
+            'scope' => '範圍代碼', 'route_uid' => 'RouteUID', 'subroute_uid' => 'SubRouteUID', 'operator_id' => '業者 OperatorID',
+            'module' => '票價模組（section、od、stage、od_raw、fixed、free、none；見 bus_fare.json）', 'params' => '模組參數（JSON）',
+            'ref' => '價格來源（設定檔的 ref）'],
+            'relations' => $subRel + ['route_uid' => ['route', 'route_uid']]],
+        'fare_section' => ['desc' => $d('fare_section'), 'columns' => [
+            'subroute_uid' => 'SubRouteUID', 'operator_id' => '業者 OperatorID', 'direction' => '方向',
+            'kind' => 'point 分段點、buffer 緩衝區', 'section_seq' => '段序（TDX BufferZones 的 SectionSequence）',
+            'origin_stop_id' => '起點 StopID', 'dest_stop_id' => '終點 StopID', 'origin_seq' => '起點站序號', 'dest_seq' => '終點站序號',
+            'stop_name' => '設定檔的站名（config 範圍）'],
+            'relations' => $subRel],
+        'fare_matrix' => ['desc' => $d('fare_matrix'), 'columns' => [
+            'subroute_uid' => 'SubRouteUID', 'operator_id' => '業者 OperatorID', 'direction' => '方向',
+            'seq_ops' => '起站、迄站所屬業者的站序：同一家為 "op"，不同為 "opA>opB"', 'fare_name' => '票名（stage 的 FareName）',
+            'origin_seq' => '起站序號', 'cp' => '迄站依站序只記價格改變處（JSON：[迄站序, 價格, …, 最後迄站序]；null 為缺）'],
+            'relations' => $subRel],
+        'fare_raw' => ['desc' => $d('fare_raw'), 'columns' => [
+            'subroute_uid' => 'SubRouteUID', 'operator_id' => '業者 OperatorID', 'direction' => '方向',
+            'origin_stop_id' => '起站 StopID', 'dest_stop_id' => '迄站 StopID', 'fare_name' => '票名', 'price' => '價格（兩個全票價時為 "30/35"）'],
+            'relations' => $subRel],
+        'fare_text' => ['desc' => $d('fare_text'), 'columns' => [
+            'route_uid' => 'RouteUID', 'ticket_zh' => 'TicketPriceDescriptionZh', 'ticket_en' => 'TicketPriceDescriptionEn',
+            'buffer_zh' => 'FareBufferZoneDescriptionZh', 'buffer_en' => 'FareBufferZoneDescriptionEn'],
+            'relations' => ['route_uid' => ['route', 'route_uid']]],
+        'quality' => ['desc' => $d('quality'), 'columns' => [
+            'scope' => '範圍代碼', 'target' => '對象（子路線|方向、RouteUID 等）', 'flag' => '旗標（seq_gap、no_schedule、single_day…）',
+            'detail' => '細節']],
+    ];
 }

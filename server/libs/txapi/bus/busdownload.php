@@ -270,6 +270,29 @@ function busDownloadFetch($path, array $cfg)
  * mirror 附加的檔（不在下載清單、但本機同步時要一起帶）：各範圍的中間檔，最後是清單檔。
  * 回傳 mirror 路徑 => 檔案（相對資料根目錄的 file 由 download/ 開頭）
  */
+/**
+ * admin_download/status 的公車部分：各範圍的 DataVersion、上次檢查時間、待抓的 API（清單檔），與更新紀錄最後 log 筆
+ * （參數 log，預設 BUS_STATUS_LOG_DEFAULT，上限 BUS_LOG_KEEP；新的在前）
+ */
+function busDownloadStatus()
+{
+    $m = busManifest();
+    $scopes = [];
+    foreach (busScopes() as $code => $sc) {
+        $st = $m['scopes'][$code] ?? [];
+        $scopes[] = ['scope' => $code, 'name' => $sc['name'], 'path' => $sc['path'], 'data_version' => $st['data_version'] ?? null,
+                     'pending_version' => $st['pending_version'] ?? null, 'pending' => $st['pending'] ?? [],
+                     'checked_at' => isset($st['checked_at']) ? downloadFmtTime((int) $st['checked_at']) : null,
+                     'check_due' => time() - (int) ($st['checked_at'] ?? 0) >= BUS_VERSION_CHECK_SECONDS];
+    }
+    $n = max(0, min((int) BUS_LOG_KEEP, (int) ($_GET['log'] ?? BUS_STATUS_LOG_DEFAULT)));
+    $log = json_decode((string) @file_get_contents(busLogFile()), true);
+    $log = is_array($log) ? $log : [];
+    return ['bus' => ['scopes' => $scopes, 'manifest_updated_at' => $m['updated_at'] ?? null,
+                      'version_check_seconds' => BUS_VERSION_CHECK_SECONDS, 'log_total' => count($log),
+                      'log' => $n ? array_reverse(array_slice($log, -$n)) : []]];
+}
+
 function busMirrorFiles()
 {
     $out = [];
