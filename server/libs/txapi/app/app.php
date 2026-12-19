@@ -20,6 +20,8 @@
  *   routing.php     核心 A（路由演算法：路網層＋同系統快慢車展開）
  *   journey.php     組合：app_trip/routes、route_trains、journeys（串接與分類排序）
  *   fare.php        票價（離線資料 libs/txapi/data/rail_fare.json）：app_trip/fare、fare_table 與查詢函式 railFare()、appFareLeg()
+ *   bus.php         公車（離線資料 sqlite/bus.sqlite）：public_bus_route、public_bus_stop；運具未開放回 50321
+ *   busfare.php     公車票價：public_bus_fare（段次、起迄、計費站區間等計費模組的查詢）
  */
 
 require_once __DIR__ . '/../names.php';   // 補充名稱 txapiName()
@@ -35,6 +37,7 @@ require_once __DIR__ . '/localdiv.php';   // 生活圈內的多元性保底（�
 require_once __DIR__ . '/journey.php';
 require_once __DIR__ . '/line.php';
 require_once __DIR__ . '/fare.php';
+require_once __DIR__ . '/bus.php';
 
 /** 會員 token 的前綴（會員系統還沒做；後臺 PAT 是 ADMIN_PAT_PREFIX） */
 const APP_MEMBER_TOKEN_PREFIX = 'tlm_';
@@ -92,20 +95,42 @@ function appContext($action = null, $func = null)
     return $ctx;
 }
 
-/** 離線資料的建置時間（ISO 8601）；沒有資料庫回 null */
-function appDataUpdatedAt(?SqliteDao $db = null)
+/** 這次請求查的運具（預設 rail；公車的 public_bus_* 由 appBusGate 設定）：決定 meta.dataUpdatedAt 讀哪個資料庫 */
+function appTransport($t = null)
+{
+    static $cur = 'rail';
+    if ($t !== null) {
+        $cur = $t;
+    }
+    return $cur;
+}
+
+/** 這次回應不可快取（例如運具還沒開放、後臺身分先行測試時）：public_ 也改回 Cache-Control: no-store、不帶 ETag */
+function appNoStore($set = null)
 {
     static $v = false;
-    if ($v === false) {
+    if ($set !== null) {
+        $v = (bool) $set;
+    }
+    return $v;
+}
+
+/** 離線資料的建置時間（ISO 8601）；沒有資料庫回 null。$t：運具（預設這次請求的運具） */
+function appDataUpdatedAt(?SqliteDao $db = null, $t = null)
+{
+    static $cache = [];
+    $t = $t ?? appTransport();
+    if (!array_key_exists($t, $cache)) {
         $v = null;
         try {
-            $db = $db ?? SqliteDao::open(FINDERDB_NAME, ['readonly' => true]);
+            $db = $db ?? SqliteDao::open(transportDbName($t), ['readonly' => true]);
             $v = json_decode((string) $db->value("SELECT value FROM _meta WHERE key = '_built_at'"), true) ?: null;
         } catch (Throwable $e) {
             $v = null;
         }
+        $cache[$t] = $v;
     }
-    return $v;
+    return $cache[$t];
 }
 
 /**
@@ -117,6 +142,7 @@ function appSend($data, array $meta = [])
     $public = strpos($ctx['action'], 'public_') === 0;
     appHeaders($public);
     $meta = ($public ? [] : ['tier' => appIdentity()['tier']]) + ['dataUpdatedAt' => appDataUpdatedAt()] + $meta;
+    $public = $public && !appNoStore();
     $body = json_encode(['ok' => true, 'action' => $ctx['action'], 'func' => $ctx['func'], 'data' => $data, 'meta' => $meta],
                         JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     header('Content-Type: application/json; charset=utf-8');

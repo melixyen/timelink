@@ -1,6 +1,6 @@
 ---
 name: bus-data
-description: 公車客運離線資料：TDX 下載（DataVersion 檢查、內容指紋、票價只在指定時抓）、抽取中間檔、建 sqlite/bus.sqlite 與換上前檢查、換回，以及票價模組與設定檔 bus_fare.json。更新公車資料、改票價設定、查建檔失敗、在本機測試下載流程時照做。
+description: 公車客運離線資料：TDX 下載（DataVersion 檢查、內容指紋、票價只在指定時抓）、抽取中間檔、建 sqlite/bus.sqlite 與換上前檢查、換回，票價模組與設定檔 bus_fare.json，以及查詢 API public_bus_*（路線、站牌、班表、票價計算規則）。更新公車資料、改票價設定、查建檔失敗、改公車查詢 API、在本機測試時照做。
 ---
 
 # 公車客運離線資料
@@ -14,7 +14,7 @@ description: 公車客運離線資料：TDX 下載（DataVersion 檢查、內容
 TDX /v2/Bus/{API}/{範圍路徑}
   → download/tdx/v2/Bus/{API}/{範圍路徑}.json        原始檔（每個範圍 Route、StopOfRoute、Schedule、Operator，票價 RouteFare 只在指定時抓）
   → download/tdx.bus.manifest.json                    清單檔：各原始檔的 sha1、內容指紋、大小、DataVersion、抓取時間；各範圍的版本、檢查時間、pending
-  → download/tdx.extract/bus/<範圍>.json              中間檔：只含資料庫要的欄位（原始檔 sha1 變了才重抽）
+  → download/tdx.extract/bus/<範圍>.json              中間檔：只含資料庫要的欄位（原始檔 sha1 或該範圍的票價設定變了才重抽）
   → sqlite/bus.sqlite                                 由全部中間檔整份重建（保留 bus_backup、bus_backup_old）
      download/tdx.bus.log.json                        更新紀錄：最近 BUS_LOG_KEEP 筆請求
      sqlite/bus.failed.json                           建檔失敗紀錄（成功後刪除）
@@ -71,8 +71,29 @@ TDX /v2/Bus/{API}/{範圍路徑}
 - 每筆 RouteFare 格式化後立刻還原比對，不符記 `fare_roundtrip_mismatch`；對不到站序的起迄存 `fare_raw`（`fare_pair_unmatched`）
 - 計費方式和 `expect` 不同記 `fare_pricing_type_changed`；`config` 的範圍 RouteFare 有資料記 `fare_config_has_tdx_data`；設定的路線不在資料裡記 `fare_config_route_missing`；
   `tdx` 範圍沒有票價檔記 `fare_missing`
-- 改計費方式：改 `bus_fare.json` 並 commit；需要新的算法時在 `BUS_FARE_MODULES` 加模組（格式化與還原函式都要寫，還原要能完整比對）
+- 改計費方式：改 `bus_fare.json` 並 commit（中間檔記著每個範圍的設定指紋 `busFareConfigStamp`：`tdx_pricing_type` 與該範圍的設定，改了只重抽那個範圍；`rules` 只影響查詢，改了不重抽）；需要新的算法時在 `BUS_FARE_MODULES` 加模組（格式化與還原函式都要寫，還原要能完整比對）
 - 價格只來自官方資料（TDX 或主管機關公告），不推算
+- 查詢時的計費規則（`app/busfare.php`，規則原文在 `bus_fare.json` 的 `rules`，改規則時兩邊一起改）：
+  - 段次：段數 × 每段（tdx）或設定的 `prices[段數]`（config）。在緩衝區上車比照下一段、在緩衝區下車比照前一段，同一個緩衝區內上下車只收一段；
+    上車段＝1＋起點在上車站以前（含）的緩衝區數，下車段＝1＋終點在下車站以前（不含）的緩衝區數，段數＝下車段−上車段＋1（至少 1）。
+    config 的分段點當成一個緩衝區，與它相連的緩衝區站名併進去；`points: null` 回 null
+  - TDX 段次沒有緩衝區資料：官方說明是「一段票」才算一段，其他回 null（`section_zones_missing`）
+  - 計費站區間：起或迄不是計費站時，上車往前、下車往後找最近的計費站（`Basis.Rule: nearest_fare_stop`），找不到回 null
+  - 起迄：站序矩陣直接查，對不到再查 `fare_raw`（StopID）；`od_raw` 只看 StopID
+  - 共同經營：`fare_matrix.seq_ops` 的起站、迄站業者要和這組起迄所在的變體相符（只有一個變體時不比）
+
+## 查詢 API（`app/bus.php`、`app/busfare.php`）
+
+`/txapi/public_bus_route`、`public_bus_stop`、`public_bus_fare`，說明在網站的 `/txapi/readme`（「公車 `public_bus_` API」一節）。
+
+- 運具開關：`transportOpen('bus')` 讀 `custom/libs/txapi/transports.json`（`{"bus": {"open": true}}`，由後臺開放時寫入）。未開放回 503（50321）；
+  後臺身分（登入或 PAT）照常可查，回應改 `Cache-Control: no-store`、不帶 ETag
+- `meta.dataUpdatedAt` 讀 `bus.sqlite` 的 `_meta._built_at`（`appTransport('bus')` 由 `appBusGate()` 設定）
+- 班表的 `date` 篩選：星期＋SpecialDays（停駛優先排除、加開加入）；國定假日旗標（TNN）與 ServiceTag（TXG）不篩，`Notes` 會註明
+- 即時 API 網址依 `bus_rt_rules.json` 的 `realtime` 組出（雙北預估到站用 RouteUID）；網址是本站 `/api/basic/v2/Bus/...`
+- 驗收：`TDX_BASE=<本站或本機開發伺服器> [TDX_PAT=<後臺 PAT>] node server/agent/skills/bus-data/scripts/query_check.mjs [--live]`
+  （規格第 11 節的五個範例＋緩衝區、計費站規則；只用路線名搜尋找代碼，不寫死 UID；`--live` 實際打一次基隆 302 的預估到站）
+- 本機開發伺服器：`php -S 127.0.0.1:8098 -t server server/index.php`；公車未開放時帶本機後臺 PAT
 
 ## mirror 與 FTP 上傳
 

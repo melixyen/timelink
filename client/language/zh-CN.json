@@ -316,6 +316,7 @@
   "error.code.42902": "查询太频繁：同一 IP 每小时最多 {limit} 次，请 {retry} 秒后再试",
   "error.code.42904": "{feature}：同一 IP {seconds} 秒内最多执行 {times} 次，请 {retry} 秒后再试",
   "error.code.50320": "离线资料还没准备好：{detail}",
+  "error.code.50321": "这个交通工具的查询服务还没开放",
   "error.network": "无法连接到查询服务",
   "error.http": "查询服务响应错误（HTTP {status}）",
   "error.unknown": "查询服务发生错误",

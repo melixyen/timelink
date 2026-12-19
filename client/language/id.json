@@ -316,6 +316,7 @@
   "error.code.42902": "Terlalu banyak pencarian (maksimal {limit} per jam). Coba lagi dalam {retry} detik.",
   "error.code.42904": "{feature}: maksimal {times} kali per {seconds} detik. Coba lagi dalam {retry} detik.",
   "error.code.50320": "Data offline belum siap",
+  "error.code.50321": "Layanan pencarian untuk moda transportasi ini belum tersedia",
   "error.network": "Tidak dapat terhubung ke layanan pencarian",
   "error.http": "Layanan pencarian mengembalikan kesalahan (HTTP {status})",
   "error.unknown": "Terjadi kesalahan pada layanan pencarian",

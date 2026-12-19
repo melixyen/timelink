@@ -55,6 +55,9 @@ const APP_ACTIONS = [
     'app_station'    => 'actionAppStation',      // 單站時刻表、即將發車
     'app_train'      => 'actionAppTrain',        // 列車各站時刻
     'app_line'       => 'actionAppLine',         // 路線時刻表
+    'public_bus_route' => 'actionPublicBusRoute', // 公車：範圍、路線清單與搜尋、單一路線（子路線、站序、即時 API 網址）、班表與班距
+    'public_bus_stop'  => 'actionPublicBusStop',  // 公車：站名搜尋、站牌經過的路線、附近站牌
+    'public_bus_fare'  => 'actionPublicBusFare',  // 公車：兩站間全票、各子路線計費方式
 
     // 後臺：admin_ 開頭的 action 都要後臺身分（後臺登入或 Authorization: Bearer <PAT>）
     'admin_auth'               => 'actionAdminAuth',             // 登入、登出、目前身分、自己的密碼與 PAT

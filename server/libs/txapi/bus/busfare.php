@@ -56,6 +56,16 @@ function busFareConfig()
     return $cfg;
 }
 
+/**
+ * 範圍的票價設定指紋：tdx 計費方式對照（tdx_pricing_type）＋該範圍的設定。記在中間檔的表頭，設定改了就重抽這個範圍
+ * （只看會影響抽取的部分：rules 只影響查詢，改了不用重抽）
+ */
+function busFareConfigStamp($scope)
+{
+    $cfg = busFareConfig();
+    return sha1(json_encode([$cfg['tdx_pricing_type'], $cfg['scopes'][$scope] ?? null], JSON_UNESCAPED_UNICODE));
+}
+
 /** 範圍的票價設定；沒有列在設定檔的範圍當作 tdx */
 function busFareScope($scope)
 {

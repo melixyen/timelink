@@ -316,6 +316,7 @@
   "error.code.42902": "検索回数が多すぎます（1 時間あたり最大 {limit} 回）。{retry} 秒後にもう一度お試しください",
   "error.code.42904": "{feature}：{seconds} 秒間に最大 {times} 回までです。{retry} 秒後にもう一度お試しください",
   "error.code.50320": "オフラインデータの準備ができていません",
+  "error.code.50321": "この交通機関の検索サービスはまだ公開されていません",
   "error.network": "検索サービスに接続できません",
   "error.http": "検索サービスがエラーを返しました（HTTP {status}）",
   "error.unknown": "検索サービスでエラーが発生しました",

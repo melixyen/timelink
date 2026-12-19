@@ -316,6 +316,7 @@
   "error.code.42902": "Tìm kiếm quá nhiều (tối đa {limit} lần mỗi giờ). Vui lòng thử lại sau {retry} giây.",
   "error.code.42904": "{feature}: tối đa {times} lần mỗi {seconds} giây. Vui lòng thử lại sau {retry} giây.",
   "error.code.50320": "Dữ liệu ngoại tuyến chưa sẵn sàng",
+  "error.code.50321": "Dịch vụ tra cứu cho phương tiện này chưa được mở",
   "error.network": "Không thể kết nối với dịch vụ tìm kiếm",
   "error.http": "Dịch vụ tìm kiếm trả về lỗi (HTTP {status})",
   "error.unknown": "Đã xảy ra lỗi trong dịch vụ tìm kiếm",

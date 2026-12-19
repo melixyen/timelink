@@ -109,6 +109,14 @@ MD;
         $adminRoutes .= '| `' . $r . '`（' . $x[0] . '） | ' . $x[1] . ' | ' . $x[2] . " |\n";
     }
 
+    $busScopeCount = count(busScopes());
+    $busScopeList = implode('、', array_map(function ($c, $x) { return '`' . $c . '`' . $x['name']; }, array_keys(busScopes()), busScopes()));
+    $busLimitDef = (int) APP_BUS_SEARCH_LIMIT_DEFAULT;
+    $busLimitMax = (int) APP_BUS_SEARCH_LIMIT_MAX;
+    $busRadiusDef = (int) APP_BUS_NEARBY_RADIUS_DEFAULT;
+    $busRadiusMax = (int) APP_BUS_NEARBY_RADIUS_MAX;
+    $busTitle = TRANSPORTS['bus']['title'];
+    $busOpen = transportOpen('bus') ? '**已開放**' : '**未開放**（回 503，`errorCode` 50321；後臺身分照常可查，回應不快取）';
     $agentGuide = docsAgentGuideUrl();
     return <<<MD
 # {$product}
@@ -351,7 +359,7 @@ GET https://{$host}/txapi/admin_cache/purge?purge=all|<路徑前綴>       清�
 - 會員系統還沒開放：沒帶 token 或 token 無效都是 Guest，Guest 目前只有上面的同一 IP 查詢次數限制；後臺登入或後臺 PAT 不受限制
 - 沒帶 func（例如 `/txapi/public_station`）回該 action 的功能清單（JSON），不計入查詢次數
 - 成功：`{"ok": true, "action", "func", "data": …, "meta": {"dataUpdatedAt", …}}`（`app_` 的 meta 另有 `tier`）；
-  失敗：`errorCode`、`errorName`、`errorMsg`（代碼 40020～40023、40420、50320 見 `/txapi/errors`）
+  失敗：`errorCode`、`errorName`、`errorMsg`（代碼 40020～40023、40420、50320、50321 見 `/txapi/errors`）
 - 欄位名稱沿用 TDX 的大寫開頭寫法（`StationUID`、`LineUID`…）
 - 多語系名稱（`StationName`、`LineName`、`OperatorNames`、`TrainType.Name`）是 `{Zh_tw, En, Ja}` 物件；TDX 或本站寫死的資料缺某個語言時，
   依補充名稱 `libs/txapi/data/name_supplements.json` 補上（例如高鐵、高捷路線與營運單位的英文）。營運單位另有中文字串 `OperatorName`（相容舊版）
@@ -371,6 +379,40 @@ GET https://{$host}/txapi/public_info/calendar                                �
 GET https://{$host}/txapi/public_info/names                                   多語系名稱的欄位與退回順序
 GET https://{$host}/txapi/public_info/route?route=…&extra=0                   解析路由代碼
 ```
+
+### 公車 `public_bus_` API
+
+{$busTitle}的離線資料（`sqlite/bus.sqlite`，{$busScopeCount} 個範圍：{$busScopeList}）。規則同上面的 `public_`：公開、可快取、共用同一 IP 的查詢次數，
+只讀離線資料庫、不轉打 TDX。目前狀態：{$busOpen}。非核心運具要經後臺開放（狀態存在 `custom/libs/txapi/transports.json`）。
+
+```
+GET https://{$host}/txapi/public_bus_route/scopes                                        範圍清單（RouteUID 前三碼、中文名、路線數）
+GET https://{$host}/txapi/public_bus_route/list?scope=KEE                                範圍內的路線清單（scope 必填，可多個）
+GET https://{$host}/txapi/public_bus_route/search?q=藍38&scope=NWT&limit={$busLimitDef}             路線名搜尋
+GET https://{$host}/txapi/public_bus_route/detail?route=TPE16111                         子路線、各站、首末班、票價說明、即時 API 網址
+GET https://{$host}/txapi/public_bus_route/timetable?route=TPE16111&direction=1&date=2026-12-21&stop=TPE15325   班表與班距
+GET https://{$host}/txapi/public_bus_stop/search?q=市政府&scope=TPE                       站名搜尋（同範圍同名的站牌歸成一組）
+GET https://{$host}/txapi/public_bus_stop/detail?stop=TPE15325                           站牌與經過的路線
+GET https://{$host}/txapi/public_bus_stop/nearby?lat=25.0478&lon=121.5170&radius={$busRadiusDef}       附近站牌
+GET https://{$host}/txapi/public_bus_fare/pair?subroute=TPE157462&direction=1&from=TPE15294&to=TPE15325   兩站間全票
+GET https://{$host}/txapi/public_bus_fare/route?route=TPE16111                          各子路線的計費方式
+```
+
+- 代碼：路線 `RouteUID`、子路線 `SubRouteUID`、站牌 `StopUID` 都是 TDX 的 UID（範圍代碼開頭）。`RouteUID` 不能從 `SubRouteUID` 推出，用 `detail` 的回應對照
+- 子路線：同一 `SubRouteUID` 可能有兩個方向（`Direction` 0＝去程、1＝返程），這時 `subroute` 參數要一起帶 `direction`。
+  共同經營但站序不同的分成不同 `Variant`（依業者排序，0 起算）；站序 `StopSequence` 照 TDX 原值（可能不連續）
+- 搜尋：全形與半形、台與臺視為相同；完全相符（`Match: exact`）排最前，其次是開頭相符（prefix），再來是包含（contains）。
+  `limit` 1～{$busLimitMax}（預設 {$busLimitDef}）；`nearby` 的 `radius` 1～{$busRadiusMax} 公尺（預設 {$busRadiusDef}）
+- 時間：`HH:MM`（過午夜取除以 1440 的餘數），另附 `*Minute` 分鐘數。`week` 0＝星期日 … 6＝星期六（同鐵路）
+- 班表 `timetable`：`Trips`（每班的發車時間、`ServiceID`、`OffsetID`）與 `Frequencies`（班距）。帶 `date` 時依星期與 `SpecialDays`
+  （停駛排除、加開加入）篩選；帶 `week` 時只依星期。服務日原樣附在 `Services`；**國定假日旗標（`NationalHolidays`）與 `ServiceTag` 不篩選**
+  （本站沒有公車的國定假日資料），回應的 `Notes` 會註明。帶 `stop` 時每班附該站的 `StopTime`；沒有站間時間的班次只有起站時間，不推算
+- 即時：`detail` 的每個子路線附 `RealTime`（預估到站、車輛到離站的網址，經由本站 `/api/` 轉發 TDX）。臺北、新北的預估到站用 `RouteUID` 查，
+  會回同一路線其他子路線的站，要用 `StopUID` 對回該子路線的站序取交集
+- 票價 `fare/pair`：只有全票。`Price` 一個價格是整數、多個（不同業者或票種）是陣列；-1＝不提供售票；查不到是 `null`，原因看 `FareStatus`。
+  計費方式依範圍與路線：段次（`section`）、起迄（`od`）、計費站區間（`stage`）、起迄原樣（`od_raw`）、固定、免費、無資料。
+  段次的緩衝區：在緩衝區上車比照下一段、在緩衝區下車比照前一段，同一個緩衝區內上下車只收一段。
+  計費站區間：起或迄不是計費站時，上車往前、下車往後找最近的計費站（`Basis.Rule: nearest_fare_stop`），找不到回 `null`。計算依據在 `Calculations[].Basis`
 
 ### `app_` API（時刻）
 

@@ -58,6 +58,8 @@ const APP_ERRORS = [
               'msg' => '後臺需要 APP_SECRET_KEY，但無法寫入 custom/libs/config.json；請手動加上這一項後再試'],
     50320 => ['http' => 503, 'name' => 'APP_DATA_UNAVAILABLE',
               'msg' => '離線資料還沒準備好：{detail}'],
+    50321 => ['http' => 503, 'name' => 'TRANSPORT_NOT_OPEN',
+              'msg' => '{title}的查詢服務還沒開放'],
 ];
 
 /** 依錯誤代碼回應並結束；$vars 代入訊息的 {名稱}，$extra 併入回應 */

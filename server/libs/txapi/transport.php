@@ -32,6 +32,29 @@ const TRANSPORT_DB_FUNCS = [
     'bus'  => ['status' => 'busDbStatus',    'ensure' => 'busDbEnsure',    'build' => 'busDbBuild', 'mirror' => 'busMirrorFiles'],
 ];
 
+// 運具開放狀態檔（不進版控；階段五的 admin_transport 經開放前檢查後寫入，不開放給設定管理頁直接改）
+const TRANSPORT_OPEN_FILE = APP_CUSTOM_LIBS . '/txapi/transports.json';
+
+/**
+ * 運具是否已對外開放：核心運具（core）一律開放；其他運具看 custom/libs/txapi/transports.json 的 {"<transport>": {"open": true}}。
+ * 沒有這個檔或沒列的運具＝未開放（該運具的 public_ 查詢回 50321，後臺身分照常可查）
+ */
+function transportOpen($t)
+{
+    if (!isset(TRANSPORTS[$t])) {
+        return false;
+    }
+    if (!empty(TRANSPORTS[$t]['core'])) {
+        return true;
+    }
+    static $state = null;
+    if ($state === null) {
+        $state = is_file(TRANSPORT_OPEN_FILE) ? json_decode((string) @file_get_contents(TRANSPORT_OPEN_FILE), true) : null;
+        $state = is_array($state) ? $state : [];
+    }
+    return !empty($state[$t]['open']);
+}
+
 /** 運具是否已提供（有資料庫的建檔函式） */
 function transportImplemented($t)
 {

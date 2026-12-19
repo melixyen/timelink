@@ -316,6 +316,7 @@
   "error.code.42902": "查詢太頻繁：同一 IP 每小時最多 {limit} 次，請 {retry} 秒後再試",
   "error.code.42904": "{feature}：同一 IP {seconds} 秒內最多執行 {times} 次，請 {retry} 秒後再試",
   "error.code.50320": "離線資料還沒準備好：{detail}",
+  "error.code.50321": "這個交通工具的查詢服務還沒開放",
   "error.network": "無法連線到查詢服務",
   "error.http": "查詢服務回應錯誤（HTTP {status}）",
   "error.unknown": "查詢服務發生錯誤",

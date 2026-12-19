@@ -86,6 +86,9 @@
 本機用暫存的原始檔跑過抽取、建檔、檢查、壞檔保留舊版、換回，經由本站 Proxy 抽測過 DataVersion 檢查與內容指紋；
 主機上的完整同步（大檔的下載時間等）列在第 13 節的上線驗證筆記。
 
+階段四的實作（2026-12-19）：程式在 `server/libs/txapi/app/bus.php`、`app/busfare.php`，定案的 func 與計費規則見第 11 節；
+本機用驗收腳本 `scripts/query_check.mjs` 跑過五個範例與票價規則，基隆 302 的預估到站網址經由本站 Proxy 實際打過一次。
+
 ## 4. 階段一：鐵路重構
 
 ### 4.1 運具對照表
@@ -202,8 +205,9 @@ const TRANSPORTS = [
 ## 7. 抽取與中間檔
 
 - 每個範圍一份 `download/tdx.extract/bus/<範圍>.json`，只含第 8 節資料庫需要的欄位，格式化後存。
-- 原始檔沒變（清單檔的 sha1 相同）的範圍不重抽。清單檔沒有紀錄的原始檔，建檔時補算 sha1 寫進清單檔。
-- 中間檔格式：`{version, scope, extracted_at, sources: {API: {path, size, sha1}}, tables: {表: {cols, rows}}}`，列的欄位順序同 `BUS_DB_TABLES`。
+- 原始檔沒變（清單檔的 sha1 相同）、該範圍的票價設定也沒變的範圍不重抽。清單檔沒有紀錄的原始檔，建檔時補算 sha1 寫進清單檔。
+- 中間檔格式：`{version, scope, extracted_at, sources: {API: {path, size, sha1}}, fare_config, tables: {表: {cols, rows}}}`，列的欄位順序同 `BUS_DB_TABLES`。
+  `fare_config` 是 `bus_fare.json` 裡影響這個範圍抽取的部分（`tdx_pricing_type` 與該範圍的設定）的 sha1；和目前設定不同就重抽（2026-12-19 補上）
 - 中間檔格式版本是 PHP 常數（例如 `BUS_EXTRACT_VERSION`），寫進清單檔。本機程式的格式版本和清單檔不同時，不用同步來的中間檔，改由原始檔重新抽取。
 - 抽取時記錄哪個檔、哪一筆出錯，寫進更新紀錄與品質旗標。
 
@@ -358,6 +362,24 @@ const TRANSPORTS = [
 新北藍38 兩站間全票、基隆 302 預估到站要打的網址（用第 14 節的規則組出）。
 
 文件：寫進 `/txapi/readme`（`docs.php`），做法比照鐵路；不寫進 `llms.txt`。
+
+### 11.1 定案（2026-12-19，階段四）
+
+| action | func |
+|---|---|
+| `public_bus_route` | `scopes`（範圍清單）、`list`（`scope` 必填）、`search`（`q`、`scope`、`limit`）、`detail`（`route`）、`timetable`（`route` 或 `subroute`＋`direction`、`date` 或 `week`、`stop`） |
+| `public_bus_stop` | `search`（同範圍同名歸一組）、`detail`（`stop` 可多個）、`nearby`（`lat`、`lon`、`radius`） |
+| `public_bus_fare` | `pair`（`subroute`、`direction`、`from`、`to`）、`route`（`route`） |
+
+- 錯誤代碼：50321 `TRANSPORT_NOT_OPEN`（HTTP 503）。開放狀態由 `transportOpen()` 讀 `custom/libs/txapi/transports.json`（階段五寫入），核心運具一律開放；
+  後臺身分照常可查，回應不快取（`Cache-Control: no-store`）。部署階段四後、階段五的開關做好前，公車對外一律回未開放
+- 搜尋：全形與半形、台與臺視為相同；完全相符 > 開頭相符 > 包含。限制在設定 `APP_BUS_SEARCH_LIMIT_*`、`APP_BUS_NEARBY_RADIUS_*`
+- 班表 `date`：星期＋SpecialDays（停駛排除、加開加入）；國定假日旗標與 ServiceTag 不篩，原樣回傳並註明（本站沒有公車的國定假日資料）
+- 票價只有全票；一個價格回整數，多個（業者、票種不同）回陣列；-1、0 照回；查不到回 null 與 `FareStatus`。計費規則（Melix 定案，原文在 `bus_fare.json` 的 `rules`）：
+  - 段次的緩衝區：在緩衝區上車比照下一段、在緩衝區下車比照前一段，同一個緩衝區內上下車只收一段（多段票可有多個緩衝區）。
+    臺南設定的分段點當成一個緩衝區，與它相連的緩衝區站名併入
+  - TDX 段次沒有緩衝區資料：官方說明是「一段票」才算一段，其他（兩段票等）回 null，不推算（例如臺北 907、內科通勤專車的兩段票，TDX 沒有給緩衝區）
+  - 計費站區間：起或迄不是計費站時，上車往前、下車往後找最近的計費站，找不到回 null
 
 ## 12. 後臺、運具開關、初始 API 與前端（階段五）
 

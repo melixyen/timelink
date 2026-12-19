@@ -222,6 +222,30 @@
             "default": 50,
             "desc": "public_station/search 的 limit 上限"
         },
+        "APP_BUS_SEARCH_LIMIT_DEFAULT": {
+            "group": "查詢限制",
+            "level": "public",
+            "default": 20,
+            "desc": "public_bus_route/search、public_bus_stop/search、public_bus_stop/nearby 沒給 limit 時回幾筆"
+        },
+        "APP_BUS_SEARCH_LIMIT_MAX": {
+            "group": "查詢限制",
+            "level": "public",
+            "default": 100,
+            "desc": "public_bus_route/search、public_bus_stop/search、public_bus_stop/nearby 的 limit 上限"
+        },
+        "APP_BUS_NEARBY_RADIUS_DEFAULT": {
+            "group": "查詢限制",
+            "level": "public",
+            "default": 300,
+            "desc": "public_bus_stop/nearby 沒給 radius 時的半徑（公尺）"
+        },
+        "APP_BUS_NEARBY_RADIUS_MAX": {
+            "group": "查詢限制",
+            "level": "public",
+            "default": 1000,
+            "desc": "public_bus_stop/nearby 的 radius 上限（公尺）"
+        },
         "APP_MAX_TRANSFERS_MAX": {
             "group": "查詢限制",
             "level": "public",

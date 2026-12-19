@@ -21,18 +21,23 @@ const BUS_FARE_API = 'RouteFare';                                        // 只�
 const BUS_WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];   // bit 0＝星期日
 const BUS_SINGLE_DAY_SCOPES = ['KIN'];   // TDX 只給當天班表的範圍（Melix 定案：當成每天的班表）
 
-/** 範圍（bus_rt_rules.json）：代碼 => ['path' => TDX 範圍路徑, 'name' => 中文名] */
-function busScopes()
+/** bus_rt_rules.json 整份（範圍、即時 API 的查法）；讀不到或沒有範圍丟例外 */
+function busRtRules()
 {
-    static $s = null;
-    if ($s === null) {
+    static $j = null;
+    if ($j === null) {
         $j = json_decode((string) @file_get_contents(BUS_RULES_FILE), true);
         if (!is_array($j) || empty($j['scopes'])) {
             throw new RuntimeException('Invalid bus rules: ' . BUS_RULES_FILE);
         }
-        $s = $j['scopes'];
     }
-    return $s;
+    return $j;
+}
+
+/** 範圍（bus_rt_rules.json）：代碼 => ['path' => TDX 範圍路徑, 'name' => 中文名] */
+function busScopes()
+{
+    return busRtRules()['scopes'];
 }
 
 /** TDX 路徑（下載清單的鍵）：/v2/Bus/<API>/<範圍路徑> */
@@ -98,7 +103,7 @@ function busExtractHead($scope)
 }
 
 /**
- * 要不要重抽（第 7 節、10.1 節）：中間檔不存在、格式版本不同，或清單檔記的原始檔 sha1 和中間檔抽取時的不同。
+ * 要不要重抽（第 7 節、10.1 節）：中間檔不存在、格式版本不同、範圍的票價設定（bus_fare.json）改了，或清單檔記的原始檔 sha1 和中間檔抽取時的不同。
  * 只看清單檔、不看檔案修改時間（FTP 上傳通常不保留修改時間），也不在這裡算 sha1（查詢時的狀態檢查會呼叫）。
  * 原始檔在、清單檔卻沒有它的紀錄時回 source not in manifest（建檔時 busExtractAdopt 補算 sha1 寫進清單檔）。
  * $manifest：清單檔內容（null＝讀檔）。回傳原因（字串）或 null（不用重抽）
@@ -111,6 +116,9 @@ function busExtractNeeded($scope, callable $rawFile = null, array $manifest = nu
     }
     if ((int) ($head['version'] ?? 0) !== BUS_EXTRACT_VERSION) {
         return 'extract version changed';
+    }
+    if (($head['fare_config'] ?? null) !== busFareConfigStamp($scope)) {
+        return 'fare config changed';
     }
     $files = ($manifest ?? busManifest())['files'];
     $rawFile = $rawFile ?? 'busRawFile';
@@ -161,7 +169,7 @@ function busExtractAdopt(callable $rawFile = null)
     return array_keys($todo);
 }
 
-/** 中間檔的戳記：格式版本、抽取時間、各原始檔 sha1（資料庫記下來，比對中間檔換了沒；不看檔案修改時間） */
+/** 中間檔的戳記：格式版本、抽取時間、各原始檔 sha1、票價設定指紋（資料庫記下來，比對中間檔換了沒；不看檔案修改時間） */
 function busExtractStamp(array $head)
 {
     $src = [];
@@ -169,7 +177,7 @@ function busExtractStamp(array $head)
         $src[$api] = $s['sha1'] ?? null;
     }
     ksort($src);
-    return sha1(json_encode([(int) ($head['version'] ?? 0), $head['extracted_at'] ?? null, $src]));
+    return sha1(json_encode([(int) ($head['version'] ?? 0), $head['extracted_at'] ?? null, $src, $head['fare_config'] ?? null]));
 }
 
 // ================================================================
@@ -199,7 +207,7 @@ function busExtractScope($scope, callable $rawFile = null, $outFile = null)
     $tables = $x->tables();
 
     $out = ['version' => BUS_EXTRACT_VERSION, 'scope' => $scope, 'extracted_at' => downloadFmtTime(time()), 'sources' => $sources,
-            'tables' => $tables];
+            'fare_config' => busFareConfigStamp($scope), 'tables' => $tables];
     $outFile = $outFile ?? busExtractFile($scope);
     if (!is_dir(dirname($outFile))) {
         @mkdir(dirname($outFile), 0775, true);

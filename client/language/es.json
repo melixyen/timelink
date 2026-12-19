@@ -316,6 +316,7 @@
   "error.code.42902": "Demasiadas búsquedas (hasta {limit} por hora). Inténtelo de nuevo en {retry} segundos.",
   "error.code.42904": "{feature}: hasta {times} veces cada {seconds} segundos. Inténtelo de nuevo en {retry} segundos.",
   "error.code.50320": "Los datos sin conexión aún no están listos",
+  "error.code.50321": "El servicio de consulta de este medio de transporte aún no está disponible",
   "error.network": "No se puede conectar con el servicio de búsqueda",
   "error.http": "El servicio de búsqueda devolvió un error (HTTP {status})",
   "error.unknown": "Se produjo un error en el servicio de búsqueda",
