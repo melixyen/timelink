@@ -30,6 +30,7 @@ const open = computed({
 })
 const showAll = ref(false)
 const state = ref('idle') // idle | loading | ready | failed
+const failReason = ref('') // 失敗原因（畫面上小字顯示，方便回報）
 const mapEl = ref(null)
 const G = shallowRef(null)
 let map = null
@@ -191,7 +192,9 @@ async function init() {
     zoomListener = map.addListener('zoom_changed', restyle)
     state.value = 'ready'
     draw()
-  } catch {
+  } catch (e) {
+    console.error('[bus map]', e)
+    failReason.value = String(e?.message || e || 'error')
     state.value = 'failed'
   }
 }
@@ -215,6 +218,7 @@ watch(
 )
 watch([showAll, () => props.groups, () => props.hl], () => draw())
 const offAuth = onAuthFailure(() => {
+  failReason.value = 'auth'
   state.value = 'failed'
 })
 onBeforeUnmount(() => {
@@ -242,7 +246,10 @@ onBeforeUnmount(() => {
 
       <template v-if="state === 'failed'">
         <div class="bus-gm__fail">
-          <p class="bus-msg">{{ t('bus.map.failed') }}</p>
+          <p class="bus-msg">
+            {{ t('bus.map.failed') }}
+            <small v-if="failReason" class="bus-gm__why">（{{ failReason }}）</small>
+          </p>
           <ol class="bus-gm__list">
             <li v-for="s in fallbackList" :key="`${s.uid}-${s.seq}`" :class="{ 'is-current': s.uid === hl }">
               <a :href="gmapUrl(s.lat, s.lon)" target="_blank" rel="noopener">
@@ -337,6 +344,10 @@ onBeforeUnmount(() => {
 }
 .bus-gm__list a span {
   flex: 1;
+}
+.bus-gm__why {
+  color: var(--v3-text-3);
+  font-size: 11.5px;
 }
 .bus-gm__pin {
   color: #d1342f;
