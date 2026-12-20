@@ -1,18 +1,69 @@
 <script setup>
 /**
- * 公車客運專區：預留給未來的公車、客運查詢，目前只顯示施工中。
- * 色系沿用 Train UI Frame（--train-ui-* 變數），和軌道運輸一致
+ * 公車客運的外殼（開發指引 bus_d2 §4）：
+ *   #/bus?q=284[&m=stop]          一層：查詢首頁（鍵盤＋全國搜尋）
+ *   #/bus/route/<RouteUID>?d&sub&v&hl  二層：路線站牌表
+ *   #/bus/stop/<StopUID>[?r=<RouteUID>] 二層：站牌（站位合併）經過路線表
+ * 路線 ↔ 站牌無限互點都是 router.push，上一頁逐層退回；首頁用 v-show 保留，回來時輸入與結果都還在。
+ * 三種畫面是同一個路由紀錄，換頁的捲動由這裡處理：往前（push）回到頂端，上一頁／下一頁還原離開時的位置
  */
-import { useI18n } from 'vue-i18n'
+import { computed, nextTick, onBeforeUnmount, onMounted, watch } from 'vue'
+import { onBeforeRouteUpdate, useRoute } from 'vue-router'
+import BusHome from '@/views/bus/BusHome.vue'
+import BusRouteView from '@/views/bus/BusRouteView.vue'
+import BusStopView from '@/views/bus/BusStopView.vue'
+import { useBusStore } from '@/stores/bus'
 
-const { t } = useI18n()
+const route = useRoute()
+const bus = useBusStore()
+bus.ensureScopes()
+
+const kind = computed(() => (route.params.id ? route.params.kind : ''))
+const id = computed(() => String(route.params.id || '').toUpperCase())
+const pageKey = computed(() => (kind.value ? `${kind.value}/${id.value}` : 'home'))
+
+// 捲動位置：以 vue-router 存在 history.state 的 position 當鍵
+const scrollAt = new Map()
+let popped = false
+const onPop = () => {
+  popped = true
+}
+onMounted(() => window.addEventListener('popstate', onPop))
+onBeforeUnmount(() => window.removeEventListener('popstate', onPop))
+
+onBeforeRouteUpdate(() => {
+  const pos = window.history.state?.position
+  if (pos !== undefined) scrollAt.set(pos, window.scrollY)
+})
+
+watch(pageKey, async (key, old) => {
+  if (key === old) return
+  const wasPop = popped
+  popped = false
+  await nextTick()
+  const pos = window.history.state?.position
+  if (wasPop && scrollAt.has(pos)) {
+    const y = scrollAt.get(pos)
+    // 內容（快取的資料）畫好再捲
+    requestAnimationFrame(() => requestAnimationFrame(() => window.scrollTo({ top: y, behavior: 'instant' })))
+  } else if (!route.query.hl) {
+    window.scrollTo({ top: 0, behavior: 'instant' })
+  }
+})
+// 只改網址參數（輸入、切換方向）不算換頁，不動捲動
+watch(
+  () => route.fullPath,
+  () => {
+    popped = false
+  },
+  { flush: 'post' },
+)
 </script>
 
 <template>
-  <div class="page">
-    <train-card>
-      <template #header>{{ t('nav.bus') }}</template>
-      <train-empty icon="warning" :description="t('bus.wip')" />
-    </train-card>
+  <div class="bus-shell">
+    <BusHome v-show="!kind" :active="!kind" />
+    <BusRouteView v-if="kind === 'route'" :key="id" :route-uid="id" />
+    <BusStopView v-else-if="kind === 'stop'" :key="id" :stop-uid="id" />
   </div>
 </template>
