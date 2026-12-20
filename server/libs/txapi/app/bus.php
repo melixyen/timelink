@@ -3,7 +3,7 @@
  * 公車的 public_ API（DEV_SPEC_BUS_INITIAL 第 11 節）：只讀離線資料庫 sqlite/bus.sqlite，不轉打 TDX。
  *
  *   /txapi/public_bus_route/scopes|list|search|detail|timetable
- *   /txapi/public_bus_stop/search|detail|nearby
+ *   /txapi/public_bus_stop/search|detail|station|nearby
  *   /txapi/public_bus_fare/pair|route（app/busfare.php）
  *
  * 規則同鐵路的 public_：公開、可快取（ETag）、共用同一 IP 的查詢次數限制。
@@ -634,6 +634,11 @@ function actionPublicBusStop()
         'detail' => ['appPublicBusStopDetail', '站牌與經過的路線：子路線、方向、站序、往哪裡（該子路線的最後一站）',
                      ['stop' => '站牌 StopUID，可多個（必填，最多 ' . APP_BUS_SEARCH_LIMIT_MAX . ' 個）'],
                      txapiUrl('public_bus_stop', 'detail', ['stop' => 'TPE15325'])],
+        'station' => ['appPublicBusStopStation', '站位合併：同一範圍、同一 StationID 的所有站牌與經過路線（無 StationID 時只回該站）',
+                     ['stop' => '站牌 StopUID（與 station 二選一）',
+                      'station' => 'StationID（要一起帶 scope，StationID 只在範圍內唯一）',
+                      'scope' => '範圍代碼（帶 station 時必填，只一個）'],
+                     txapiUrl('public_bus_stop', 'station', ['stop' => 'TPE15325'])],
         'nearby' => ['appPublicBusStopNearby', '附近站牌：依距離排序',
                      ['lat' => '緯度（必填）', 'lon' => '經度（必填）',
                       'radius' => '半徑公尺 1～' . APP_BUS_NEARBY_RADIUS_MAX . '（預設 ' . APP_BUS_NEARBY_RADIUS_DEFAULT . '）',
@@ -699,6 +704,13 @@ function appPublicBusStopDetail()
     if (count($uids) > APP_BUS_SEARCH_LIMIT_MAX) {
         appFail(40020, ['param' => 'stop', 'detail' => '最多 ' . APP_BUS_SEARCH_LIMIT_MAX . ' 個']);
     }
+    appSend(['Stops' => appBusStopDetailList($uids),
+             'Note' => 'Headsign 是該子路線（變體）的最後一站；IsLastStop＝這站就是終點（只能下車）']);
+}
+
+/** 多個 StopUID 的明細（基本欄位＋經過路線）；找不到站牌回 40420 */
+function appBusStopDetailList(array $uids)
+{
     $db = appBusDb();
     $stops = appBusStops($uids);
     $out = [];
@@ -730,7 +742,57 @@ function appPublicBusStopDetail()
         });
         $out[] = appBusStopBasic($stops[$uid]) + ['Routes' => $list];
     }
-    appSend(['Stops' => $out, 'Note' => 'Headsign 是該子路線（變體）的最後一站；IsLastStop＝這站就是終點（只能下車）']);
+    return $out;
+}
+
+/**
+ * 站位合併：同一範圍、同一 StationID 的所有站牌與經過路線。
+ * StationID 只在範圍內唯一（部分範圍是小數字編號），合併鍵是 scope + station_id；
+ * 站牌沒有 StationID（null 或 0，如 LIE、KIN 部分站）時只回該站，StationID 回 null。
+ */
+function appPublicBusStopStation()
+{
+    $db = appBusDb();
+    $stop = appParam('stop');
+    $station = appParam('station');
+    if (($stop === null) === ($station === null)) {
+        appFail(40021, ['param' => 'stop', 'detail' => 'stop（StopUID）與 station（StationID，要帶 scope）二選一']);
+    }
+    if ($stop !== null) {
+        $row = $db->row('SELECT * FROM stop WHERE stop_uid = ?', [strtoupper($stop)]);
+        if (!$row) {
+            appFail(40420, ['what' => '站牌', 'id' => strtoupper($stop)]);
+        }
+        $scope = $row['scope'];
+        $stationId = $row['station_id'];
+    } else {
+        $scopes = appBusScopeParam(true);
+        if (count($scopes) > 1) {
+            appFail(40020, ['param' => 'scope', 'detail' => 'StationID 只在範圍內唯一，scope 只能帶一個']);
+        }
+        $scope = $scopes[0];
+        $stationId = $station;
+        if ($stationId === '0') {
+            appFail(40020, ['param' => 'station', 'detail' => 'StationID 0 表示沒有站位，請改用 stop（StopUID）查詢']);
+        }
+    }
+    $hasStation = $stationId !== null && $stationId !== '' && $stationId !== '0' && $stationId !== 0;
+    if ($hasStation) {
+        $uids = array_column($db->all('SELECT stop_uid FROM stop WHERE scope = ? AND station_id = ? ORDER BY stop_uid',
+                                      [$scope, (string) $stationId]), 'stop_uid');
+        if (!$uids) {
+            appFail(40420, ['what' => '站位', 'id' => $scope . ':' . $stationId]);
+        }
+    } else {
+        $uids = [$row['stop_uid']];
+    }
+    appSend([
+        'Scope' => $scope,
+        'StationID' => $hasStation ? (string) $stationId : null,
+        'Stops' => appBusStopDetailList($uids),
+        'Note' => '同一範圍、同一 StationID 的站牌合併；StationID 為 null 表示該站沒有 StationID，只回單站。'
+                . 'Headsign 是該子路線（變體）的最後一站；IsLastStop＝這站就是終點（只能下車）',
+    ], ['stop' => $stop, 'station' => $station, 'scope' => $scope]);
 }
 
 function appPublicBusStopNearby()

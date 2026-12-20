@@ -408,13 +408,15 @@ GET https://{$host}/txapi/public_bus_route/search?q=藍38&scope=NWT&limit={$busL
 GET https://{$host}/txapi/public_bus_route/detail?route=TPE16111                         子路線、各站、首末班、票價說明、即時 API 網址
 GET https://{$host}/txapi/public_bus_route/timetable?route=TPE16111&direction=1&date=2026-12-21&stop=TPE15325   班表與班距
 GET https://{$host}/txapi/public_bus_stop/search?q=市政府&scope=TPE                       站名搜尋（同範圍同名的站牌歸成一組）
-GET https://{$host}/txapi/public_bus_stop/detail?stop=TPE15325                           站牌與經過的路線
+GET https://{$host}/txapi/public_bus_stop/detail?stop=TPE15325                           站牌與經過的路線（stop 可多個）
+GET https://{$host}/txapi/public_bus_stop/station?stop=TPE15325                          站位合併：同範圍同 StationID 的所有站牌與經過路線（或 station=<StationID>&scope=TPE）
 GET https://{$host}/txapi/public_bus_stop/nearby?lat=25.0478&lon=121.5170&radius={$busRadiusDef}       附近站牌
 GET https://{$host}/txapi/public_bus_fare/pair?subroute=TPE157462&direction=1&from=TPE15294&to=TPE15325   兩站間全票
 GET https://{$host}/txapi/public_bus_fare/route?route=TPE16111                          各子路線的計費方式
 ```
 
 - 代碼：路線 `RouteUID`、子路線 `SubRouteUID`、站牌 `StopUID` 都是 TDX 的 UID（範圍代碼開頭）。`RouteUID` 不能從 `SubRouteUID` 推出，用 `detail` 的回應對照
+- 站位合併 `station`：`StationID` 只在範圍內唯一（部分範圍是小數字編號），合併鍵是範圍＋`StationID`；站牌沒有 `StationID`（null 或 0，如連江、金門部分站）時只回單站，`StationID` 回 null
 - 子路線：同一 `SubRouteUID` 可能有兩個方向（`Direction` 0＝去程、1＝返程），這時 `subroute` 參數要一起帶 `direction`。
   共同經營但站序不同的分成不同 `Variant`（依業者排序，0 起算）；站序 `StopSequence` 照 TDX 原值（可能不連續）
 - 搜尋：全形與半形、台與臺視為相同；完全相符（`Match: exact`）排最前，其次是開頭相符（prefix），再來是包含（contains）。
