@@ -3,7 +3,7 @@
  * 地圖選站（整頁滑出、不記 history，和路線地圖一樣）：參考 railtime busp.html 的找附近站牌流程。
  * - 取一個點：手機定位（打開時先試一次），或直接點地圖；定位被拒絕時就用點地圖
  * - 半徑 250／500／800 公尺，畫出圓圈；打 public_bus_stop/nearby（以站位為單位、由近到遠、最多 100 個）
- * - 每個站位一個標記（和路線地圖同樣的深色標籤）；站位多、或縮小到 16 級以下時改成小圓點
+ * - 每個站位一個標記（和路線地圖同樣的深色標籤，公路客運 THB 的站位用暗紅色）；站位多、或縮小到 16 級以下時改成小圓點
  * - 站位總數超過 100 時提示縮小半徑（後端只回最近的 100 個）
  * - 點標記：站名、距離、站牌數、經過的路線（打 station，有快取），「看這站經過的路線」進站牌頁
  * 點與半徑寫在網址（#/bus?m=stop&map=near&lat=&lng=&r=，用 replace，不多記瀏覽紀錄），從站牌頁按上一頁回來時照網址還原；
@@ -94,14 +94,18 @@ function clearStations() {
   info?.close()
 }
 
+// 公路客運（範圍 THB）的站位用暗紅色，市區公車維持深藍（Melix 2026-12-20）
+const COLOR_CITY = { fill: '#13284a', stroke: '#0b1c36' }
+const COLOR_THB = { fill: '#8b1e1e', stroke: '#5c1010' }
 function styleMarker(m) {
   const zoomed = (map.getZoom() || 0) >= TAG_ZOOM || markers.length <= TAG_MAX
+  const c = m.__bus.station.Scope === 'THB' ? COLOR_THB : COLOR_CITY
   if (zoomed) {
-    const { icon, label } = busTag(m.__bus.text)
+    const { icon, label } = busTag(m.__bus.text, { fill: c.fill, stroke: c.stroke, color: '#ffffff' })
     m.setIcon(icon)
     m.setLabel(label)
   } else {
-    m.setIcon(busDot('#13284a'))
+    m.setIcon(busDot(c.fill))
     m.setLabel(null)
   }
 }
