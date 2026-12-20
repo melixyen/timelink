@@ -12,6 +12,9 @@ import { useI18n } from 'vue-i18n'
 import V3Icon from '@/components/V3Icon.vue'
 import BusKeypad from '@/components/bus/BusKeypad.vue'
 import BusRouteRow from '@/components/bus/BusRouteRow.vue'
+import BusNearbyMap from '@/components/bus/BusNearbyMap.vue'
+import BusIcon from '@/components/bus/BusIcon.vue'
+import { hasMapsKey } from '@/utils/googleMaps'
 import { busName, naturalCmp, sortRoutes, sortStopGroups, useBusStore } from '@/stores/bus'
 import { apiErrorText } from '@/utils/apiError'
 import { useLayout } from '@/utils/media'
@@ -215,6 +218,13 @@ function setMode(m) {
 }
 
 const showPad = computed(() => mode.value === 'route')
+
+// 地圖選站（找站牌模式；有 Google 地圖金鑰時才有）
+const canNearby = hasMapsKey()
+const nearbyOpen = ref(false)
+function onNearbyStop(uid) {
+  router.push(`/bus/stop/${uid}`)
+}
 const inputMode = computed(() => (mode.value === 'route' && !sysKb.value ? 'none' : 'search'))
 const tooMany = computed(() => total.value > LIMIT)
 
@@ -271,6 +281,12 @@ function routeSub(r) {
         </button>
       </div>
 
+      <button v-if="mode === 'stop' && canNearby" type="button" class="bus-nearby-btn" @click="nearbyOpen = true">
+        <BusIcon name="map" :size="18" />
+        <span>{{ t('bus.nearby.open') }}</span>
+        <V3Icon name="chevr" :size="14" class="bus-nearby-btn__go" />
+      </button>
+
       <!-- 桌機：鍵盤放左欄 -->
       <BusKeypad v-if="showPad && !isMobile" class="bus-home__pad" @input="press" @backspace="backspace" @clear="clear" />
     </section>
@@ -305,6 +321,8 @@ function routeSub(r) {
         </ul>
       </template>
     </section>
+
+    <BusNearbyMap v-if="canNearby" v-model="nearbyOpen" @stop="onNearbyStop" />
 
     <!-- 手機：鍵盤黏在底部導覽上面，可收起 -->
     <div v-if="showPad && isMobile" ref="dockEl" class="bus-dock" :class="{ 'is-open': padOpen }">

@@ -26,7 +26,7 @@ function mapsLanguage(locale) {
 }
 
 /**
- * 載入並回傳 { Map, Marker, Polyline, InfoWindow, LatLngBounds, SymbolPath }。
+ * 載入並回傳 { Map, Marker, Polyline, InfoWindow, Circle, LatLngBounds, SymbolPath }。
  * 同時只有一個載入中的請求；失敗（連不上、逾時）後下次再試
  */
 export function loadGoogleMaps(locale) {
@@ -37,10 +37,10 @@ export function loadGoogleMaps(locale) {
     const done = async () => {
       try {
         const g = window.google.maps
-        const { Map, Polyline, InfoWindow } = await g.importLibrary('maps')
+        const { Map, Polyline, InfoWindow, Circle } = await g.importLibrary('maps')
         const { Marker } = await g.importLibrary('marker')
         const { LatLngBounds } = await g.importLibrary('core')
-        resolve({ Map, Marker, Polyline, InfoWindow, LatLngBounds, SymbolPath: g.SymbolPath, event: g.event })
+        resolve({ Map, Marker, Polyline, InfoWindow, Circle, LatLngBounds, SymbolPath: g.SymbolPath, event: g.event })
       } catch (e) {
         reject(e)
       }
@@ -75,3 +75,42 @@ export function loadGoogleMaps(locale) {
 
 /** 在 Google 地圖開啟某一點（免金鑰） */
 export const gmapUrl = (lat, lon) => `https://www.google.com/maps?q=${Number(lat).toFixed(5)},${Number(lon).toFixed(5)}`
+
+let measureCtx = null
+function textWidth(text) {
+  if (!measureCtx) measureCtx = document.createElement('canvas').getContext('2d')
+  measureCtx.font = '700 12px system-ui, -apple-system, "Noto Sans TC", sans-serif'
+  return measureCtx.measureText(text).width
+}
+/**
+ * 公車地圖共用的標籤標記（同 railtime busp.html）：圓角矩形＋下緣尖角，尖端 (0,0) 對準位置；
+ * 回 { icon, label } 給 Marker.setIcon／setLabel
+ */
+export function busTag(text, { fill = '#13284a', stroke = '#0b1c36', color = '#ffffff' } = {}) {
+  const g = window.google.maps
+  const w = Math.ceil(textWidth(text) / 2) + 7
+  return {
+    icon: {
+      path: `M ${-w} -27 L ${w} -27 L ${w} -7 L 5 -7 L 0 0 L -5 -7 L ${-w} -7 Z`,
+      fillColor: fill,
+      fillOpacity: 1,
+      strokeColor: stroke,
+      strokeWeight: 1.5,
+      scale: 1,
+      labelOrigin: new g.Point(0, -17),
+      anchor: new g.Point(0, 0),
+    },
+    label: { text, color, fontSize: '12px', fontWeight: '700' },
+  }
+}
+/** 縮小時用的小圓點 */
+export function busDot(color, big = false) {
+  return {
+    path: window.google.maps.SymbolPath.CIRCLE,
+    scale: big ? 7 : 4.5,
+    fillColor: '#fff',
+    fillOpacity: 1,
+    strokeColor: color,
+    strokeWeight: big ? 4 : 3,
+  }
+}

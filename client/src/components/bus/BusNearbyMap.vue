@@ -1,0 +1,366 @@
+<script setup>
+/**
+ * 地圖選站（整頁滑出、不記 history，和路線地圖一樣）：參考 railtime busp.html 的找附近站牌流程。
+ * - 取一個點：手機定位（打開時先試一次），或直接點地圖；定位被拒絕時就用點地圖
+ * - 半徑 250／500／800 公尺，畫出圓圈；打 public_bus_stop/nearby（以站位為單位、由近到遠、最多 100 個）
+ * - 每個站位一個標記（和路線地圖同樣的深色標籤）；站位多、或縮小到 16 級以下時改成小圓點
+ * - 站位總數超過 100 時提示縮小半徑（後端只回最近的 100 個）
+ * - 點標記：站名、距離、站牌數、經過的路線（打 station，有快取），「看這站經過的路線」進站牌頁
+ * 上一次選的點與半徑留在 store，再打開時直接顯示
+ */
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import V3Sheet from '@/components/V3Sheet.vue'
+import { busDot, busTag, loadGoogleMaps, onAuthFailure } from '@/utils/googleMaps'
+import { busName, naturalCmp, useBusStore } from '@/stores/bus'
+import { apiErrorText } from '@/utils/apiError'
+
+const props = defineProps({ modelValue: { type: Boolean, default: false } })
+const emit = defineEmits(['update:modelValue', 'stop'])
+const { t, locale } = useI18n()
+const bus = useBusStore()
+
+const open = computed({
+  get: () => props.modelValue,
+  set: (v) => emit('update:modelValue', v),
+})
+
+const RADII = [250, 500, 800]
+const DEFAULT_CENTER = { lat: 25.0478, lng: 121.517 } // 台北車站
+const TAG_ZOOM = 16
+const TAG_MAX = 25 // 站位不多時一律顯示標籤
+
+const state = ref('idle') // idle | loading | ready | failed
+const failReason = ref('')
+const radius = ref(bus.home.near?.radius || 500)
+const point = ref(bus.home.near ? { lat: bus.home.near.lat, lng: bus.home.near.lng } : null)
+const locating = ref(false)
+const locateMsg = ref('')
+const querying = ref(false)
+const error = ref('')
+const result = ref(null)
+
+const mapEl = ref(null)
+const G = shallowRef(null)
+let map = null
+let info = null
+let listeners = []
+let centerMarker = null
+let circle = null
+let markers = []
+let seq = 0
+
+const shown = computed(() => result.value?.Stations?.length || 0)
+const statusText = computed(() => {
+  if (locating.value) return t('bus.nearby.locating')
+  if (querying.value) return t('common.loading')
+  if (error.value) return error.value
+  if (!point.value) return locateMsg.value || t('bus.nearby.tap')
+  if (!result.value) return ''
+  const total = result.value.Total || 0
+  if (!total) return t('bus.nearby.none', { r: radius.value })
+  if (total > shown.value) return t('bus.nearby.tooMany', { n: total, shown: shown.value })
+  return t('bus.nearby.count', { n: total, r: radius.value })
+})
+
+function clearStations() {
+  markers.forEach((m) => m.setMap(null))
+  markers = []
+  info?.close()
+}
+
+function styleMarker(m) {
+  const zoomed = (map.getZoom() || 0) >= TAG_ZOOM || markers.length <= TAG_MAX
+  if (zoomed) {
+    const { icon, label } = busTag(m.__bus.text)
+    m.setIcon(icon)
+    m.setLabel(label)
+  } else {
+    m.setIcon(busDot('#13284a'))
+    m.setLabel(null)
+  }
+}
+function restyle() {
+  markers.forEach(styleMarker)
+}
+
+async function openInfo(m) {
+  const s = m.__bus.station
+  const box = document.createElement('div')
+  box.className = 'bus-gm-info'
+  const b = document.createElement('b')
+  b.textContent = m.__bus.text
+  const small = document.createElement('small')
+  small.textContent = `${t('bus.nearby.distance', { m: s.Distance })} · ${t('bus.stopCount', { n: s.StopUIDs.length })}`
+  const routes = document.createElement('small')
+  routes.textContent = t('common.loading')
+  const btn = document.createElement('button')
+  btn.type = 'button'
+  btn.textContent = t('bus.map.stopRoutes')
+  btn.addEventListener('click', () => {
+    open.value = false
+    emit('stop', s.StopUIDs[0])
+  })
+  box.append(b, small, routes, btn)
+  info.setContent(box)
+  info.open({ map, anchor: m })
+  try {
+    const st = await bus.getStation(s.StopUIDs[0])
+    const names = new Set()
+    for (const p of st?.Stops || []) for (const r of p.Routes || []) names.add(busName(r.RouteName))
+    const list = [...names].filter(Boolean).sort(naturalCmp)
+    routes.textContent = list.length ? list.slice(0, 12).join('、') + (list.length > 12 ? '…' : '') : t('bus.noRoutes')
+  } catch {
+    routes.textContent = ''
+  }
+}
+
+function drawPoint() {
+  if (!map || !point.value) return
+  const { Marker, Circle } = G.value
+  if (!centerMarker) {
+    centerMarker = new Marker({ map, zIndex: 2000, clickable: false, icon: { ...busDot('#d1342f', true), fillColor: '#d1342f' } })
+  }
+  centerMarker.setPosition(point.value)
+  if (!circle) {
+    circle = new Circle({ map, clickable: false, strokeColor: '#1767d1', strokeOpacity: 0.8, strokeWeight: 2, fillColor: '#1767d1', fillOpacity: 0.08 })
+  }
+  circle.setCenter(point.value)
+  circle.setRadius(radius.value)
+  map.fitBounds(circle.getBounds(), 16)
+}
+
+async function query() {
+  if (!point.value) return
+  const my = ++seq
+  bus.home.near = { ...point.value, radius: radius.value }
+  drawPoint()
+  querying.value = true
+  error.value = ''
+  try {
+    const data = await bus.getNearby(point.value.lat, point.value.lng, radius.value)
+    if (my !== seq) return
+    result.value = data
+    drawStations()
+  } catch (e) {
+    if (my !== seq) return
+    result.value = null
+    clearStations()
+    error.value = apiErrorText(e)
+  } finally {
+    if (my === seq) querying.value = false
+  }
+}
+
+function drawStations() {
+  clearStations()
+  if (!map || !result.value) return
+  const { Marker } = G.value
+  const list = (result.value.Stations || []).filter((s) => s.Position)
+  list.forEach((s, i) => {
+    const m = new Marker({
+      map,
+      position: { lat: s.Position.Lat, lng: s.Position.Lon },
+      title: busName(s.StationName),
+      zIndex: 1000 - i,
+    })
+    m.__bus = { station: s, text: busName(s.StationName) || s.StopUIDs[0] }
+    m.addListener('click', () => openInfo(m))
+    markers.push(m)
+  })
+  restyle()
+}
+
+function setPoint(p) {
+  point.value = { lat: Number(p.lat), lng: Number(p.lng) }
+  locateMsg.value = ''
+  query()
+}
+
+function locate() {
+  if (!navigator.geolocation) {
+    locateMsg.value = t('bus.nearby.noGps')
+    return
+  }
+  locating.value = true
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      locating.value = false
+      setPoint({ lat: pos.coords.latitude, lng: pos.coords.longitude })
+    },
+    () => {
+      locating.value = false
+      locateMsg.value = t('bus.nearby.denied')
+    },
+    { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 },
+  )
+}
+
+async function init() {
+  state.value = 'loading'
+  try {
+    G.value = await loadGoogleMaps(locale.value)
+    if (!props.modelValue) return
+    await nextTick()
+    if (!mapEl.value) return
+    map = new G.value.Map(mapEl.value, {
+      center: point.value || DEFAULT_CENTER,
+      zoom: 16,
+      gestureHandling: 'greedy',
+      clickableIcons: false,
+      mapTypeControl: false,
+      streetViewControl: false,
+      fullscreenControl: false,
+    })
+    info = new G.value.InfoWindow()
+    listeners.push(map.addListener('zoom_changed', restyle))
+    listeners.push(map.addListener('click', (e) => e.latLng && setPoint({ lat: e.latLng.lat(), lng: e.latLng.lng() })))
+    state.value = 'ready'
+    if (point.value) query()
+    else locate()
+  } catch (e) {
+    console.error('[bus nearby map]', e)
+    failReason.value = String(e?.message || e || 'error')
+    state.value = 'failed'
+  }
+}
+
+function teardown() {
+  seq++
+  clearStations()
+  listeners.forEach((l) => l.remove())
+  listeners = []
+  centerMarker = null
+  circle = null
+  map = null
+  info = null
+  querying.value = false
+  if (state.value !== 'failed') state.value = 'idle'
+}
+
+watch(
+  () => props.modelValue,
+  (v) => {
+    if (v) nextTick(init)
+    else teardown()
+  },
+  { immediate: true },
+)
+watch(radius, () => {
+  if (point.value && map) query()
+})
+const offAuth = onAuthFailure(() => {
+  failReason.value = 'auth'
+  state.value = 'failed'
+})
+onBeforeUnmount(() => {
+  offAuth()
+  teardown()
+})
+</script>
+
+<template>
+  <V3Sheet v-model="open" from="right" :title="t('bus.nearby.title')">
+    <div class="bus-nb">
+      <div class="bus-nb__bar">
+        <div class="v3-seg bus-nb__radius" role="radiogroup" :aria-label="t('bus.nearby.radius')">
+          <button
+            v-for="r in RADII"
+            :key="r"
+            type="button"
+            role="radio"
+            :class="{ 'is-on': radius === r }"
+            :aria-checked="radius === r ? 'true' : 'false'"
+            @click="radius = r"
+          >
+            {{ t('bus.nearby.meters', { r }) }}
+          </button>
+        </div>
+        <button type="button" class="bus-tool bus-nb__gps" :disabled="locating || state !== 'ready'" @click="locate">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <circle cx="12" cy="12" r="4" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+          </svg>
+          {{ t('bus.nearby.myLocation') }}
+        </button>
+      </div>
+
+      <p v-if="state === 'failed'" class="bus-msg">
+        {{ t('bus.nearby.failed') }}
+        <small class="bus-nb__why">（{{ failReason }}）</small>
+      </p>
+      <div v-else class="bus-nb__wrap">
+        <div ref="mapEl" class="bus-nb__map" role="application" :aria-label="t('bus.nearby.title')" />
+        <train-spinner v-if="state === 'loading'" class="bus-nb__spin" :text="t('common.loading')" />
+        <p v-if="statusText" class="bus-nb__status" :class="{ 'is-warn': result && result.Total > shown }" aria-live="polite">
+          {{ statusText }}
+        </p>
+      </div>
+    </div>
+  </V3Sheet>
+</template>
+
+<style scoped>
+.bus-nb {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.bus-nb__bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px 8px;
+}
+.bus-nb__radius {
+  flex: 1;
+  grid-template-columns: repeat(3, 1fr);
+}
+.bus-nb__gps {
+  flex: none;
+}
+.bus-nb__gps:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.bus-nb__wrap {
+  position: relative;
+  flex: 1;
+  min-height: 300px;
+}
+.bus-nb__map {
+  position: absolute;
+  inset: 0;
+  background: var(--v3-bg);
+}
+.bus-nb__spin {
+  position: absolute;
+  top: 40%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+.bus-nb__status {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  margin: 0 auto;
+  max-width: 420px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(19, 40, 74, 0.9);
+  color: #fff;
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+  pointer-events: none;
+}
+.bus-nb__status.is-warn {
+  background: rgba(138, 90, 0, 0.92);
+}
+.bus-nb__why {
+  color: var(--v3-text-3);
+  font-size: 11.5px;
+}
+</style>

@@ -117,7 +117,7 @@ export const useBusStore = defineStore('bus', () => {
   }
 
   // 首頁的查詢狀態（離開首頁再回來時保留）
-  const home = ref({ mode: 'route', q: '' })
+  const home = ref({ mode: 'route', q: '', near: null }) // near：地圖選站上次的點與半徑 { lat, lng, radius }
 
   const routeSearch = makeCache((q) => api.busRouteSearch(q, 100))
   const stopSearch = makeCache((q) => api.busStopSearch(q, 100))
@@ -125,6 +125,7 @@ export const useBusStore = defineStore('bus', () => {
   const station = makeCache((uid) => api.busStopStation(uid))
   const sameName = makeCache((q, scope) => api.busStopSearch(q, 100, scope))
   const stopDetail = makeCache((uids) => api.busStopDetail(uids))
+  const nearby = makeCache((lat, lon, radius) => api.busStopNearby(lat, lon, radius, 100), 20)
 
   return {
     scopes,
@@ -140,5 +141,11 @@ export const useBusStore = defineStore('bus', () => {
     peekStation: (uid) => station.peek(uid),
     getSameName: (q, scope) => sameName.get(`${scope}|${q}`, q, scope),
     getStopDetails: (uids) => stopDetail.get(uids.join(','), uids.join(',')),
+    /** 附近站位（站位為單位，依距離由近到遠，最多 100 個） */
+    getNearby: (lat, lon, radius) => {
+      const a = Number(lat).toFixed(5)
+      const b = Number(lon).toFixed(5)
+      return nearby.get(`${a},${b},${radius}`, a, b, radius)
+    },
   }
 })

@@ -99,6 +99,32 @@
   color: #fff;
 }
 
+.bus-nearby-btn {
+  margin-top: 10px;
+  width: 100%;
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1.5px solid var(--v3-blue);
+  border-radius: 10px;
+  background: #eef4fd;
+  color: var(--v3-blue-dk);
+  font: inherit;
+  font-size: 14.5px;
+  font-weight: 700;
+  padding: 10px 12px;
+  cursor: pointer;
+}
+.bus-nearby-btn span {
+  flex: 1;
+  text-align: left;
+}
+.bus-nearby-btn:focus-visible {
+  outline: 2.5px solid var(--v3-yellow);
+  outline-offset: 2px;
+}
+
 /* 手機：鍵盤黏在底部導覽上面 */
 .bus-dock {
   position: sticky;

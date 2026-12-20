@@ -146,7 +146,7 @@ export const api = {
   busStopSearch: (q, limit = 100, scope) => request('/txapi/public_bus_stop/search', { q, limit, scope }),
   busStopDetail: (stop) => request('/txapi/public_bus_stop/detail', { stop }),
   busStopStation: (stop) => request('/txapi/public_bus_stop/station', { stop }),
-  busStopNearby: (lat, lon, radius) => request('/txapi/public_bus_stop/nearby', { lat, lon, radius }),
+  busStopNearby: (lat, lon, radius, limit = 100) => request('/txapi/public_bus_stop/nearby', { lat, lon, radius, limit }),
   busFareRoute: (route) => request('/txapi/public_bus_fare/route', { route }),
   busFarePair: (params) => request('/txapi/public_bus_fare/pair', params),
 }

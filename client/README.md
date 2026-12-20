@@ -300,6 +300,8 @@ client/
   - `#/bus?q=284`（找站牌加 `m=stop`）查詢首頁：全國一起找（不帶 scope、`limit=100`），結果在前端重排：完全相符絕對最前 → 開頭相符 → 包含，
     同級依地理序（`stores/bus.js` 的 `GEO_ORDER`：北→南、西→東、本島→外島，公路客運 THB 放本島最後），超過 100 筆提示多打幾個字；
     找站牌一列一個站位（範圍＋StationID，API 已分組），同範圍同名的站位補上經過的路線好分辨，點下去進站牌頁；
+    找站牌分頁另有「地圖選站」（`components/bus/BusNearbyMap.vue`，整頁滑出、不記 history，參考 railtime busp.html）：手機定位或點地圖取點，
+    半徑 250／500／800 公尺畫圓，`public_bus_stop/nearby` 每個站位一個標記（最多 100 個，總數較多時提示縮小半徑），點標記看經過路線、進站牌頁；
     路線模式有數字／符號鍵盤（`components/bus/BusKeypad.vue`，手機黏在底部導覽上面可收起，桌機在左欄），輸入框預設不叫出手機鍵盤
   - `#/bus/route/<RouteUID>?d=<方向>&sub=<SubRouteUID>&v=<變體>&hl=<StopUID>` 路線站牌表：去回程、同方向多個子路線／共同經營變體的切換只改網址參數（replace）；
     沒指定時先顯示子路線名和路線名相同的那組；`hl` 高亮並捲到那一站；每站右邊留動態欄（`stores/busRealtime.js` 空殼）
