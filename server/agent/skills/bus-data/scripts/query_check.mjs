@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * 公車查詢 API（public_bus_*）的驗收：DEV_SPEC_BUS_INITIAL.md 第 11 節的五個範例，加上票價規則的檢查。站牌搜尋的正規化也在這裡。Node.js，不用套件。
+ * 公車查詢 API（public_bus_*）的驗收：DEV_SPEC_BUS_INITIAL.md 第 11 節的五個範例，加上票價規則的檢查。站牌搜尋的正規化、參數檢查、時刻格式也在這裡。
+ * 要改本機資料才能重現的情境（舊結構、過濾同步、換回）在 local_check.php。Node.js，不用套件。
  *
  * 用法：
  *   TDX_BASE=https://<本站> [TDX_PAT=<後臺 PAT>] node server/agent/skills/bus-data/scripts/query_check.mjs [--live]
@@ -32,6 +33,14 @@ const ok = (cond, msg) => {
     console.log('  ✘ ' + msg);
   }
 };
+
+/** 預期失敗的呼叫：回 [HTTP 狀態, errorCode] */
+async function apiFail(path, params = {}) {
+  const url = base + '/txapi/' + path + '?' + new URLSearchParams(params);
+  const res = await fetch(url, { headers: pat ? { Authorization: 'Bearer ' + pat } : {} });
+  const j = await res.json().catch(() => ({}));
+  return [res.status, j.errorCode];
+}
 
 async function api(path, params = {}) {
   const url = base + '/txapi/' + path + '?' + new URLSearchParams(params);
@@ -175,6 +184,20 @@ async function main() {
     console.log('    （「臺北車站」沒有含括號的站名，略過括號比對）');
   }
   ok((await ss('臺北%車站')).Total === 0 && (await ss('臺北_站')).Total === 0, '「臺北%車站」「臺北_站」沒有結果（% _ 照字面比對）');
+
+  console.log('9. 參數檢查與時刻格式');
+  const sub307 = d307.SubRoutes[0];
+  let [st, code] = await apiFail('public_bus_route/timetable', { route: r307.RouteUID, subroute: sub307.SubRouteUID, direction: sub307.Direction });
+  ok(st === 400, `時刻表同時帶 route 與 subroute：HTTP ${st}（${code}）`);
+  const other = dthb.SubRoutes[0].Stops.find((x) => !d307.SubRoutes.some((s) => s.Stops.some((y) => y.StopUID === x.StopUID)));
+  [st, code] = await apiFail('public_bus_route/timetable', { route: r307.RouteUID, stop: other.StopUID });
+  ok(st === 404, `時刻表的站牌不在這條路線上（${other.StopUID}）：HTTP ${st}（${code}）`);
+  const bad = await fetch(base + '/txapi/public_bus_stop/search?q=%FF%FE', { headers: pat ? { Authorization: 'Bearer ' + pat } : {} });
+  [st, code] = [bad.status, (await bad.json().catch(() => ({}))).errorCode];   // URLSearchParams 編不出不合法的 UTF-8，直接寫網址
+  ok(st === 400, `搜尋字串不是合法 UTF-8：HTTP ${st}（${code}）`);
+  const times = d307.SubRoutes.flatMap((s) => [[s.FirstBusTime, s.FirstBusMinute], [s.LastBusTime, s.LastBusMinute]]).filter((x) => x[0] !== null);
+  ok(times.length > 0 && times.every(([t, m]) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t) && Number.isInteger(m) && t === `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`),
+    `首末班時刻 00–23 時、分鐘數一致（${times.length} 筆，例 ${times[0] ? times[0].join(' / ') : '—'}）`);
 
   console.log(`\n通過 ${passed}，失敗 ${failed}`);
   process.exit(failed ? 1 : 0);

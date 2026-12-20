@@ -25,6 +25,8 @@ const APP_BUS_FARE_STATUS = [
     'section_zones_missing'  => '多段票但沒有緩衝區資料',
     'section_points_missing' => '多段票但沒有分段點資料',
     'section_price_missing'  => '設定沒有這個段數的價格',
+    'section_zones_overlap'  => '緩衝區互相重疊，無法判斷段數',
+    'fare_unverified'        => '官方票價資料未通過驗證（價格格式不對或轉換後對不上原值），不採用',
 ];
 
 function actionPublicBusFare()
@@ -98,7 +100,7 @@ function appBusFareVariants($sub, $dir)
 }
 
 /**
- * 起迄在站序上的位置：先找同一個變體（起站取第一次出現、迄站取之後第一次），再找跨變體（共同經營，站序號一致）。
+ * 起迄在站序上的位置：先找同一個變體（同一站出現多次時取距離最短的一組：下車站之前最近的上車點），再找跨變體（共同經營，站序號一致）。
  * 回傳 ['from' => [變體, 站序], 'to' => [變體, 站序]] 或 null
  */
 function appBusFareLocate(array $variants, $from, $to)
@@ -109,13 +111,18 @@ function appBusFareLocate(array $variants, $from, $to)
             $pos[$vi][$x[1]][] = $x[0];
         }
     }
+    // 同一站出現多次（環狀路線）時，取下車站之前最近的上車點（坐最短的一段）
+    $best = null;
     foreach ($pos as $vi => $p) {
         foreach ($p[$from] ?? [] as $a) {
             foreach ($p[$to] ?? [] as $b) {
-                if ($b > $a) {
-                    return ['from' => [$vi, $a], 'to' => [$vi, $b]];
+                if ($b > $a && ($best === null || $b - $a < $best[2])) {
+                    $best = [$vi, $a, $b - $a, $b];
                 }
             }
+        }
+        if ($best !== null) {
+            return ['from' => [$best[0], $best[1]], 'to' => [$best[0], $best[3]]];
         }
     }
     foreach ($pos as $va => $pa) {
@@ -133,6 +140,18 @@ function appBusFareLocate(array $variants, $from, $to)
 }
 
 /** 段數：$zones 是 [[起站序, 迄站序], …]（依起站序）；回傳 [段數, 上車段, 下車段] */
+/** 緩衝區（[起站序, 迄站序, …]）有互相重疊的：段數會重複算，不計算 */
+function appBusFareZonesOverlap(array $zones)
+{
+    usort($zones, function ($a, $b) { return $a[0] <=> $b[0]; });
+    for ($i = 1; $i < count($zones); $i++) {
+        if ($zones[$i][0] <= $zones[$i - 1][1]) {
+            return true;
+        }
+    }
+    return false;
+}
+
 function appBusFareSections(array $zones, $fromSeq, $toSeq)
 {
     $board = 1;
@@ -267,6 +286,8 @@ function appBusFareCalc(array $fr, array $c)
             return $one(0);
         case 'none':
             return ['status' => 'no_data', 'fares' => [], 'basis' => []];
+        case 'unverified':
+            return ['status' => 'fare_unverified', 'fares' => [], 'basis' => $params ?: []];
         case 'section':
             if (array_key_exists('per', $params)) {
                 $per = $params['per'] === null ? null : (int) $params['per'];
@@ -277,6 +298,9 @@ function appBusFareCalc(array $fr, array $c)
                 if (!$zones && $per !== 0 && trim((string) ($c['text']['ticket_zh'] ?? '')) !== '一段票') {
                     return ['status' => 'section_zones_missing', 'fares' => [], 'basis' => ['PerSection' => $per]];
                 }
+                if (appBusFareZonesOverlap($zones)) {
+                    return ['status' => 'section_zones_overlap', 'fares' => [], 'basis' => ['PerSection' => $per, 'BufferZones' => appBusFareZonesOut($zones)]];
+                }
                 [$n, $b, $a] = appBusFareSections($zones, $fromSeq, $toSeq);
                 $price = $per === null ? null : ($per < 0 ? $per : $per * $n);
                 return $one($price, ['Sections' => $n, 'BoardSection' => $b, 'AlightSection' => $a, 'PerSection' => $per,
@@ -286,6 +310,9 @@ function appBusFareCalc(array $fr, array $c)
                 return ['status' => 'section_points_missing', 'fares' => [], 'basis' => ['Prices' => $params['prices'] ?? null]];
             }
             $zones = appBusFareConfigZones($params, $c['variants'][$fromVar]['seq'], $c['names'][$fromVar] ?? []);
+            if (appBusFareZonesOverlap($zones)) {
+                return ['status' => 'section_zones_overlap', 'fares' => [], 'basis' => ['Prices' => $params['prices'] ?? null, 'BufferZones' => appBusFareZonesOut($zones)]];
+            }
             [$n, $b, $a] = appBusFareSections($zones, $fromSeq, $toSeq);
             $price = $params['prices'][(string) $n] ?? null;
             $basis = ['Sections' => $n, 'BoardSection' => $b, 'AlightSection' => $a, 'Prices' => $params['prices'] ?? null,

@@ -286,11 +286,15 @@ function downloadCallBudget($take = false)
     if (!is_dir($dir)) {
         @mkdir($dir, 0755, true);
     }
+    // 紀錄檔開不了或鎖不住時不給額度（寧可先停，也不要超過 TDX 的每分鐘上限）
     $fp = @fopen(DOWNLOAD_CALL_LOG, 'c+');
     if (!$fp) {
-        return ['left' => DOWNLOAD_MAX_PER_MINUTE, 'next_in' => 0, 'taken' => $take];
+        return ['left' => 0, 'next_in' => 60, 'taken' => false, 'error' => 'cannot open ' . basename(DOWNLOAD_CALL_LOG)];
     }
-    flock($fp, LOCK_EX);
+    if (!flock($fp, LOCK_EX)) {
+        fclose($fp);
+        return ['left' => 0, 'next_in' => 60, 'taken' => false, 'error' => 'cannot lock ' . basename(DOWNLOAD_CALL_LOG)];
+    }
     $now = time();
     $log = json_decode((string) stream_get_contents($fp), true);
     $log = array_values(array_filter(is_array($log) ? $log : [], function ($t) use ($now) { return $now - (int) $t < 60; }));
@@ -407,7 +411,8 @@ function downloadFetch($service, $path, $cfg, array $opts = [])
         if ($err === null && function_exists('rateLimitRecord')) {
             rateLimitRecord($status, $headers, $pathAndQuery);
         }
-        if ($status === 401 && $attempt === 0 && $up['token']) {
+        // token 過期：重取 token 再試一次；重試也是一次 TDX 呼叫，要先拿到每分鐘額度（拿不到就不重試，照 401 回報）
+        if ($status === 401 && $attempt === 0 && $up['token'] && downloadCallBudget(true)['taken']) {
             $token = getAccessToken($token);
             if ($token === null) {
                 break;
@@ -714,11 +719,11 @@ function downloadAdminOk()
     return function_exists('adminCurrent') && adminCurrent() !== null;
 }
 
-/** 依運具與 group／category 參數篩選清單 */
-function downloadFiltered($service, array $transports)
+/** 依運具與 group／category 參數篩選清單；$useFilter＝false 時不看 group／category（完整清單） */
+function downloadFiltered($service, array $transports, $useFilter = true)
 {
-    $group = trim((string) ($_GET['group'] ?? ''));
-    $cat = trim((string) ($_GET['category'] ?? ''));
+    $group = $useFilter ? trim((string) ($_GET['group'] ?? '')) : '';
+    $cat = $useFilter ? trim((string) ($_GET['category'] ?? '')) : '';
     $out = [];
     foreach (downloadCatalog($service, $transports) as $path => $cfg) {
         if (($group === '' || strcasecmp($group, $cfg['group']) === 0) && ($cat === '' || strcasecmp($cat, $cfg['category']) === 0)) {
@@ -930,11 +935,15 @@ function downloadSync($service, array $transports)
         }
     }
 
+    // 這次（過濾後）還剩幾項；整個運具是否完成一律用不過濾的完整清單判斷：只做了一部分（例如只抓路線）時不清同步標記、
+    // 不建檔，避免同一範圍新舊資料混在一起建進資料庫（回 partial）
+    $filtered = trim((string) ($_GET['group'] ?? '')) !== '' || trim((string) ($_GET['category'] ?? '')) !== '';
+    $remaining = count(downloadSyncTodo($service, $transports, $force, $since));
     $remainingBy = array_fill_keys($transports, 0);
-    foreach (downloadSyncTodo($service, $transports, $force, $since) as $it) {
+    foreach ($filtered ? downloadSyncTodo($service, $transports, $force, $since, false) : downloadSyncTodo($service, $transports, $force, $since) as $it) {
         $remainingBy[$it['transport']]++;
     }
-    $remaining = array_sum($remainingBy);
+    $partial = $filtered && $remaining === 0 && array_sum($remainingBy) > 0;
     $failed = count(array_filter($results, function ($r) { return !$r['ok']; }));
     if ($remaining > 0 && $nextIn === 0) {
         $nextIn = $stopReason === 'batch limit reached' || strncmp((string) $stopReason, 'time limit', 10) === 0 ? 5 : 15;
@@ -953,6 +962,13 @@ function downloadSync($service, array $transports)
         'next_in'   => $remaining === 0 ? null : $nextIn,
         'results'   => $results,
     ];
+    if ($partial) {
+        // 過濾的項目做完了，但運具還有其他項目沒同步：不清標記、不建檔
+        $out['partial'] = true;
+        $out['remaining_all'] = array_filter($remainingBy);
+        $out['hint'] = '只完成篩選的項目；運具還有其他項目沒同步，不建檔。不帶 group／category 再同步到完成才會建檔'
+                     . '（也可以用 /txapi/admin_download_to_sqlite/build?transport=… 手動建檔）';
+    }
     if ($force && $remaining > 0) {
         $out['continue'] = '/txapi/admin_download/sync?service=' . $service . '&transport=' . transportParamRaw()
                            . '&force=1&since=' . $since . (isset($_GET['category']) ? '&category=' . rawurlencode((string) $_GET['category']) : '')
@@ -995,13 +1011,14 @@ function downloadSync($service, array $transports)
 
 /**
  * 同步要做的事（依清單順序）：['kind' => 'fetch'|'check', 'path', 'cfg', 'transport'(, 'scope')]
- * 鐵路：沒有存檔或超過 DOWNLOAD_MAX_AGE（force：本次同步開始前的檔）；公車：busDownloadTodo（DataVersion 檢查與 pending）
+ * 鐵路：沒有存檔或超過 DOWNLOAD_MAX_AGE（force：本次同步開始前的檔）；公車：busDownloadTodo（DataVersion 檢查與 pending）。
+ * $useFilter＝false：不看 group／category，用來判斷整個運具是否同步完成
  */
-function downloadSyncTodo($service, array $transports, $force, $since)
+function downloadSyncTodo($service, array $transports, $force, $since, $useFilter = true)
 {
     $todo = [];
     $bus = [];
-    foreach (downloadFiltered($service, $transports) as $path => $cfg) {
+    foreach (downloadFiltered($service, $transports, $useFilter) as $path => $cfg) {
         if ($cfg['transport'] === 'bus') {
             $bus[$path] = $cfg;
             continue;
@@ -1011,7 +1028,7 @@ function downloadSyncTodo($service, array $transports, $force, $since)
             $todo[] = ['kind' => 'fetch', 'path' => $path, 'cfg' => $cfg, 'transport' => $cfg['transport']];
         }
     }
-    return $bus ? array_merge($todo, busDownloadTodo($bus, $force, $since, trim((string) ($_GET['category'] ?? '')))) : $todo;
+    return $bus ? array_merge($todo, busDownloadTodo($bus, $force, $since, $useFilter ? trim((string) ($_GET['category'] ?? '')) : '')) : $todo;
 }
 
 /**
@@ -1238,7 +1255,9 @@ TDX 金鑰每分鐘只有少量額度，全部項目無法一次取完，因此�
 - TDX 每分鐘剩餘額度 ≤ {$reserve} 時也先停下，保留給一般 proxy 使用者
 - `category=traveltime` 這類篩選可以只同步某一類（例如只更新站間行駛時間）
 - 回應 `done`、`remaining`、`next_in`（建議幾秒後再呼叫）；**重複呼叫直到 `done: true`**
-- 運具全部完成（`done: true`）時自動把 download 轉進該運具的離線資料庫（鐵路：`sqlite/rail.sqlite`，`/txapi/finder` 查詢用），資料沒變就不重建；
+- 帶 `group`／`category` 時，`done` 只表示篩選的項目做完；運具還有其他項目沒同步時另回 `partial: true` 與 `remaining_all`（各運具還剩幾項），
+  不清同步標記、不建檔（避免新舊資料混在一起），不帶篩選再同步到完成才建檔
+- 運具全部完成（`done: true` 且沒有 `partial`）時自動把 download 轉進該運具的離線資料庫（鐵路：`sqlite/rail.sqlite`，`/txapi/finder` 查詢用），資料沒變就不重建；
   結果在回應的 `sqlite`（下載資料不完整時列出缺少的 `missing[].path`，不寫入）。也可用
   `/txapi/admin_download_to_sqlite/build?transport=rail`（寫入權限）手動整份重建；換上新版時保留上兩份，可用 `rollback` 換回
 - 鐵路接著重建轉乘群組、連結與里程（資料沒變就不做），結果在回應的 `groups`（`ok`、`rebuilt`、`reason`、失敗時 `error`）

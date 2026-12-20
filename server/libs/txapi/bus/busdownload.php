@@ -59,8 +59,11 @@ function busManifestUpdate(callable $fn)
         $m['extract_version'] = BUS_EXTRACT_VERSION;
         $m['updated_at'] = downloadFmtTime(time());
         $tmp = busManifestFile() . '.' . getmypid() . '.tmp';
-        @file_put_contents($tmp, json_encode($m, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT));
-        @rename($tmp, busManifestFile());
+        $json = json_encode($m, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR);
+        if (@file_put_contents($tmp, $json) !== strlen($json) || !@rename($tmp, busManifestFile())) {
+            @unlink($tmp);
+            throw new RuntimeException('cannot write ' . basename(busManifestFile()));
+        }
         return $ret;
     } finally {
         if ($lock) {

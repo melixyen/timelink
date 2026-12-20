@@ -14,7 +14,7 @@
  *   時間：分鐘數；同一班次後面的站時間比前一站早超過 12 小時視為跨午夜（+1440），其他倒退照原值並記品質旗標
  */
 
-const BUS_EXTRACT_VERSION = 1;   // 中間檔格式或抽取規則改變時 +1（同步來的中間檔版本不同時改由原始檔重抽）
+const BUS_EXTRACT_VERSION = 2;   // 中間檔格式或抽取規則改變時 +1（同步來的中間檔版本不同時改由原始檔重抽）（2：時刻範圍檢查、票價驗證）
 const BUS_RULES_FILE = __DIR__ . '/data/bus_rt_rules.json';
 const BUS_BASE_APIS = ['Route', 'StopOfRoute', 'Schedule', 'Operator'];   // 每個範圍必抓
 const BUS_FARE_API = 'RouteFare';                                        // 只在 category=fare 時抓
@@ -246,13 +246,27 @@ function busExtractLoad($scope, $file = null)
     return $j;
 }
 
-/** "HH:MM" → 分鐘；格式不對回 null */
+/**
+ * "HH:MM" → 分鐘；格式不對或超出範圍回 null。分 00–59；時 00–47（TDX 跨午夜的班次可能寫成 24 時以後，換算成 1440 以後的分鐘，
+ * 輸出時刻時再取 24 小時內、另給分鐘數欄位，見 appBusHm）
+ */
 function busMinutes($t)
 {
-    if (!is_string($t) || !preg_match('/^(\d{1,2}):?(\d{2})$/', trim($t), $m)) {
+    if (!is_string($t) || !preg_match('/^(\d{1,2}):?(\d{2})$/', trim($t), $m) || (int) $m[2] > 59 || (int) $m[1] > 47) {
         return null;
     }
     return (int) $m[1] * 60 + (int) $m[2];
+}
+
+/** 首末班時刻：格式不對或超出範圍時記品質旗標並存 null（原樣存 HHMM 或 HH:MM，查詢時換算） */
+function busClockOrNull($v, callable $flag)
+{
+    $v = busStr($v);
+    if ($v !== null && busMinutes($v) === null) {
+        $flag($v);
+        return null;
+    }
+    return $v;
 }
 
 function busZh($v)
@@ -313,15 +327,35 @@ class BusExtract
         $this->rows['quality'][] = [$this->scope, $target, $flag, $detail];
     }
 
-    /** 逐筆處理原始檔；單筆出錯記品質旗標後繼續（整個檔讀不了才丟例外） */
+    /** 子路線的首末班（平日、假日）；不合法的記 schedule_time_invalid 並存 null */
+    private function busTimes($target, array $s)
+    {
+        $out = [];
+        foreach (['FirstBusTime', 'LastBusTime', 'HolidayFirstBusTime', 'HolidayLastBusTime'] as $k) {
+            $out[] = busClockOrNull($s[$k] ?? null, function ($v) use ($target, $k) {
+                $this->quality($target, 'schedule_time_invalid', $k . '=' . $v);
+            });
+        }
+        return $out;
+    }
+
+    /**
+     * 逐筆處理原始檔；單筆出錯時撤掉這筆已寫入的列（不留半筆資料，例如有班次沒站間時間），記品質旗標後繼續（整個檔讀不了才丟例外）
+     */
     private function each($api, callable $fn)
     {
         $file = ($this->rawFile)($api, $this->scope);
         $i = 0;
         busJsonEach($file, function ($r) use ($api, $fn, &$i) {
+            $mark = array_map('count', $this->rows);
             try {
                 $fn($r);
             } catch (Throwable $e) {
+                foreach ($this->rows as $t => $rows) {
+                    if (count($rows) > ($mark[$t] ?? 0)) {
+                        array_splice($this->rows[$t], $mark[$t] ?? 0);
+                    }
+                }
                 $this->quality($api . '#' . $i, 'extract_record_error', $e->getMessage());
             }
             $i++;
@@ -423,8 +457,7 @@ class BusExtract
                 $s = $info[1] ?? [];
                 $name = $s['SubRouteName'] ?? $g['sub_name'];
                 $this->rows['subroute'][] = [$subUid, $dir, $vi, $routeUid, implode(',', $v['ops']), busZh($name), busEn($name),
-                    busStr($s['FirstBusTime'] ?? null), busStr($s['LastBusTime'] ?? null),
-                    busStr($s['HolidayFirstBusTime'] ?? null), busStr($s['HolidayLastBusTime'] ?? null)];
+                    ...$this->busTimes($key, $s)];
                 $prev = null;
                 $gap = false;
                 foreach ($g['stops'] as $st) {
@@ -455,24 +488,34 @@ class BusExtract
                 $this->quality($key, 'subroute_no_stops');
                 $name = $s['SubRouteName'] ?? null;
                 $this->rows['subroute'][] = [$subUid, (int) $dir, 0, $routeUid, implode(',', array_map('strval', $s['OperatorIDs'] ?? [])),
-                    busZh($name), busEn($name), busStr($s['FirstBusTime'] ?? null), busStr($s['LastBusTime'] ?? null),
-                    busStr($s['HolidayFirstBusTime'] ?? null), busStr($s['HolidayLastBusTime'] ?? null)];
+                    busZh($name), busEn($name), ...$this->busTimes($key, $s)];
             }
         }
     }
 
+    /** 站牌以第一次出現的為準；之後同一站牌的記錄只補前面缺的欄位（座標、名稱等），不覆寫 */
     private function addStop(array $st)
     {
         $uid = (string) $st['StopUID'];
-        if (isset($this->stops[$uid])) {
-            return;
-        }
         $p = $st['StopPosition'] ?? [];
         $lat = isset($p['PositionLat']) ? (int) round($p['PositionLat'] * 100000) : null;
         $lon = isset($p['PositionLon']) ? (int) round($p['PositionLon'] * 100000) : null;
-        $this->stops[$uid] = [$uid, $this->scope, busStr($st['StopID'] ?? null), busStr($st['StationID'] ?? null),
+        $row = [$uid, $this->scope, busStr($st['StopID'] ?? null), busStr($st['StationID'] ?? null),
             busZh($st['StopName'] ?? null), busEn($st['StopName'] ?? null), $lat ?: null, $lon ?: null,
             busStr($st['LocationCityCode'] ?? null)];
+        if (!isset($this->stops[$uid])) {
+            $this->stops[$uid] = $row;
+            return;
+        }
+        $cur = &$this->stops[$uid];
+        if ($cur[6] === null || $cur[7] === null) {   // 座標成對補
+            [$cur[6], $cur[7]] = [$row[6], $row[7]];
+        }
+        foreach ([2, 3, 4, 5, 8] as $i) {
+            if ($cur[$i] === null || $cur[$i] === '') {
+                $cur[$i] = $row[$i];
+            }
+        }
     }
 
     /** 班表所屬的變體：只有一個變體時是 0；多個時依業者對，對不到用 0 並記旗標 */
@@ -680,7 +723,9 @@ class BusExtract
         $this->each(BUS_FARE_API, function ($r) {
             $f = busFareFormatTdx($this->scope, $r, $this->seqIdx);
             if (($e = busFareRoundTrip($f, $this->seqIdx)) !== null) {
+                // 轉換後還原不出官方原值：這條子路線的票價不採用（不拿轉換有誤的資料去算）
                 $f['quality'][] = ['fare_roundtrip_mismatch', $f['route'][2], $e];
+                $f = busFareMarkUnverified($f, 'roundtrip_mismatch');
             }
             $this->addFare($f);
         });

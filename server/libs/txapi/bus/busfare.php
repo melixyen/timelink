@@ -34,6 +34,8 @@ const BUS_FARE_MODULES = [
     'fixed'   => ['title' => '固定票價',   'format' => null,                   'decode' => null],
     'free'    => ['title' => '免費',       'format' => null,                   'decode' => null],
     'none'    => ['title' => '無票價資料', 'format' => null,                   'decode' => null],
+    // 官方資料有不是整數的價格，或轉換後還原比對不符：不採用（查詢回 null 與 fare_unverified），不推算
+    'unverified' => ['title' => '票價資料未通過驗證', 'format' => null,             'decode' => null],
 ];
 
 /** 票價設定（bus_fare.json）；讀不到或格式不對丟例外 */
@@ -114,7 +116,10 @@ function busFareFormatTdx($scope, array $r, array $seqIdx)
         $out['quality'][] = ['fare_pricing_type_changed', $subUid, '計費方式 ' . $type . ' 不在設定的 ' . json_encode($cfg['expect'] ?? []) . '，計費方式可能改變'];
     }
     $prices = array_unique(array_values($canon));
-    if (!$canon) {
+    if (($bad = busFareInvalidPrices($r)) !== []) {
+        $module = 'unverified';
+        $out['quality'][] = ['fare_price_invalid', $subUid, '價格不是整數：' . implode('、', array_slice($bad, 0, 5))];
+    } elseif (!$canon) {
         $module = 'none';
     } elseif (!empty($r['IsFreeBus']) && $prices === ['0']) {
         $module = 'free';
@@ -129,6 +134,8 @@ function busFareFormatTdx($scope, array $r, array $seqIdx)
     $fn = BUS_FARE_MODULES[$module]['format'];
     if ($fn !== null) {
         $params = $fn($scope, $r, $seqIdx, $out, $module);
+    } elseif ($module === 'unverified') {
+        $params = ['reason' => 'price_invalid'];
     }
     $out['route'] = [$scope, $routeUid, $subUid, $op, $module, $params === null ? null : json_encode($params, JSON_UNESCAPED_UNICODE), null];
     return $out;
@@ -139,6 +146,34 @@ function busFareFormatTdx($scope, array $r, array $seqIdx)
  *   段次：'S|' + 緩衝區原樣的 JSON
  *   起迄、計費站區間：'方向|起站 StopID|迄站 StopID|票名'
  */
+/** 全票價格裡不是整數的值（字串）；都合法回 [] */
+function busFareInvalidPrices(array $r)
+{
+    $bad = [];
+    foreach (['SectionFares', 'ODFares', 'StageFares'] as $k) {
+        foreach ($r[$k] ?? [] as $o) {
+            foreach ($o['Fares'] ?? [] as $f) {
+                $p = $f['Price'] ?? null;
+                if (busFareIsFull($f) && !is_int($p) && !(is_string($p) && preg_match('/^-?\d+$/', $p))) {
+                    $bad[] = json_encode($p);
+                }
+            }
+        }
+    }
+    return array_values(array_unique($bad));
+}
+
+/** 還原比對不符時改成不採用：清掉模組的資料列，fare_route 記 unverified（原因在 params） */
+function busFareMarkUnverified(array $f, $reason)
+{
+    $f['section'] = [];
+    $f['matrix'] = [];
+    $f['raw'] = [];
+    $f['route'][4] = 'unverified';
+    $f['route'][5] = json_encode(['reason' => $reason], JSON_UNESCAPED_UNICODE);
+    return $f;
+}
+
 function busFareCanon(array $r)
 {
     $m = [];
@@ -467,7 +502,7 @@ function busFareRoundTrip(array $f, array $seqIdx)
 {
     $module = $f['route'][4];
     $canon = $f['canon'];
-    if (in_array($module, ['free', 'none'], true)) {
+    if (in_array($module, ['free', 'none', 'unverified'], true)) {
         return null;
     }
     if ($module === 'section') {

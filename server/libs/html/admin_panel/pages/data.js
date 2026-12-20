@@ -23,7 +23,7 @@ export default {
 .dt-acts .danger { color: var(--bad); border-color: var(--bad); }
 .dt-acts label { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; }
 .dt-msg { margin-top: 10px; border-radius: 10px; padding: 8px 12px; font-size: 13px; background: var(--chip); overflow-wrap: anywhere; }
-.dt-msg.ok { background: var(--ok-bg); color: var(--ok); } .dt-msg.bad { background: var(--bad-bg); color: var(--bad); }
+.dt-msg.ok { background: var(--ok-bg); color: var(--ok); } .dt-msg.bad { background: var(--bad-bg); color: var(--bad); } .dt-msg.warn { background: var(--warn-bg); color: var(--warn); }
 .dt-msg ul { margin: 6px 0 0; padding-left: 18px; }
 .dt-form { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 640px) { .dt-form { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -171,6 +171,10 @@ export default {
         }
         this.sync = d;
         this.results = [...(d.results || []).slice().reverse(), ...this.results].slice(0, RESULT_KEEP);
+        if (d.done && d.partial) {
+          this.note('篩選的項目已同步完成；這個運具還有其他項目沒同步，所以不建檔。不選群組與類別再同步一次（或按「重建」）', 'warn');
+          break;
+        }
         if (d.done) {
           const s = d.sqlite;
           this.note('同步完成' + (s ? (s.ok ? (s.rebuilt ? '，資料庫已重建' : '，資料庫不必重建') : '，資料庫重建失敗：' + s.error) : ''), s && !s.ok ? 'bad' : 'ok');

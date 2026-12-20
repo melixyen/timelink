@@ -65,6 +65,7 @@ npm run build:demo  # demo 打包到 demo-dist/
 
 啟動流程（`main.js` 的 `boot()`）：`index.html` 先顯示載入畫面，取得 `public_info/init` 的可用運具、存進 `stores/transports.js` 後才掛載畫面。
 等待上限 `VITE_INIT_TIMEOUT`；逾時或失敗時只顯示軌道並解開載入畫面，背景再試一次，成功就補上其他運具。
+掛載出錯時載入畫面改成「無法載入，請重新整理」與重新整理按鈕（中英並列），錯誤記在主控台。
 路由標 `meta.transport`（例如 `/bus`）的頁面，運具不可用時路由守衛導回首頁；導航與連結一律經過 `hasTransport()`。
 
 ## 前端設定（`src/config/`）

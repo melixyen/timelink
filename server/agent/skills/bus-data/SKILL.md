@@ -39,6 +39,9 @@ TDX /v2/Bus/{API}/{範圍路徑}
 - 票價：`category=fare` 時才抓，沒有檔的抓、`force=1` 重抓；票價設定是 `config` 的範圍只在 `category=fare&force=1` 時試抓（有資料時記品質旗標，提示改設定）。
   沒有票價檔不擋建檔，查詢時票價回 null
 - 一次呼叫開始超過 `BUS_SYNC_MAX_SECONDS` 就不再開始下一項；全部完成（`done`）時自動建資料庫
+- 帶 `group`／`category` 只同步一部分時，完成與否以不過濾的完整清單判斷：其他項目還沒同步就回 `partial: true`、不建檔
+  （避免同一範圍的路線、站序、班表新舊混在一起）
+- 每分鐘的 TDX 呼叫次數（`DOWNLOAD_MAX_PER_MINUTE`）：紀錄檔開不了或鎖不住時不給額度；token 過期的 401 重試也要先拿到額度
 - `dry_run=1` 只列出要做的事（讀取權限即可）；`/txapi/admin_download/status?service=tdx&transport=bus` 回各範圍的版本、待抓的 API 與更新紀錄（讀取）
 
 ## 抽取規則（`busextract.php`，改規則時 `BUS_EXTRACT_VERSION` +1）
@@ -47,9 +50,12 @@ TDX /v2/Bus/{API}/{範圍路徑}
 - 站序照原值存，不要求連號（`seq_gap`）；站牌由 StopOfRoute 取得，經緯度乘 10 萬取整數
 - 班表照公告存：班次存起站發車分鐘與站間偏移樣式（`trip_offset`，相同的共用）；只有起站時間的班次沒有偏移樣式（`schedule_first_stop_only`），不推算其他站
 - 服務日原樣存（星期位元、`NationalHolidays`、`ServiceTag`、`SpecialDays`），範圍內相同的共用一個 `service_id`
-- 時間：同一班次後面的站比前一站早超過 12 小時視為跨午夜；其他倒退照原值存並記 `schedule_time_order`。班距的結束早於開始時加 1440
+- 時間：同一班次後面的站比前一站早超過 12 小時視為跨午夜；其他倒退照原值存並記 `schedule_time_order`。班距的結束早於開始時加 1440。
+  時刻要是分 00–59、時 00–47（TDX 跨午夜可能寫 24 時以後，換成 1440 以後的分鐘），不合法的記 `schedule_time_invalid`
+  （首末班存 null；班距略過）。查詢輸出的時刻一律 00–23 時，另給 `*Minute` 分鐘數
 - KIN：TDX 只給當天班表，當成每天的班表（星期全開、忽略 `SpecialDays`），記 `schedule_single_day`；KHH 沒有班表（`schedule_none`）
-- 單筆資料出錯記 `extract_record_error`（哪個 API、第幾筆）後繼續；整個原始檔讀不了時該範圍抽取失敗，沿用舊的中間檔
+- 單筆資料出錯記 `extract_record_error`（哪個 API、第幾筆）後繼續，這筆已寫入的列一起撤掉（不留半筆資料）；整個原始檔讀不了時該範圍抽取失敗，沿用舊的中間檔
+- 同一站牌出現在多筆 StopOfRoute：以第一次的為準，之後的只補缺少的欄位（座標、名稱等）
 
 品質旗標都在 `quality` 表（`scope`、`target`、`flag`、`detail`），票價的旗標見下方。
 
@@ -74,7 +80,9 @@ TDX /v2/Bus/{API}/{範圍路徑}
 只存全票（TicketType 1、FareClass 1）。三層的關聯與模組表在規格第 8.2 節；程式在 `busfare.php`：
 
 - 設定檔每個範圍一個 `source`：`tdx`（模組由 RouteFare 的 FarePricingType 決定，`expect` 列出預期的值）或 `config`（`default` 與依 RouteUID 列出的 `routes`）
-- 每筆 RouteFare 格式化後立刻還原比對，不符記 `fare_roundtrip_mismatch`；對不到站序的起迄存 `fare_raw`（`fare_pair_unmatched`）
+- 每筆 RouteFare 格式化後立刻還原比對，不符記 `fare_roundtrip_mismatch`，**這條子路線的票價不採用**（模組改成 `unverified`，
+  查詢回 null 與 `FareStatus: fare_unverified`）；全票價格不是整數時同樣不採用（`fare_price_invalid`），不截斷、不推算。
+  對不到站序的起迄存 `fare_raw`（`fare_pair_unmatched`）
 - 計費方式和 `expect` 不同記 `fare_pricing_type_changed`；`config` 的範圍 RouteFare 有資料記 `fare_config_has_tdx_data`；設定的路線不在資料裡記 `fare_config_route_missing`；
   `tdx` 範圍沒有票價檔記 `fare_missing`
 - 改計費方式：改 `bus_fare.json` 並 commit（中間檔記著每個範圍的設定指紋 `busFareConfigStamp`：`tdx_pricing_type` 與該範圍的設定，改了只重抽那個範圍；`rules` 只影響查詢，改了不重抽）；需要新的算法時在 `BUS_FARE_MODULES` 加模組（格式化與還原函式都要寫，還原要能完整比對）
@@ -84,7 +92,9 @@ TDX /v2/Bus/{API}/{範圍路徑}
     上車段＝1＋起點在上車站以前（含）的緩衝區數，下車段＝1＋終點在下車站以前（不含）的緩衝區數，段數＝下車段−上車段＋1（至少 1）。
     config 的分段點當成一個緩衝區，與它相連的緩衝區站名併進去；`points: null` 回 null
   - TDX 段次沒有緩衝區資料：官方說明是「一段票」才算一段，其他回 null（`section_zones_missing`）
+  - 緩衝區互相重疊時段數會重複算，回 null（`section_zones_overlap`）
   - 計費站區間：起或迄不是計費站時，上車往前、下車往後找最近的計費站（`Basis.Rule: nearest_fare_stop`），找不到回 null
+  - 同一站在站序出現多次（環狀路線）：取距離最短的一組（下車站之前最近的上車點）
   - 起迄：站序矩陣直接查，對不到再查 `fare_raw`（StopID）；`od_raw` 只看 StopID
   - 共同經營：`fare_matrix.seq_ops` 的起站、迄站業者要和這組起迄所在的變體相符（只有一個變體時不比）
 
@@ -104,6 +114,9 @@ TDX /v2/Bus/{API}/{範圍路徑}
 - 即時 API 網址依 `bus_rt_rules.json` 的 `realtime` 組出（雙北預估到站用 RouteUID）；網址是本站 `/api/basic/v2/Bus/...`
 - 驗收：`TDX_BASE=<本站或本機開發伺服器> [TDX_PAT=<後臺 PAT>] node server/agent/skills/bus-data/scripts/query_check.mjs [--live]`
   （規格第 11 節的五個範例＋緩衝區、計費站規則；只用路線名搜尋找代碼，不寫死 UID；`--live` 實際打一次基隆 302 的預估到站）
+- 本機回歸：`TDX_BASE=http://127.0.0.1:8098 TDX_PAT=<本機後臺 PAT> php server/agent/skills/bus-data/scripts/local_check.php`
+  （要改本機資料才能重現的情境：時刻範圍、票價驗證、緩衝區重疊、環狀路線上車點、過濾同步 partial、舊結構 50320 與自動重建、
+  後臺手動重建、換回的結構版本檢查；跑完重建資料庫、放回檔案。只接受本機伺服器）
 - 本機開發伺服器：`php -S 127.0.0.1:8098 -t server server/index.php`；公車未開放時帶本機後臺 PAT
 
 ## mirror 與 FTP 上傳

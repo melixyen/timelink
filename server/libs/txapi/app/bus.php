@@ -68,11 +68,10 @@ function appBusHm($m)
     return sprintf('%02d:%02d', intdiv($m, 60), $m % 60);
 }
 
-/** 子路線的首末班（TDX 原樣是 HHMM）→ HH:MM */
-function appBusHhmm($v)
+/** 子路線的首末班（TDX 原樣是 HHMM）→ 分鐘（24 時以後的寫法換成 1440 以後）；空的或不合法回 null */
+function appBusClockMin($v)
 {
-    $v = (string) $v;
-    return preg_match('/^(\d\d):?(\d\d)$/', $v, $m) ? $m[1] . ':' . $m[2] : ($v === '' ? null : $v);
+    return $v === null || $v === '' ? null : busMinutes((string) $v);
 }
 
 /** 搜尋用的正規化（同 busNameNorm，建檔時 stop.name_key 用的也是它） */
@@ -122,7 +121,11 @@ function appBusScopeOrder($scope)
 /** 搜尋關鍵字參數（正規化後） */
 function appBusQueryParam()
 {
-    $q = appBusNorm(appParamRequired('q', '關鍵字'));
+    $raw = appParamRequired('q', '關鍵字');
+    if (!mb_check_encoding($raw, 'UTF-8')) {
+        appFail(40020, ['param' => 'q', 'detail' => '不是合法的 UTF-8']);
+    }
+    $q = appBusNorm($raw);
     if ($q === '') {
         appFail(40020, ['param' => 'q', 'detail' => '關鍵字不能只有空白']);
     }
@@ -308,12 +311,12 @@ function actionPublicBusRoute()
                         ['q' => '關鍵字（必填，例如 307、藍38）', 'scope' => '範圍代碼，可多個',
                          'limit' => '筆數 1～' . APP_BUS_SEARCH_LIMIT_MAX . '（預設 ' . APP_BUS_SEARCH_LIMIT_DEFAULT . '）'],
                         txapiUrl('public_bus_route', 'search', ['q' => '307', 'scope' => 'TPE'])],
-        'detail'    => ['appPublicBusRouteDetail', '單一路線：子路線（方向、共同經營的變體）、首末班、各站（站序、站名、座標、上下車限制）、官方票價說明、即時 API 網址',
+        'detail'    => ['appPublicBusRouteDetail', '單一路線：子路線（方向、共同經營的變體）、首末班（時刻 00–23 時，另給 *Minute 分鐘數）、各站（站序、站名、座標、上下車限制）、官方票價說明、即時 API 網址',
                         ['route' => '路線代碼 RouteUID（必填）'], txapiUrl('public_bus_route', 'detail', ['route' => 'TPE16111'])],
         'timetable' => ['appPublicBusRouteTimetable', '班表與班距：每班的發車時間、服務日；帶 stop 時附該站的時刻（有站間時間的班次）。帶 date 時依星期與特殊日篩選',
-                        ['route' => '路線代碼 RouteUID（與 subroute 擇一）', 'subroute' => '子路線代碼 SubRouteUID', 'direction' => '方向 0／1',
+                        ['route' => '路線代碼 RouteUID（與 subroute 擇一，兩個都帶回 400）', 'subroute' => '子路線代碼 SubRouteUID', 'direction' => '方向 0／1',
                          'date' => '日期 YYYY-MM-DD（依星期與 SpecialDays 篩選）', 'week' => '星期 0～6（0＝星期日；只依星期篩選）',
-                         'stop' => '站牌 StopUID（附每班在這站的時刻）'],
+                         'stop' => '站牌 StopUID（附每班在這站的時刻；不在這條路線上回 404）'],
                         txapiUrl('public_bus_route', 'timetable', ['route' => 'TPE16111', 'direction' => 1, 'week' => 1])],
     ]);
 }
@@ -405,10 +408,15 @@ function appPublicBusRouteDetail()
             'Variant'             => (int) $s['variant'],
             'SubRouteName'        => appBusName($s['name_zh'], $s['name_en']),
             'Operators'           => appBusOperatorList($r['scope'], $s['operators'], $ops),
-            'FirstBusTime'        => appBusHhmm($s['first_bus']),
-            'LastBusTime'         => appBusHhmm($s['last_bus']),
-            'HolidayFirstBusTime' => appBusHhmm($s['holiday_first_bus']),
-            'HolidayLastBusTime'  => appBusHhmm($s['holiday_last_bus']),
+            // 時刻一律 00–23 時，另給分鐘數（跨午夜時大於等於 1440）
+            'FirstBusTime'          => appBusHm(appBusClockMin($s['first_bus'])),
+            'FirstBusMinute'        => appBusClockMin($s['first_bus']),
+            'LastBusTime'           => appBusHm(appBusClockMin($s['last_bus'])),
+            'LastBusMinute'         => appBusClockMin($s['last_bus']),
+            'HolidayFirstBusTime'   => appBusHm(appBusClockMin($s['holiday_first_bus'])),
+            'HolidayFirstBusMinute' => appBusClockMin($s['holiday_first_bus']),
+            'HolidayLastBusTime'    => appBusHm(appBusClockMin($s['holiday_last_bus'])),
+            'HolidayLastBusMinute'  => appBusClockMin($s['holiday_last_bus']),
             'Stops'               => $list,
             'RealTime'            => appBusRealtimeUrls($r['scope'], $r['route_uid'], $s['subroute_uid'], $s['direction']),
         ];
@@ -481,6 +489,9 @@ function appBusServiceOut(array $svc)
 function appPublicBusRouteTimetable()
 {
     $db = appBusDb();
+    if (appParam('subroute') !== null && appParam('route') !== null) {
+        appFail(40020, ['param' => 'route／subroute', 'detail' => '只能帶其中一個']);
+    }
     if (appParam('subroute') !== null) {
         [$sub, $dir] = appBusSubRouteParam();
         $where = 'subroute_uid = ? AND direction = ?';
@@ -534,6 +545,14 @@ function appPublicBusRouteTimetable()
         }
     }
 
+    if ($stopUid !== null) {
+        $inRoute = array_filter($subs, function ($s) use ($stopSeq) {
+            return isset($stopSeq[$s['subroute_uid'] . '|' . $s['direction'] . '|' . $s['variant']]);
+        });
+        if (!$inRoute) {
+            appFail(40420, ['what' => '這條路線（方向）上的站牌', 'id' => $stopUid]);
+        }
+    }
     $out = [];
     $usedSvc = [];
     foreach ($subs as $s) {

@@ -57,22 +57,33 @@ function transportState()
     return is_array($j) ? $j : [];
 }
 
-/** 改開放狀態並記一筆紀錄；寫不進去丟例外 */
+/** 改開放狀態並記一筆紀錄；讀、改、寫全程持鎖（同時開關不會互相蓋掉），寫不進去丟例外 */
 function transportSetOpen($t, $open, $by)
 {
-    $st = transportState();
-    $at = downloadFmtTime(time());
-    $st[$t] = ['open' => (bool) $open, 'changed_at' => $at, 'changed_by' => $by];
-    $hist = $st['history'] ?? [];
-    array_unshift($hist, ['transport' => $t, 'open' => (bool) $open, 'at' => $at, 'by' => $by]);
-    $st['history'] = array_slice($hist, 0, TRANSPORT_HISTORY_KEEP);
     $file = transportOpenFile();
     if (!is_dir(dirname($file))) {
         @mkdir(dirname($file), 0755, true);
     }
-    $json = json_encode($st, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
-    if (@file_put_contents($file, $json, LOCK_EX) !== strlen($json)) {
-        throw new RuntimeException('cannot write custom/libs/txapi/transports.json');
+    $lock = @fopen($file . '.lock', 'c');
+    if (!$lock || !flock($lock, LOCK_EX)) {
+        throw new RuntimeException('cannot lock custom/libs/txapi/transports.json');
+    }
+    try {
+        $st = transportState();
+        $at = downloadFmtTime(time());
+        $st[$t] = ['open' => (bool) $open, 'changed_at' => $at, 'changed_by' => $by];
+        $hist = $st['history'] ?? [];
+        array_unshift($hist, ['transport' => $t, 'open' => (bool) $open, 'at' => $at, 'by' => $by]);
+        $st['history'] = array_slice($hist, 0, TRANSPORT_HISTORY_KEEP);
+        $json = json_encode($st, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR);
+        $tmp = $file . '.' . getmypid() . '.tmp';   // 先寫暫存檔再改名：讀的一方不會讀到寫一半的檔
+        if (@file_put_contents($tmp, $json) !== strlen($json) || !@rename($tmp, $file)) {
+            @unlink($tmp);
+            throw new RuntimeException('cannot write custom/libs/txapi/transports.json');
+        }
+    } finally {
+        flock($lock, LOCK_UN);
+        fclose($lock);
     }
     transportOpen(null);   // 清掉這次請求的快取
     return $st[$t];

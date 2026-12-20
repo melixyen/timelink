@@ -26,6 +26,27 @@ if (config.gaId && typeof document !== 'undefined') {
   window.gtag('config', config.gaId)
 }
 
+/** 掛載失敗：載入畫面改成錯誤訊息與重新整理按鈕（這時還沒有多語系，中英並列） */
+function showBootError() {
+  const mask = document.getElementById('boot-mask')
+  if (!mask) return
+  mask.removeAttribute('aria-hidden')
+  mask.setAttribute('role', 'alert')
+  mask.innerHTML = ''
+  const box = document.createElement('div')
+  box.style.cssText = 'text-align:center;padding:16px;font:15px/1.6 system-ui,sans-serif;color:#1f2a37'
+  const p = document.createElement('p')
+  p.style.margin = '0 0 12px'
+  p.textContent = '無法載入，請重新整理。Failed to load. Please reload.'
+  const btn = document.createElement('button')
+  btn.type = 'button'
+  btn.textContent = '重新整理 Reload'
+  btn.style.cssText = 'padding:8px 18px;border-radius:10px;border:0;background:#0a59ae;color:#fff;font:inherit;cursor:pointer'
+  btn.addEventListener('click', () => location.reload())
+  box.append(p, btn)
+  mask.append(box)
+}
+
 /** 解開 index.html 的載入畫面（淡出後移除） */
 function hideBootMask() {
   const mask = document.getElementById('boot-mask')
@@ -37,7 +58,7 @@ function hideBootMask() {
 /**
  * 啟動：先取得可用的運具（public_info/init，上限 config.initTimeout），存進 store 後才掛載畫面並解開載入畫面
  * （路由守衛、導航都要依運具決定）。等不到或失敗時只顯示核心運具（軌道），背景再試一次，成功就補上其他運具。
- * 任何一步出錯都照樣解開載入畫面（不讓轉圈一直停著），錯誤留在主控台
+ * 取得運具出錯時只用核心運具繼續；掛載出錯時載入畫面改成錯誤訊息與重新整理按鈕（不讓轉圈一直停著），錯誤留在主控台
  */
 async function boot() {
   const pinia = createPinia()
@@ -63,9 +84,10 @@ async function boot() {
     app.mount('#app')
   } catch (e) {
     console.error('boot: mount', e)
-  } finally {
-    hideBootMask()
+    showBootError()
+    return
   }
+  hideBootMask()
 
   // 多語系名稱的取用規則（日文缺名稱先退回中文等）：不擋畫面，載入後用到名稱的地方自動更新
   loadNameRules()

@@ -24,6 +24,8 @@
  *   // 換上新版時保留上兩份：<名稱>_backup.sqlite（上一版）、<名稱>_backup_old.sqlite（上上版）
  *   SqliteDao::rebuild('rail', $build, ['backup' => true]);
  *   SqliteDao::rollback('rail');   // 換回 _backup，現用的變成 _backup；之後 pinned() 回傳換回紀錄，直到下一次 rebuild
+ *   // 備份先試硬連結（和現用的共用同一份內容）：前提是有備份的資料庫（rebuild 換上的）只用 rebuild 整份換檔，
+ *   // 不可讀寫開啟後直接改內容（直接改會連備份一起改）；查詢一律 open(…, ['readonly' => true])
  *
  *   SqliteDao::exists('rail');  SqliteDao::drop('rail');  SqliteDao::listAll();  SqliteDao::backups('rail');
  *
@@ -377,18 +379,25 @@ class SqliteDao
             }
         };
         $pin = ['rolled_back_at' => gmdate('c'), 'from_built_at' => is_file($file) ? $builtAt($name) : null, 'to_built_at' => $builtAt($name . self::BACKUP_SUFFIX)];
+        // 換回紀錄先寫：寫不進去就不換（沒有紀錄的話，換回的舊版會被下一次查詢自動重建蓋掉）
+        $pinJson = json_encode($pin, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
+        if (@file_put_contents(self::pinFile($name), $pinJson, LOCK_EX) !== strlen($pinJson)) {
+            throw new SqliteDaoException('Cannot write rollback record for ' . $name);
+        }
         $tmp = $file . '.rollback-' . getmypid() . '-' . bin2hex(random_bytes(3));
         if (is_file($file) && !self::linkOrCopy($file, $tmp)) {
+            @unlink(self::pinFile($name));
             throw new SqliteDaoException('Cannot keep current database before rollback: ' . $name);
         }
         if (!@rename($backup, $file)) {
             @unlink($tmp);
+            @unlink(self::pinFile($name));
             throw new SqliteDaoException('Cannot roll back SQLite database: ' . $name);
         }
         if (is_file($tmp) && !@rename($tmp, $backup)) {
             @unlink($tmp);
+            $pin['warning'] = 'rolled back, but the replaced version could not be kept as ' . $name . self::BACKUP_SUFFIX;
         }
-        @file_put_contents(self::pinFile($name), json_encode($pin, JSON_UNESCAPED_SLASHES) . "\n", LOCK_EX);
         return $pin;
     }
 
@@ -440,6 +449,7 @@ class SqliteDao
 
     private static function pinFile($name)
     {
+        self::fileOf($name);   // 驗證名稱（只允許英數、底線、減號）
         return SQLITE_DIR . '/' . $name . '.pinned.json';
     }
 

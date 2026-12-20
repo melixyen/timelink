@@ -2198,15 +2198,14 @@ function actionAdminDownloadToSqlite()
                 // 備份是舊版結構時不換回：欄位對不上現在的程式，換上去查詢會出錯，換回後又不會自動重建
                 $name = transportDbName($t) . SqliteDao::BACKUP_SUFFIX;
                 $want = constant(TRANSPORT_DB_SCHEMA[$t]);
-                $have = null;
-                if (SqliteDao::exists($name)) {
+                if (SqliteDao::exists($name)) {   // 沒有備份時由 SqliteDao::rollback 回報
                     $b = SqliteDao::open($name, ['readonly' => true]);
                     $have = $b->meta('schema_version');
                     $b->close();
-                }
-                if ($have !== null && (int) $have !== $want) {
-                    throw new RuntimeException('Backup ' . $name . ' has schema version ' . $have . ' but the current code needs ' . $want
-                        . '; it cannot be used. Rebuild instead: /txapi/admin_download_to_sqlite/build?transport=' . $t);
+                    if ($have === null || (string) $have !== (string) $want) {   // 沒記版本（未知結構）也不換回
+                        throw new RuntimeException('Backup ' . $name . ' has schema version ' . ($have ?? 'unknown') . ' but the current code needs ' . $want
+                            . '; it cannot be used. Rebuild instead: /txapi/admin_download_to_sqlite/build?transport=' . $t);
+                    }
                 }
                 return SqliteDao::rollback(transportDbName($t));
             });
