@@ -300,14 +300,19 @@ client/
   - `#/bus?q=284`（找站牌加 `m=stop`）查詢首頁：全國一起找（不帶 scope、`limit=100`），結果在前端重排：完全相符絕對最前 → 開頭相符 → 包含，
     同級依地理序（`stores/bus.js` 的 `GEO_ORDER`：北→南、西→東、本島→外島，公路客運 THB 放本島最後），超過 100 筆提示多打幾個字；
     找站牌一列一個站位（範圍＋StationID，API 已分組），同範圍同名的站位補上經過的路線好分辨，點下去進站牌頁；
-    找站牌分頁另有「地圖選站」（`components/bus/BusNearbyMap.vue`，整頁滑出、不記 history，參考 railtime busp.html）：手機定位或點地圖取點，
+    找站牌分頁另有「地圖選站」（`components/bus/BusNearbyMap.vue`，整頁滑出，參考 railtime busp.html）：手機定位或點地圖取點，
     半徑 250／500／800 公尺畫圓，`public_bus_stop/nearby` 每個站位一個標記（最多 100 個，總數較多時提示縮小半徑），點標記看經過路線、進站牌頁；
     路線模式有數字／符號鍵盤（`components/bus/BusKeypad.vue`，手機黏在底部導覽上面可收起，桌機在左欄），輸入框預設不叫出手機鍵盤
   - `#/bus/route/<RouteUID>?d=<方向>&sub=<SubRouteUID>&v=<變體>&hl=<StopUID>` 路線站牌表：去回程、同方向多個子路線／共同經營變體的切換只改網址參數（replace）；
     沒指定時先顯示子路線名和路線名相同的那組；`hl` 高亮並捲到那一站；每站右邊留動態欄（`stores/busRealtime.js` 空殼）
   - `#/bus/stop/<StopUID>[?r=<RouteUID>]` 站牌頁：`public_bus_stop/station` 以範圍＋StationID 合併站牌，經過路線去重、依地理序＋路線名排序，`r` 標出剛才的路線；
     頁尾列同範圍同名但不同站位的站牌（不自動合併）；站牌實體縣市（City）和所屬機關不同時兩個都標
-  - QR Code／分享、地圖、票價說明是不記 history 的 `V3Sheet`；QR 用 npm `qrcode` 在前端產生（開啟時才載入）；
+  - 兩種地圖開著時網址帶 `map=`（路線地圖 `map=1`、`mapAll=1`；地圖選站 `map=near&lat=&lng=&r=`，點與半徑用 replace 更新）：
+    打開地圖是一次 push，從地圖點標記進站牌頁後按上一頁會回到地圖，關地圖是上一頁（`utils/busMapRoute.js`）。
+    地圖面板是 `components/bus/BusFullPanel.vue`（同 V3Sheet 右側整頁，多一個藏起來的狀態）：進站牌頁時地圖只是藏起來不銷毀；
+    路線頁在 `BusView` 用 `KeepAlive` 保留（每條路線一份、最多 5 條，暫停時讀自己的網址參數），所以上一頁是同一張地圖（縮放、標記、開著的小視窗都在），
+    不重建、不重打 API；頁面真的被丟掉時才照網址參數與 store 的縮放／中心點還原。附近站位的結果另存 sessionStorage（座標＋半徑，最多 10 組）
+  - QR Code／分享、票價說明是不記 history 的 `V3Sheet`；QR 用 npm `qrcode` 在前端產生（開啟時才載入）；
     路線頁的地圖（`components/bus/BusRouteMap.vue`，整頁滑出）把這條路線所有站牌用自訂標籤（站序. 站名）畫在 Google 地圖上並連線，可切換去回程都畫，
     縮小到 15 級以下改成小圓點（起訖站與高亮站一律顯示標籤），點標記可進站牌頁；Maps JavaScript API 在打開地圖時才載入（`utils/googleMaps.js`），
     金鑰是 `.env` 的 `VITE_GOOGLE_MAPS_KEY`，留空或載入失敗、金鑰被拒時退回每站「在 Google 地圖開啟」外連；站牌頁的地圖是外連清單

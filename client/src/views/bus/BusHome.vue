@@ -15,6 +15,7 @@ import BusRouteRow from '@/components/bus/BusRouteRow.vue'
 import BusNearbyMap from '@/components/bus/BusNearbyMap.vue'
 import BusIcon from '@/components/bus/BusIcon.vue'
 import { hasMapsKey } from '@/utils/googleMaps'
+import { closeMapQuery } from '@/utils/busMapRoute'
 import { busName, naturalCmp, sortRoutes, sortStopGroups, useBusStore } from '@/stores/bus'
 import { apiErrorText } from '@/utils/apiError'
 import { useLayout } from '@/utils/media'
@@ -162,10 +163,12 @@ function syncUrl() {
   clearTimeout(urlTimer)
   urlTimer = setTimeout(() => {
     if (!props.active || route.params.id) return
-    const query = {}
+    const query = { ...route.query } // 地圖選站的參數（map、lat、lng、r）留著
     const q = text.value.trim()
     if (q) query.q = q
+    else delete query.q
     if (mode.value === 'stop') query.m = 'stop'
+    else delete query.m
     if ((route.query.q || '') === (query.q || '') && (route.query.m || '') === (query.m || '')) return
     router.replace({ path: '/bus', query })
   }, 400)
@@ -219,9 +222,32 @@ function setMode(m) {
 
 const showPad = computed(() => mode.value === 'route')
 
-// 地圖選站（找站牌模式；有 Google 地圖金鑰時才有）
+// 地圖選站（找站牌模式；有 Google 地圖金鑰時才有）。開著時網址是 #/bus?m=stop&map=near&lat=&lng=&r=：
+// 打開是 push，點標記進站牌頁後按上一頁會回到地圖（點、半徑從網址還原），關掉是上一頁
 const canNearby = hasMapsKey()
-const nearbyOpen = ref(false)
+// 地圖存在（nearAlive）：在首頁時照網址；進站牌頁、路線頁（二層）時維持原狀，地圖藏著不銷毀，回來直接顯示同一張
+const nearAlive = ref(false)
+watch(
+  () => [route.params.id, route.query.map],
+  ([id, m]) => {
+    if (!id) nearAlive.value = m === 'near'
+  },
+  { immediate: true },
+)
+const nearVisible = computed(() => nearAlive.value && !route.params.id)
+function closeNearby() {
+  closeMapQuery(router, route, ['map', 'lat', 'lng', 'r'])
+}
+function openNearby() {
+  const query = { ...route.query, m: 'stop', map: 'near' }
+  const n = bus.home.near
+  if (n && !query.lat) {
+    query.lat = Number(n.lat).toFixed(5)
+    query.lng = Number(n.lng).toFixed(5)
+    query.r = String(n.radius)
+  }
+  router.push({ path: '/bus', query })
+}
 function onNearbyStop(uid) {
   router.push(`/bus/stop/${uid}`)
 }
@@ -281,7 +307,7 @@ function routeSub(r) {
         </button>
       </div>
 
-      <button v-if="mode === 'stop' && canNearby" type="button" class="bus-nearby-btn" @click="nearbyOpen = true">
+      <button v-if="mode === 'stop' && canNearby" type="button" class="bus-nearby-btn" @click="openNearby">
         <BusIcon name="map" :size="18" />
         <span>{{ t('bus.nearby.open') }}</span>
         <V3Icon name="chevr" :size="14" class="bus-nearby-btn__go" />
@@ -322,7 +348,7 @@ function routeSub(r) {
       </template>
     </section>
 
-    <BusNearbyMap v-if="canNearby" v-model="nearbyOpen" @stop="onNearbyStop" />
+    <BusNearbyMap v-if="canNearby" :alive="nearAlive" :visible="nearVisible" @close="closeNearby" @stop="onNearbyStop" />
 
     <!-- 手機：鍵盤黏在底部導覽上面，可收起 -->
     <div v-if="showPad && isMobile" ref="dockEl" class="bus-dock" :class="{ 'is-open': padOpen }">

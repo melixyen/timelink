@@ -3,27 +3,32 @@
  * 地圖選站（整頁滑出、不記 history，和路線地圖一樣）：參考 railtime busp.html 的找附近站牌流程。
  * - 取一個點：手機定位（打開時先試一次），或直接點地圖；定位被拒絕時就用點地圖
  * - 半徑 250／500／800 公尺，畫出圓圈；打 public_bus_stop/nearby（以站位為單位、由近到遠、最多 100 個）
- * - 每個站位一個標記（和路線地圖同樣的深色標籤）；站位多、或縮小到 16 級以下時改成小圓點
+ * - 每個站位一個標記（和路線地圖同樣的深色標籤，公路客運 THB 的站位用暗紅色）；站位多、或縮小到 16 級以下時改成小圓點
  * - 站位總數超過 100 時提示縮小半徑（後端只回最近的 100 個）
  * - 點標記：站名、距離、站牌數、經過的路線（打 station，有快取），「看這站經過的路線」進站牌頁
- * 上一次選的點與半徑留在 store，再打開時直接顯示
+ * 點與半徑寫在網址（#/bus?m=stop&map=near&lat=&lng=&r=，用 replace，不多記瀏覽紀錄），從站牌頁按上一頁回來時照網址還原；
+ * 縮放與中心點記在 store（bus.home.nearView），同一個點回來時也還原。上一次的點與半徑也留在 store，再打開時直接顯示
  */
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import V3Sheet from '@/components/V3Sheet.vue'
+import { useRoute, useRouter } from 'vue-router'
+import BusFullPanel from '@/components/bus/BusFullPanel.vue'
 import { busDot, busTag, loadGoogleMaps, onAuthFailure } from '@/utils/googleMaps'
 import { busName, naturalCmp, useBusStore } from '@/stores/bus'
 import { apiErrorText } from '@/utils/apiError'
 
-const props = defineProps({ modelValue: { type: Boolean, default: false } })
-const emit = defineEmits(['update:modelValue', 'stop'])
+const props = defineProps({
+  /** 地圖存在（false 時銷毀） */
+  alive: { type: Boolean, default: false },
+  /** 顯示中；進站牌頁時 alive 但不 visible，地圖原封不動藏著，回上一頁直接顯示 */
+  visible: { type: Boolean, default: false },
+})
+const emit = defineEmits(['close', 'stop'])
 const { t, locale } = useI18n()
 const bus = useBusStore()
+const route = useRoute()
+const router = useRouter()
 
-const open = computed({
-  get: () => props.modelValue,
-  set: (v) => emit('update:modelValue', v),
-})
 
 const RADII = [250, 500, 800]
 const DEFAULT_CENTER = { lat: 25.0478, lng: 121.517 } // 台北車站
@@ -32,8 +37,28 @@ const TAG_MAX = 25 // 站位不多時一律顯示標籤
 
 const state = ref('idle') // idle | loading | ready | failed
 const failReason = ref('')
-const radius = ref(bus.home.near?.radius || 500)
-const point = ref(bus.home.near ? { lat: bus.home.near.lat, lng: bus.home.near.lng } : null)
+const radius = ref(500)
+const point = ref(null)
+/** 打開時從網址（沒有就從 store）取點與半徑 */
+function readState() {
+  const q = route.query
+  const r = Number(q.r)
+  radius.value = RADII.includes(r) ? r : bus.home.near?.radius || 500
+  const lat = Number(q.lat)
+  const lng = Number(q.lng)
+  if (Number.isFinite(lat) && Number.isFinite(lng) && q.lat !== undefined) point.value = { lat, lng }
+  else point.value = bus.home.near ? { lat: bus.home.near.lat, lng: bus.home.near.lng } : null
+}
+const viewKey = () => (point.value ? `${point.value.lat.toFixed(5)},${point.value.lng.toFixed(5)},${radius.value}` : '')
+/** 點、半徑寫回網址（replace，不多一筆瀏覽紀錄） */
+function writeState() {
+  if (!point.value || !props.visible || route.query.map !== 'near') return
+  const lat = point.value.lat.toFixed(5)
+  const lng = point.value.lng.toFixed(5)
+  const r = String(radius.value)
+  if (route.query.lat === lat && route.query.lng === lng && route.query.r === r) return
+  router.replace({ path: route.path, query: { ...route.query, lat, lng, r } })
+}
 const locating = ref(false)
 const locateMsg = ref('')
 const querying = ref(false)
@@ -69,14 +94,18 @@ function clearStations() {
   info?.close()
 }
 
+// 公路客運（範圍 THB）的站位用暗紅色，市區公車維持深藍（Melix 2026-12-20）
+const COLOR_CITY = { fill: '#13284a', stroke: '#0b1c36' }
+const COLOR_THB = { fill: '#8b1e1e', stroke: '#5c1010' }
 function styleMarker(m) {
   const zoomed = (map.getZoom() || 0) >= TAG_ZOOM || markers.length <= TAG_MAX
+  const c = m.__bus.station.Scope === 'THB' ? COLOR_THB : COLOR_CITY
   if (zoomed) {
-    const { icon, label } = busTag(m.__bus.text)
+    const { icon, label } = busTag(m.__bus.text, { fill: c.fill, stroke: c.stroke, color: '#ffffff' })
     m.setIcon(icon)
     m.setLabel(label)
   } else {
-    m.setIcon(busDot('#13284a'))
+    m.setIcon(busDot(c.fill))
     m.setLabel(null)
   }
 }
@@ -97,10 +126,8 @@ async function openInfo(m) {
   const btn = document.createElement('button')
   btn.type = 'button'
   btn.textContent = t('bus.map.stopRoutes')
-  btn.addEventListener('click', () => {
-    open.value = false
-    emit('stop', s.StopUIDs[0])
-  })
+  // 直接進站牌頁（push）；地圖這一筆留在瀏覽紀錄裡，上一頁會回到地圖
+  btn.addEventListener('click', () => emit('stop', s.StopUIDs[0]))
   box.append(b, small, routes, btn)
   info.setContent(box)
   info.open({ map, anchor: m })
@@ -115,7 +142,7 @@ async function openInfo(m) {
   }
 }
 
-function drawPoint() {
+function drawPoint(fit = true) {
   if (!map || !point.value) return
   const { Marker, Circle } = G.value
   if (!centerMarker) {
@@ -127,14 +154,15 @@ function drawPoint() {
   }
   circle.setCenter(point.value)
   circle.setRadius(radius.value)
-  map.fitBounds(circle.getBounds(), 16)
+  if (fit) map.fitBounds(circle.getBounds(), 16)
 }
 
-async function query() {
+async function query(fit = true) {
   if (!point.value) return
   const my = ++seq
   bus.home.near = { ...point.value, radius: radius.value }
-  drawPoint()
+  writeState()
+  drawPoint(fit)
   querying.value = true
   error.value = ''
   try {
@@ -200,7 +228,7 @@ async function init() {
   state.value = 'loading'
   try {
     G.value = await loadGoogleMaps(locale.value)
-    if (!props.modelValue) return
+    if (!props.alive) return
     await nextTick()
     if (!mapEl.value) return
     map = new G.value.Map(mapEl.value, {
@@ -215,8 +243,20 @@ async function init() {
     info = new G.value.InfoWindow()
     listeners.push(map.addListener('zoom_changed', restyle))
     listeners.push(map.addListener('click', (e) => e.latLng && setPoint({ lat: e.latLng.lat(), lng: e.latLng.lng() })))
+    // 記下縮放與中心點，從站牌頁回來時還原
+    listeners.push(
+      map.addListener('idle', () => {
+        const c = map.getCenter()
+        if (c && point.value) bus.home.nearView = { key: viewKey(), lat: c.lat(), lng: c.lng(), zoom: map.getZoom() }
+      }),
+    )
     state.value = 'ready'
-    if (point.value) query()
+    const v = bus.home.nearView
+    if (point.value && v && v.key === viewKey()) {
+      map.setCenter({ lat: v.lat, lng: v.lng })
+      map.setZoom(v.zoom)
+      query(false)
+    } else if (point.value) query()
     else locate()
   } catch (e) {
     console.error('[bus nearby map]', e)
@@ -238,17 +278,26 @@ function teardown() {
   if (state.value !== 'failed') state.value = 'idle'
 }
 
+// 第一次顯示時建地圖；藏起來（進站牌頁）不動；alive 變 false 才銷毀
 watch(
-  () => props.modelValue,
-  (v) => {
-    if (v) nextTick(init)
-    else teardown()
+  () => [props.alive, props.visible],
+  ([alive, visible]) => {
+    if (!alive) {
+      if (state.value !== 'idle' || map) teardown()
+      return
+    }
+    if (visible && !map && state.value !== 'loading') {
+      readState()
+      nextTick(init)
+    }
   },
   { immediate: true },
 )
-watch(radius, () => {
+function setRadius(r) {
+  if (radius.value === r) return
+  radius.value = r
   if (point.value && map) query()
-})
+}
 const offAuth = onAuthFailure(() => {
   failReason.value = 'auth'
   state.value = 'failed'
@@ -260,7 +309,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <V3Sheet v-model="open" from="right" :title="t('bus.nearby.title')">
+  <BusFullPanel :alive="alive" :visible="visible" :title="t('bus.nearby.title')" @close="emit('close')">
     <div class="bus-nb">
       <div class="bus-nb__bar">
         <div class="v3-seg bus-nb__radius" role="radiogroup" :aria-label="t('bus.nearby.radius')">
@@ -271,7 +320,7 @@ onBeforeUnmount(() => {
             role="radio"
             :class="{ 'is-on': radius === r }"
             :aria-checked="radius === r ? 'true' : 'false'"
-            @click="radius = r"
+            @click="setRadius(r)"
           >
             {{ t('bus.nearby.meters', { r }) }}
           </button>
@@ -296,7 +345,7 @@ onBeforeUnmount(() => {
         </p>
       </div>
     </div>
-  </V3Sheet>
+  </BusFullPanel>
 </template>
 
 <style scoped>

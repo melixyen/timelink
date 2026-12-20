@@ -87,6 +87,32 @@ function makeCache(fetcher, max = 60) {
   }
 }
 
+/**
+ * 附近站位的結果另外存在 sessionStorage（同一個分頁重新整理後，同樣的座標＋半徑不再打 API）；最多留 10 組
+ */
+const NEARBY_KEY = 'timelink.bus.nearby'
+function nearbyAll() {
+  try {
+    return JSON.parse(sessionStorage.getItem(NEARBY_KEY) || '[]')
+  } catch {
+    return []
+  }
+}
+function nearbySaved(key) {
+  const hit = nearbyAll().find((x) => x.k === key)
+  return hit ? hit.d : null
+}
+function nearbySave(key, data) {
+  if (!data) return
+  try {
+    const list = nearbyAll().filter((x) => x.k !== key)
+    list.push({ k: key, d: data })
+    sessionStorage.setItem(NEARBY_KEY, JSON.stringify(list.slice(-10)))
+  } catch {
+    /* 存不下就算了 */
+  }
+}
+
 export const useBusStore = defineStore('bus', () => {
   const scopes = ref({}) // Scope → ScopeName（API 的中文名）
   let scopesPromise = null
@@ -117,7 +143,8 @@ export const useBusStore = defineStore('bus', () => {
   }
 
   // 首頁的查詢狀態（離開首頁再回來時保留）
-  const home = ref({ mode: 'route', q: '', near: null }) // near：地圖選站上次的點與半徑 { lat, lng, radius }
+  // near：地圖選站上次的點與半徑 { lat, lng, radius }；nearView、routeView：地圖的中心與縮放（從站牌頁回到地圖時還原）
+  const home = ref({ mode: 'route', q: '', near: null, nearView: null, routeView: null })
 
   const routeSearch = makeCache((q) => api.busRouteSearch(q, 100))
   const stopSearch = makeCache((q) => api.busStopSearch(q, 100))
@@ -142,10 +169,15 @@ export const useBusStore = defineStore('bus', () => {
     getSameName: (q, scope) => sameName.get(`${scope}|${q}`, q, scope),
     getStopDetails: (uids) => stopDetail.get(uids.join(','), uids.join(',')),
     /** 附近站位（站位為單位，依距離由近到遠，最多 100 個） */
-    getNearby: (lat, lon, radius) => {
+    getNearby: async (lat, lon, radius) => {
       const a = Number(lat).toFixed(5)
       const b = Number(lon).toFixed(5)
-      return nearby.get(`${a},${b},${radius}`, a, b, radius)
+      const key = `${a},${b},${radius}`
+      const saved = nearbySaved(key)
+      if (saved) return saved
+      const data = await nearby.get(key, a, b, radius)
+      nearbySave(key, data)
+      return data
     },
   }
 })
