@@ -226,13 +226,13 @@
             "group": "查詢限制",
             "level": "public",
             "default": 20,
-            "desc": "public_bus_route/search、public_bus_stop/search、public_bus_stop/nearby 沒給 limit 時回幾筆"
+            "desc": "沒給 limit 時回幾筆：public_bus_route/search 是路線數，public_bus_stop/search、public_bus_stop/nearby 是站位數"
         },
         "APP_BUS_SEARCH_LIMIT_MAX": {
             "group": "查詢限制",
             "level": "public",
             "default": 100,
-            "desc": "public_bus_route/search、public_bus_stop/search、public_bus_stop/nearby 的 limit 上限"
+            "desc": "limit 上限：public_bus_route/search 是路線數，public_bus_stop/search、public_bus_stop/nearby 是站位數（nearby 由近到遠，超過的不回）"
         },
         "APP_BUS_NEARBY_RADIUS_DEFAULT": {
             "group": "查詢限制",

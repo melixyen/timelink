@@ -3,7 +3,7 @@
  * 公車的 public_ API（DEV_SPEC_BUS_INITIAL 第 11 節）：只讀離線資料庫 sqlite/bus.sqlite，不轉打 TDX。
  *
  *   /txapi/public_bus_route/scopes|list|search|detail|timetable
- *   /txapi/public_bus_stop/search|detail|station|nearby
+ *   /txapi/public_bus_stop/search|detail|station|nearby（search、nearby 以站位＝範圍＋StationID 為單位）
  *   /txapi/public_bus_fare/pair|route（app/busfare.php）
  *
  * 規則同鐵路的 public_：公開、可快取（ETag）、共用同一 IP 的查詢次數限制。
@@ -627,9 +627,9 @@ function actionPublicBusStop()
 {
     appBusGate();
     appDispatch('public_bus_stop', [
-        'search' => ['appPublicBusStopSearch', '站名搜尋：同範圍、同名的站牌歸成一組，附各 StopUID；全形與半形、台與臺視為相同',
+        'search' => ['appPublicBusStopSearch', '站名搜尋：以站位（同範圍、同 StationID）為單位，附旗下各 StopUID；全形與半形、台與臺視為相同',
                      ['q' => '關鍵字（必填）', 'scope' => '範圍代碼，可多個',
-                      'limit' => '組數 1～' . APP_BUS_SEARCH_LIMIT_MAX . '（預設 ' . APP_BUS_SEARCH_LIMIT_DEFAULT . '）'],
+                      'limit' => '站位數 1～' . APP_BUS_SEARCH_LIMIT_MAX . '（預設 ' . APP_BUS_SEARCH_LIMIT_DEFAULT . '）'],
                      txapiUrl('public_bus_stop', 'search', ['q' => '市政府', 'scope' => 'TPE'])],
         'detail' => ['appPublicBusStopDetail', '站牌與經過的路線：子路線、方向、站序、往哪裡（該子路線的最後一站）',
                      ['stop' => '站牌 StopUID，可多個（必填，最多 ' . APP_BUS_SEARCH_LIMIT_MAX . ' 個）'],
@@ -639,10 +639,10 @@ function actionPublicBusStop()
                       'station' => 'StationID（要一起帶 scope，StationID 只在範圍內唯一）',
                       'scope' => '範圍代碼（帶 station 時必填，只一個）'],
                      txapiUrl('public_bus_stop', 'station', ['stop' => 'TPE15325'])],
-        'nearby' => ['appPublicBusStopNearby', '附近站牌：依距離排序',
+        'nearby' => ['appPublicBusStopNearby', '附近站位：同範圍、同 StationID 的站牌歸成一個站位，依最近站牌的距離由近到遠，附旗下各 StopUID',
                      ['lat' => '緯度（必填）', 'lon' => '經度（必填）',
                       'radius' => '半徑公尺 1～' . APP_BUS_NEARBY_RADIUS_MAX . '（預設 ' . APP_BUS_NEARBY_RADIUS_DEFAULT . '）',
-                      'limit' => '筆數 1～' . APP_BUS_SEARCH_LIMIT_MAX . '（預設 ' . APP_BUS_SEARCH_LIMIT_DEFAULT . '）'],
+                      'limit' => '站位數 1～' . APP_BUS_SEARCH_LIMIT_MAX . '（預設 ' . APP_BUS_SEARCH_LIMIT_DEFAULT . '）'],
                      txapiUrl('public_bus_stop', 'nearby', ['lat' => '25.0478', 'lon' => '121.5170', 'radius' => 300])],
     ]);
 }
@@ -659,40 +659,150 @@ function appPublicBusStopSearch()
         $sql .= ' AND scope IN (' . implode(',', array_fill(0, count($scopes), '?')) . ')';
         $args = array_merge($args, $scopes);
     }
-    $groups = [];
+    $rank = [];
+    $rows = [];
     foreach (appBusDb()->all($sql, $args) as $s) {
-        $rank = appBusMatchRank($s['name_zh'], $q);
+        $r = appBusMatchRank($s['name_zh'], $q);
         $en = appBusMatchRank($s['name_en'], $q);
-        $rank = $rank === null ? $en : ($en === null ? $rank : min($rank, $en));
-        if ($rank === null) {
+        $r = $r === null ? $en : ($en === null ? $r : min($r, $en));
+        if ($r === null) {
             continue;
         }
-        $k = $s['scope'] . '|' . appBusNorm($s['name_zh']);
-        if (!isset($groups[$k])) {
-            $groups[$k] = ['rank' => $rank, 'scope' => $s['scope'], 'name' => $s['name_zh'], 'stops' => []];
-        }
-        $groups[$k]['rank'] = min($groups[$k]['rank'], $rank);
-        $groups[$k]['stops'][] = $s;
+        $rank[$s['stop_uid']] = $r;
+        $rows[] = $s;
     }
-    $groups = array_values($groups);
+    // 先依站位（範圍＋StationID）分組再取 limit；站位的相符程度取旗下站牌最好的
+    // 站位的 StopUIDs、名稱、座標用旗下全部站牌（不只名稱符合的那幾個）
+    $groups = [];
+    foreach (appBusStationsOf($rows) as $g) {
+        $g['rank'] = min(array_map(function ($s) use ($rank) {
+            return $rank[$s['stop_uid']];
+        }, $g['stops']));
+        $groups[] = $g;
+    }
+    $groups = appBusExpandStations($groups);
+    foreach ($groups as &$g) {
+        $g['basic'] = appBusStationBasic($g);
+    }
+    unset($g);
     usort($groups, function ($a, $b) {
+        $na = $a['basic']['StationName']['Zh_tw'];
+        $nb = $b['basic']['StationName']['Zh_tw'];
         return $a['rank'] <=> $b['rank'] ?: appBusScopeOrder($a['scope']) <=> appBusScopeOrder($b['scope'])
-            ?: count($b['stops']) <=> count($a['stops']) ?: mb_strlen($a['name']) <=> mb_strlen($b['name']) ?: strcmp($a['name'], $b['name']);
+            ?: mb_strlen($na) <=> mb_strlen($nb) ?: strcmp($na, $nb)
+            ?: count($b['stops']) <=> count($a['stops']) ?: strcmp($a['key'], $b['key']);
     });
     $out = [];
     foreach (array_slice($groups, 0, $limit) as $g) {
-        $first = $g['stops'][0];
-        // 中心點只用有座標的站牌；全組都沒有座標時 Position 為 null
-        $pos = array_filter($g['stops'], function ($s) {
-            return $s['lat'] !== null && $s['lon'] !== null;
-        });
-        $position = $pos ? ['Lat' => round(array_sum(array_column($pos, 'lat')) / count($pos) / 1e5, 5),
-                            'Lon' => round(array_sum(array_column($pos, 'lon')) / count($pos) / 1e5, 5)] : null;
-        $out[] = ['Scope' => $g['scope'], 'StopName' => appBusName($first['name_zh'], $first['name_en']),
-                  'Position' => $position,
-                  'StopUIDs' => array_column($g['stops'], 'stop_uid'), 'Match' => ['exact', 'prefix', 'contains'][$g['rank']]];
+        $out[] = $g['basic'] + ['Match' => ['exact', 'prefix', 'contains'][$g['rank']]];
     }
     appSend(['Total' => count($groups), 'Groups' => $out], ['q' => $q, 'scope' => $scopes, 'limit' => $limit]);
+}
+
+/**
+ * 站牌列依站位分組：站位鍵是範圍＋StationID（StationID 只在範圍內唯一）；
+ * 沒有 StationID（null、空字串或 0，如連江、金門部分站）的站牌各自算一個站位。
+ * 回 [['key' => …, 'scope' => …, 'station_id' => string|null, 'stops' => [列…]], …]（站牌依 stop_uid 排序）
+ */
+function appBusStationsOf(array $stopRows)
+{
+    $out = [];
+    foreach ($stopRows as $s) {
+        $sid = $s['station_id'];
+        $has = $sid !== null && $sid !== '' && (string) $sid !== '0';
+        $key = $has ? $s['scope'] . ':' . $sid : 'stop:' . $s['stop_uid'];
+        if (!isset($out[$key])) {
+            $out[$key] = ['key' => $key, 'scope' => $s['scope'], 'station_id' => $has ? (string) $sid : null, 'stops' => []];
+        }
+        $out[$key]['stops'][$s['stop_uid']] = $s;
+    }
+    foreach ($out as &$g) {
+        ksort($g['stops'], SORT_STRING);
+        $g['stops'] = array_values($g['stops']);
+    }
+    unset($g);
+    return array_values($out);
+}
+
+/**
+ * 把站位補成旗下全部站牌（搜尋、附近只找到站位的部分站牌時，例如同站位不同名、半徑外的站牌）：
+ * 依範圍分批查 scope＋station_id；沒有 StationID 的站位不動
+ */
+function appBusExpandStations(array $groups)
+{
+    $want = [];
+    foreach ($groups as $i => $g) {
+        if ($g['station_id'] !== null) {
+            $want[$g['scope']][$g['station_id']][] = $i;
+        }
+    }
+    $db = appBusDb();
+    foreach ($want as $scope => $ids) {
+        foreach (array_chunk(array_keys($ids), 500) as $chunk) {
+            $chunk = array_map('strval', $chunk);
+            $rows = $db->all('SELECT * FROM stop WHERE scope = ? AND station_id IN (' . implode(',', array_fill(0, count($chunk), '?')) . ')',
+                             array_merge([$scope], $chunk));
+            $by = [];
+            foreach ($rows as $r) {
+                $by[(string) $r['station_id']][$r['stop_uid']] = $r;
+            }
+            foreach ($chunk as $sid) {
+                if (empty($by[$sid])) {
+                    continue;
+                }
+                ksort($by[$sid], SORT_STRING);
+                foreach ($ids[$sid] as $i) {
+                    $groups[$i]['stops'] = array_values($by[$sid]);
+                }
+            }
+        }
+    }
+    return $groups;
+}
+
+/**
+ * 站位的共同欄位：名稱取旗下站牌最常見的中文名（同數取最短、再取字典序），英文名取同一個站牌的；
+ * 座標取有座標的站牌平均（都沒有時 null）；City 取旗下站牌最常見的縣市
+ */
+function appBusStationBasic(array $g)
+{
+    $count = [];
+    $cities = [];
+    foreach ($g['stops'] as $s) {
+        $count[$s['name_zh']] = ($count[$s['name_zh']] ?? 0) + 1;
+        if ($s['city'] !== null && $s['city'] !== '') {
+            $cities[$s['city']] = ($cities[$s['city']] ?? 0) + 1;
+        }
+    }
+    $names = array_keys($count);
+    usort($names, function ($a, $b) use ($count) {
+        return $count[$b] <=> $count[$a] ?: mb_strlen($a) <=> mb_strlen($b) ?: strcmp($a, $b);
+    });
+    $nameZh = $names[0];
+    $nameEn = null;
+    foreach ($g['stops'] as $s) {
+        if ($s['name_zh'] === $nameZh && $s['name_en'] !== null && $s['name_en'] !== '') {
+            $nameEn = $s['name_en'];
+            break;
+        }
+    }
+    $pos = array_filter($g['stops'], function ($s) {
+        return $s['lat'] !== null && $s['lon'] !== null;
+    });
+    $city = null;
+    if ($cities) {
+        arsort($cities);
+        $city = array_key_first($cities);
+    }
+    return [
+        'Scope'       => $g['scope'],
+        'StationID'   => $g['station_id'],
+        'StationName' => appBusName($nameZh, $nameEn),
+        'Position'    => $pos ? ['Lat' => round(array_sum(array_column($pos, 'lat')) / count($pos) / 1e5, 5),
+                                 'Lon' => round(array_sum(array_column($pos, 'lon')) / count($pos) / 1e5, 5)] : null,
+        'StopUIDs'    => array_column($g['stops'], 'stop_uid'),
+        'City'        => $city,
+    ];
 }
 
 function appPublicBusStopDetail()
@@ -819,14 +929,28 @@ function appPublicBusStopNearby()
             $hits[] = [$d, $s];
         }
     }
-    usort($hits, function ($a, $b) {
-        return $a[0] <=> $b[0] ?: strcmp($a[1]['stop_uid'], $b[1]['stop_uid']);
-    });
-    $out = [];
-    foreach (array_slice($hits, 0, $limit) as $h) {
-        $out[] = appBusStopBasic($h[1]) + ['Distance' => (int) round($h[0])];
+    // 先依站位分組再取 limit：站位的距離取旗下最近的站牌，由近到遠，超過 limit 的不回
+    $dist = [];
+    foreach ($hits as $h) {
+        $dist[$h[1]['stop_uid']] = $h[0];
     }
-    appSend(['Total' => count($hits), 'Stops' => $out], ['lat' => $lat, 'lon' => $lon, 'radius' => $radius, 'limit' => $limit]);
+    $groups = [];
+    foreach (appBusStationsOf(array_column($hits, 1)) as $g) {
+        $g['distance'] = min(array_map(function ($s) use ($dist) {
+            return $dist[$s['stop_uid']];
+        }, $g['stops']));
+        $groups[] = $g;
+    }
+    usort($groups, function ($a, $b) {
+        return $a['distance'] <=> $b['distance'] ?: strcmp($a['key'], $b['key']);
+    });
+    // 回傳的站位補成旗下全部站牌（半徑外的也列；Distance 仍是半徑內最近的那個）
+    $out = [];
+    foreach (appBusExpandStations(array_slice($groups, 0, $limit)) as $g) {
+        $out[] = appBusStationBasic($g) + ['Distance' => (int) round($g['distance'])];
+    }
+    appSend(['Total' => count($groups), 'StopTotal' => count($hits), 'Stations' => $out],
+            ['lat' => $lat, 'lon' => $lon, 'radius' => $radius, 'limit' => $limit]);
 }
 
 /** 兩點距離（公尺） */

@@ -162,23 +162,29 @@ async function main() {
   console.log('8. 站牌搜尋：全形與半形、台與臺、空白與大小寫視為相同，% _ 不當萬用字元');
   const ss = (q) => api('public_bus_stop/search', { q, limit: 50 });
   const tpe = await ss('臺北車站');
-  ok(tpe.Total > 0 && (await ss('台北車站')).Total === tpe.Total, `「臺北車站」與「台北車站」都是 ${tpe.Total} 組`);
-  const paren = tpe.Groups.find((g) => /[(（]/.test(zh(g.StopName)));
+  ok(tpe.Total > 0 && (await ss('台北車站')).Total === tpe.Total, `「臺北車站」與「台北車站」都是 ${tpe.Total} 個站位`);
+  const withSt = tpe.Groups.find((g) => g.StationID !== null);
+  if (withSt) {
+    const st = await api('public_bus_stop/station', { stop: withSt.StopUIDs[0] });
+    ok(st.StationID === withSt.StationID && st.Stops.map((x) => x.StopUID).sort().join() === [...withSt.StopUIDs].sort().join(),
+      `搜尋結果以站位為單位：${zh(withSt.StationName)}（${withSt.Scope} ${withSt.StationID}）${withSt.StopUIDs.length} 個站牌與 station 一致`);
+  }
+  const paren = tpe.Groups.find((g) => /[(（]/.test(zh(g.StationName)));
   if (paren) {
-    const name = zh(paren.StopName);
+    const name = zh(paren.StationName);
     const half = name.replace(/（/g, '(').replace(/）/g, ')');
     const full = name.replace(/\(/g, '（').replace(/\)/g, '）');
     for (const q of [half, full, half.replace('(', ' (')]) {
       const r = await ss(q);
       ok(r.Groups.some((g) => g.Match === 'exact' && g.StopUIDs.join() === paren.StopUIDs.join()), `「${q}」完全相符 ${name}`);
     }
-    const en = paren.StopName.En || '';
+    const en = paren.StationName.En || '';
     const words = en.split(/\s+/).filter(Boolean);
     if (words.length >= 2) {
       const q = words.slice(0, 2).join(' ').toUpperCase();
       const r = await ss(q);
       ok(r.Groups.some((g) => g.StopUIDs.join() === paren.StopUIDs.join()) && (await ss(q.replace(/\s+/g, '').toLowerCase())).Total === r.Total,
-        `英文「${q}」找得到 ${name}（共 ${r.Total} 組，去空白、小寫相同）`);
+        `英文「${q}」找得到 ${name}（共 ${r.Total} 個站位，去空白、小寫相同）`);
     }
   } else {
     console.log('    （「臺北車站」沒有含括號的站名，略過括號比對）');

@@ -52,12 +52,15 @@ export function sortRoutes(list) {
       String(a.RouteUID).localeCompare(String(b.RouteUID)),
   )
 }
+/** 站名搜尋的結果是站位（範圍＋StationID）：完全相符 → 開頭 → 包含；同級依地理序、站名，同名的站牌多的在前 */
 export function sortStopGroups(list) {
   return [...list].sort(
     (a, b) =>
       matchRank(a.Match) - matchRank(b.Match) ||
       geoIndex(a.Scope) - geoIndex(b.Scope) ||
-      naturalCmp(a.StopName?.Zh_tw, b.StopName?.Zh_tw),
+      (a.StationName?.Zh_tw || '').length - (b.StationName?.Zh_tw || '').length ||
+      naturalCmp(a.StationName?.Zh_tw, b.StationName?.Zh_tw) ||
+      (b.StopUIDs?.length || 0) - (a.StopUIDs?.length || 0),
   )
 }
 
@@ -120,7 +123,7 @@ export const useBusStore = defineStore('bus', () => {
   const stopSearch = makeCache((q) => api.busStopSearch(q, 100))
   const routeDetail = makeCache((uid) => api.busRouteDetail(uid))
   const station = makeCache((uid) => api.busStopStation(uid))
-  const sameName = makeCache((q, scope) => api.busStopSearch(q, 20, scope))
+  const sameName = makeCache((q, scope) => api.busStopSearch(q, 100, scope))
   const stopDetail = makeCache((uids) => api.busStopDetail(uids))
 
   return {

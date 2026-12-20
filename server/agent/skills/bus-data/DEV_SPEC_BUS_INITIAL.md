@@ -378,7 +378,7 @@ const TRANSPORTS = [
 | action | func |
 |---|---|
 | `public_bus_route` | `scopes`（範圍清單）、`list`（`scope` 必填）、`search`（`q`、`scope`、`limit`）、`detail`（`route`）、`timetable`（`route` 或 `subroute`＋`direction`、`date` 或 `week`、`stop`） |
-| `public_bus_stop` | `search`（同範圍同名歸一組）、`detail`（`stop` 可多個）、`nearby`（`lat`、`lon`、`radius`） |
+| `public_bus_stop` | `search`（以站位＝同範圍同 StationID 歸一組，2026-12-20 改；原為同範圍同名）、`detail`（`stop` 可多個）、`station`（站位合併）、`nearby`（`lat`、`lon`、`radius`；以站位為單位、由近到遠，2026-12-20 改） |
 | `public_bus_fare` | `pair`（`subroute`、`direction`、`from`、`to`）、`route`（`route`） |
 
 - 錯誤代碼：50321 `TRANSPORT_NOT_OPEN`（HTTP 503）。開放狀態由 `transportOpen()` 讀 `custom/libs/txapi/transports.json`（階段五寫入），核心運具一律開放；

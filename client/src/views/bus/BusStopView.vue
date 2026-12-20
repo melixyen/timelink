@@ -97,7 +97,7 @@ const routeTo = (r) => ({
   query: { d: String(r.Direction), sub: r.SubRouteUID, v: String(r.Variant), hl: r.StopUID },
 })
 
-// 同名站牌（不同站位）
+// 同名站牌（不同站位）：stop/search 的結果已經是站位，同範圍同名、但不是這個站位的列出來，各補上經過的路線
 const same = ref([])
 const sameLoading = ref(false)
 async function loadSameName() {
@@ -108,24 +108,37 @@ async function loadSameName() {
     const res = await bus.getSameName(q, scope.value)
     const norm = (s) => toTai(String(s || '')).replace(/\s+/g, '')
     const mine = new Set(poles.value.map((p) => p.StopUID))
-    const others = []
-    for (const g of res?.Groups || []) {
-      if (g.Scope !== scope.value || norm(g.StopName?.Zh_tw) !== norm(q)) continue
-      for (const uid of g.StopUIDs || []) if (!mine.has(uid)) others.push(uid)
-    }
+    const others = (res?.Groups || []).filter(
+      (g) => g.Scope === scope.value && norm(g.StationName?.Zh_tw) === norm(q) && !(g.StopUIDs || []).some((u) => mine.has(u)),
+    )
     if (!others.length) return
-    const det = await bus.getStopDetails(others.slice(0, 100))
-    const groups = new Map()
-    for (const s of det?.Stops || []) {
-      const key = s.StationID && s.StationID !== '0' ? `st:${s.StationID}` : `uid:${s.StopUID}`
-      if (!groups.has(key)) groups.set(key, { key, stopUid: s.StopUID, city: s.City, poles: 0, routes: new Set() })
-      const g = groups.get(key)
-      g.poles += 1
-      for (const r of s.Routes || []) g.routes.add(busName(r.RouteName))
+    const uids = []
+    const owner = new Map()
+    for (const g of others) {
+      for (const u of g.StopUIDs || []) {
+        if (uids.length >= 100) break
+        uids.push(u)
+        owner.set(u, g)
+      }
     }
-    same.value = [...groups.values()].map((g) => {
-      const list = [...g.routes].filter(Boolean).sort(naturalCmp)
-      return { ...g, routeText: list.slice(0, 8).join('、') + (list.length > 8 ? '…' : ''), routeCount: list.length }
+    const det = await bus.getStopDetails(uids)
+    const routesBy = new Map()
+    for (const s of det?.Stops || []) {
+      const g = owner.get(s.StopUID)
+      if (!g) continue
+      if (!routesBy.has(g)) routesBy.set(g, new Set())
+      for (const r of s.Routes || []) routesBy.get(g).add(busName(r.RouteName))
+    }
+    same.value = others.map((g) => {
+      const list = [...(routesBy.get(g) || [])].filter(Boolean).sort(naturalCmp)
+      return {
+        key: `${g.Scope}|${g.StationID || g.StopUIDs[0]}`,
+        stopUid: g.StopUIDs[0],
+        city: g.City,
+        poles: g.StopUIDs.length,
+        routeText: list.slice(0, 8).join('、') + (list.length > 8 ? '…' : ''),
+        routeCount: list.length,
+      }
     })
   } catch {
     same.value = []

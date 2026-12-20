@@ -142,6 +142,7 @@ export const api = {
   busRouteSearch: (q, limit = 100) => request('/txapi/public_bus_route/search', { q, limit }),
   busRouteDetail: (route) => request('/txapi/public_bus_route/detail', { route }),
   busRouteTimetable: (params) => request('/txapi/public_bus_route/timetable', params),
+  // 站名搜尋、附近站牌的結果以站位（範圍＋StationID）為單位，各附旗下全部 StopUIDs
   busStopSearch: (q, limit = 100, scope) => request('/txapi/public_bus_stop/search', { q, limit, scope }),
   busStopDetail: (stop) => request('/txapi/public_bus_stop/detail', { stop }),
   busStopStation: (stop) => request('/txapi/public_bus_stop/station', { stop }),
