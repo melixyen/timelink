@@ -320,6 +320,10 @@ const TRANSPORTS = [
 
 - 抽取失敗的範圍沿用舊的中間檔（同格式版本）；檢查沒過時現用的不動。兩種情況都記在 `sqlite/bus.failed.json`（時間、原因、當時的 stale），
   之後狀態和失敗時相同就先用現有的資料庫，不在每次查詢重試；資料再變或後臺指定 `build` 時才再試，成功後刪除。
+- 例外是結構版本不符（`BUS_DB_SCHEMA_VERSION` +1 後還沒重建成功）：舊版的欄位對不上現在的程式，不能先用。
+  查詢回 50320（「舊版結構，要重建後才能查詢」）、初始 API 不列公車；失敗紀錄相同時一樣不在每次查詢重試。
+  stale 記成「schema version changed; <來源的狀態>」，原始檔補齊或中間檔有變時原因跟著變，下一次查詢或同步完成時自動再試。
+- `rollback` 前比對備份的 `schema_version`（所有運具，常數名稱在 `TRANSPORT_DB_SCHEMA`）：和現在的程式不同就回 409、不換回，要用 `build`。
 - 確定資料真的大改（筆數落差超過門檻）時用 `admin_download_to_sqlite/build?transport=bus&skip_diff=1`。
 
 驗收：重建期間查詢讀到的是舊版完整資料；故意給壞檔時保留舊版；`rollback` 後查得到上一版資料。

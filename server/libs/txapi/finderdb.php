@@ -2159,7 +2159,8 @@ function finderDbBuildMetro(SqliteDao $db)
 /**
  *   func=status    狀態（讀取）：資料庫是否最新、各表筆數、備份、換回紀錄
  *   func=build     整份重建（寫入）：保留上兩份後換上新版；skip_diff=1 時公車不做筆數落差檢查（確定資料大改時）
- *   func=rollback  換回上一版（寫入）：<db>_backup 換成現用的，現用的變成 <db>_backup；一次只能指定一個運具（不接受 all）
+ *   func=rollback  換回上一版（寫入）：<db>_backup 換成現用的，現用的變成 <db>_backup；一次只能指定一個運具（不接受 all）；
+ *                  備份的 schema_version 和現在的程式不同時回 409（TRANSPORT_DB_SCHEMA）
  * 帶一個運具時回應格式與重構前相同（status、rebuilt 是該運具的）；transport=all 時 status、rebuilt 依運具分開
  */
 function actionAdminDownloadToSqlite()
@@ -2194,6 +2195,19 @@ function actionAdminDownloadToSqlite()
         $t = $transports[0];
         try {
             $pin = SqliteDao::lock(transportDbName($t), function () use ($t) {
+                // 備份是舊版結構時不換回：欄位對不上現在的程式，換上去查詢會出錯，換回後又不會自動重建
+                $name = transportDbName($t) . SqliteDao::BACKUP_SUFFIX;
+                $want = constant(TRANSPORT_DB_SCHEMA[$t]);
+                $have = null;
+                if (SqliteDao::exists($name)) {
+                    $b = SqliteDao::open($name, ['readonly' => true]);
+                    $have = $b->meta('schema_version');
+                    $b->close();
+                }
+                if ($have !== null && (int) $have !== $want) {
+                    throw new RuntimeException('Backup ' . $name . ' has schema version ' . $have . ' but the current code needs ' . $want
+                        . '; it cannot be used. Rebuild instead: /txapi/admin_download_to_sqlite/build?transport=' . $t);
+                }
                 return SqliteDao::rollback(transportDbName($t));
             });
         } catch (Throwable $e) {

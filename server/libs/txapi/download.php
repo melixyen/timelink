@@ -1261,7 +1261,8 @@ TDX 金鑰每分鐘只有少量額度，全部項目無法一次取完，因此�
 - 全部完成時建 `sqlite/bus.sqlite`：原始檔有變的範圍先抽成中間檔 `download/tdx.extract/bus/<範圍>.json`，再由全部中間檔整份重建；
   換上前檢查範圍都在、各表筆數和現用版的落差不超過 {$busDiff}%（`BUS_BUILD_MAX_DIFF_PERCENT`）、必要欄位不空，沒過就不換上（現用的不動）。站牌沒有經緯度不擋換上，只在結果的 `notes` 列出筆數。
   確定資料真的大改時用 `/txapi/admin_download_to_sqlite/build?transport=bus&skip_diff=1`。建檔失敗記在 `sqlite/bus.failed.json`，
-  之後資料沒再變就先用現有的、不在每次查詢重試
+  之後資料沒再變就先用現有的、不在每次查詢重試；但現有的是舊版結構時不先用（查詢回 50320），原始檔補齊後自動再試。
+  `rollback` 時備份的結構版本和現在的程式不同就回 409
 
 ### `func=prune` — 清除清單外的舊檔（`/txapi/admin_download`）
 

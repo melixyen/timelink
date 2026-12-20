@@ -35,6 +35,9 @@ const TRANSPORT_DB_FUNCS = [
                'mirror' => 'busMirrorFiles', 'open_check' => 'busOpenCheck', 'download_status' => 'busDownloadStatus'],
 ];
 
+// 各運具資料庫結構版本的常數名稱（常數定義在 finderdb.php、busdb.php，這個檔先載入，所以只記名稱）：換回時比對備份的 schema_version
+const TRANSPORT_DB_SCHEMA = ['rail' => 'FINDERDB_SCHEMA_VERSION', 'bus' => 'BUS_DB_SCHEMA_VERSION'];
+
 // 運具開放狀態檔（不進版控；admin_transport 經開放前檢查後寫入，不開放給設定管理頁直接改）：
 //   {"bus": {"open": true, "changed_at": "…", "changed_by": "…"}, "history": [{"transport", "open", "at", "by"}, …]}
 // 用函式不用常數：pipeline.php 只載入這個檔（不載入 config.php），定義時還沒有 APP_CUSTOM_LIBS

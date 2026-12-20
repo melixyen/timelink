@@ -44,6 +44,8 @@ function appBusDb()
         $db = SqliteDao::open(BUS_DB_NAME, ['readonly' => true]);
     } catch (BusDbIncomplete $e) {
         appFail(50320, ['detail' => '公車的離線資料還沒下載完整'], ['missing' => $e->missing]);
+    } catch (BusDbSchemaMismatch $e) {
+        appFail(50320, ['detail' => '公車的離線資料庫是舊版結構，要重建後才能查詢（原始檔齊全時會自動重建）']);
     } catch (Throwable $e) {
         appFail(50320, ['detail' => '公車的離線資料庫無法開啟']);
     }

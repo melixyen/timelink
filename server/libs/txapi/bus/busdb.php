@@ -9,6 +9,8 @@
  * stale 的鍵是範圍代碼；原始檔或中間檔有變記「source changed: …」，同步進行中或換回（pinned）時先用現有的。
  * 建檔失敗（抽取出錯、檢查沒過）記在 sqlite/bus.failed.json（失敗時間、原因、當時的 stale）：之後的狀態和失敗時相同就先用現有的，
  * 不在每次查詢重試；資料再有變化（stale 不同）或後臺指定重建時才再試，成功後刪除。
+ * 例外：現有的是舊版結構（schema_version 和 BUS_DB_SCHEMA_VERSION 不同）時不能先用，查詢回 50320（BusDbSchemaMismatch）；
+ * 這時 stale 記「schema version changed; <來源的狀態>」，原始檔補齊後原因會變，下一次查詢或同步完成時自動再試。
  */
 
 const BUS_DB_NAME = TRANSPORTS['bus']['db'];
@@ -127,6 +129,12 @@ class BusDbCheckFailed extends RuntimeException
     public $problems = [];
 }
 
+/** 現有的資料庫是舊版結構（欄位對不上現在的程式），而且這次沒有重建成功：不能拿來查詢 */
+class BusDbSchemaMismatch extends RuntimeException
+{
+    public $failed = null;
+}
+
 function busDbCreateSchema(SqliteDao $db)
 {
     foreach (BUS_DB_TABLES as $t => $d) {
@@ -181,23 +189,23 @@ function busDbStatus(array $scopes = null, $withCounts = false)
             }
         }
         $manifest = busManifest();
+        $schemaOk = (int) $out['schema'] === BUS_DB_SCHEMA_VERSION;
         foreach ($scopes as $s) {
-            if ((int) $out['schema'] !== BUS_DB_SCHEMA_VERSION) {
-                $out['stale'][$s] = 'schema version changed';
-                continue;
-            }
+            $why = null;
             if (!isset($rec[$s])) {
-                $out['stale'][$s] = 'scope not built';
-                continue;
+                $why = 'scope not built';
+            } elseif (($x = busExtractNeeded($s, null, $manifest)) !== null) {
+                // 只看清單檔與中間檔的內容（sha1、戳記），不看檔案修改時間（第 10.1 節）
+                $why = 'source changed: ' . preg_replace('/^source changed: /', '', $x);
+            } elseif ($rec[$s]['extract_stamp'] !== busExtractStamp(busExtractHead($s))) {
+                $why = 'source changed: extract updated';
             }
-            // 只看清單檔與中間檔的內容（sha1、戳記），不看檔案修改時間（第 10.1 節）
-            $why = busExtractNeeded($s, null, $manifest);
+            // 結構版本不符時也附上來源的狀態：原始檔補齊或中間檔重抽後原因會變，失敗紀錄就不再相符，會再試一次重建
+            if (!$schemaOk) {
+                $why = 'schema version changed' . ($why !== null ? '; ' . $why : '');
+            }
             if ($why !== null) {
-                $out['stale'][$s] = 'source changed: ' . preg_replace('/^source changed: /', '', $why);
-                continue;
-            }
-            if ($rec[$s]['extract_stamp'] !== busExtractStamp(busExtractHead($s))) {
-                $out['stale'][$s] = 'source changed: extract updated';
+                $out['stale'][$s] = $why;
             }
         }
         if ($withCounts) {
@@ -234,16 +242,43 @@ function busDbSetFailed($error, array $detail = null)
         'stale' => $st['stale']], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT));
 }
 
+/** 現有的資料庫是現在程式的結構版本（沒有資料庫回 false） */
+function busDbSchemaOk(array $status)
+{
+    return $status['exists'] && (int) $status['schema'] === BUS_DB_SCHEMA_VERSION;
+}
+
+/** 上次建檔失敗、之後資料沒再變（stale 和失敗時相同）：不在每次查詢重試 */
+function busDbFailedSame(array $status)
+{
+    return $status['exists'] && $status['failed'] && ($status['failed']['stale'] ?? null) == $status['stale'];
+}
+
+/** 結構版本不符時丟 BusDbSchemaMismatch（舊版不能拿來查詢）；$prev：這次重建失敗的例外 */
+function busDbRequireSchema(array $status, Throwable $prev = null)
+{
+    if (busDbSchemaOk($status)) {
+        return;
+    }
+    $e = new BusDbSchemaMismatch('Bus database schema ' . $status['schema'] . ' differs from ' . BUS_DB_SCHEMA_VERSION
+        . ' and the rebuild did not succeed' . ($status['failed'] ? ': ' . $status['failed']['error'] : ''), 0, $prev);
+    $e->failed = $status['failed'];
+    throw $e;
+}
+
 /**
  * 現有的資料庫能不能用（同 finderDbUsable：同步進行中或換回時，只有來源變了的先用現有的）；
- * 上次建檔失敗、之後資料沒再變（stale 和失敗時相同）也先用現有的
+ * 上次建檔失敗、之後資料沒再變（stale 和失敗時相同）也先用現有的。結構版本不符的一律不能用
  */
 function busDbUsable(array $status)
 {
     if ($status['fresh']) {
         return true;
     }
-    if ($status['exists'] && $status['failed'] && ($status['failed']['stale'] ?? null) == $status['stale']) {
+    if (!busDbSchemaOk($status)) {
+        return false;   // 舊版結構：欄位對不上現在的程式，不管有沒有失敗紀錄都不能用
+    }
+    if (busDbFailedSame($status)) {
         return true;
     }
     if (!$status['exists'] || (!$status['pinned'] && !downloadSyncRunning('tdx', 'bus'))) {
@@ -311,6 +346,7 @@ function busOpenCheck()
 /**
  * 需要時重建（同 finderDbEnsure 的回傳格式，另加 failed）。重建失敗而現有的資料庫還在時，回報失敗、先用現有的；
  * 沒有現有的資料庫時丟例外（BusDbIncomplete 等）。查詢只用整份狀態，$scopes 只影響要看哪些範圍。
+ * 現有的是舊版結構時不能先用：上次失敗、資料沒再變就不重試，和這次重建又失敗一樣丟 BusDbSchemaMismatch
  */
 function busDbEnsure(array $scopes = null)
 {
@@ -327,13 +363,18 @@ function busDbEnsure(array $scopes = null)
         if (busDbUsable($st)) {
             return $kept($st);
         }
+        if (busDbFailedSame($st)) {
+            busDbRequireSchema($st);   // 走到這裡只會是舊版結構（結構相符時 busDbUsable 已經回 true）
+        }
         try {
             return ['rebuilt' => true, 'report' => busDbBuild(), 'pinned' => null, 'deferred' => false, 'failed' => null];
         } catch (Throwable $e) {
             if (!SqliteDao::exists(BUS_DB_NAME)) {
                 throw $e;
             }
-            return $kept(busDbStatus($scopes));
+            $st = busDbStatus($scopes);
+            busDbRequireSchema($st, $e);
+            return $kept($st);
         }
     });
 }

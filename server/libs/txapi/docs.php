@@ -315,7 +315,7 @@ POST https://{$host}/txapi/admin_download_to_sqlite/rollback?transport=rail   �
 把 download 的最新內容整份轉成該運具的 SQLite（先寫暫存檔，完成後一次取代舊檔，查詢中的請求不受影響）。
 換上新版時保留上兩份：`sqlite/<db>_backup.sqlite`（上一版）、`sqlite/<db>_backup_old.sqlite`（上上版）。
 `rollback` 把上一版換成現用的、現用的變成上一版（再呼叫一次就換回來）；換回後來源檔有變也不自動重建，直到下一次 `build`
-（`status` 的 `pinned` 記著換回的時間與版本）。鐵路的轉乘群組、連結與里程不跟著換回（另有 `admin_transfer` 的歷史版本）。
+（`status` 的 `pinned` 記著換回的時間與版本）。上一版的資料庫結構版本和現在的程式不同時回 409、不換回（要用 `build`）。鐵路的轉乘群組、連結與里程不跟著換回（另有 `admin_transfer` 的歷史版本）。
 下載清單任何一項缺檔或不是合法 JSON 就回 409 與缺少的 `missing[].path`，不寫入。
 `admin_download` 的 `func=sync` 該運具全部完成時也會自動更新（資料沒變就不重建）。鐵路的狀態也見 `/txapi/finder/list`。
 

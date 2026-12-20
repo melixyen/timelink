@@ -63,8 +63,11 @@ TDX /v2/Bus/{API}/{範圍路徑}
 - 站牌搜尋比對 `stop.name_key`（建檔時用 `busNameNorm` 把中、英文名正規化：全形轉半形、臺→台、去空白、小寫），查詢字串用同一個函式；
   改正規化規則時 `BUS_DB_SCHEMA_VERSION` +1 強制重建
 - 檢查沒過、或有範圍抽取失敗：記 `sqlite/bus.failed.json`。之後的狀態和失敗時相同（資料沒再變）就先用現有的資料庫，不在每次查詢重試
+- 現有的是舊版結構（`BUS_DB_SCHEMA_VERSION` +1 後還沒重建成功）時不先用：查詢回 50320、初始 API 不列公車；
+  stale 是「schema version changed; <來源的狀態>」，原始檔補齊後自動再試。升版部署後建議馬上在後臺「離線資料」頁重建一次確認
 - 確定資料真的大改：`/txapi/admin_download_to_sqlite/build?transport=bus&skip_diff=1`
-- 換回上一版：`/txapi/admin_download_to_sqlite/rollback?transport=bus`；換回後不自動重建，下一次 `build` 成功才換上新版
+- 換回上一版：`/txapi/admin_download_to_sqlite/rollback?transport=bus`；換回後不自動重建，下一次 `build` 成功才換上新版。
+  備份的結構版本和現在的程式不同時回 409、不換回
 
 ## 票價（`data/bus_fare.json` → `fare_route` → 模組）
 
