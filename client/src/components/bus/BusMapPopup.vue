@@ -1,18 +1,13 @@
 <script setup>
 /**
  * 地圖（不記 history 的 popup，開發指引 bus_d2 §10）。
- * 目前沒有 Google Maps 金鑰：每個點都用「在 Google 地圖開啟」外連（https://www.google.com/maps?q=緯度,經度，免金鑰）。
- * 之後在 client/.env 設 VITE_GOOGLE_MAPS_KEY（限制 referrer）時，再在這裡延遲載入 Maps JavaScript API 畫折線與站點；
- * 開首頁不載入任何地圖程式
+ * 每個點都用「在 Google 地圖開啟」外連（https://www.google.com/maps?q=緯度,經度，免金鑰）。
+ * 站牌頁用這個；路線頁在 client/.env 有 VITE_GOOGLE_MAPS_KEY 時改用內嵌地圖 BusRouteMap.vue，沒有金鑰時才用這個
  */
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import V3Sheet from '@/components/V3Sheet.vue'
 import BusIcon from '@/components/bus/BusIcon.vue'
-
-// 預留：有金鑰時改成內嵌地圖（目前不使用）
-// eslint-disable-next-line no-unused-vars
-const MAPS_KEY = import.meta.env.VITE_GOOGLE_MAPS_KEY || ''
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },

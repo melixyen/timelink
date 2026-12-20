@@ -305,7 +305,9 @@ client/
   - `#/bus/stop/<StopUID>[?r=<RouteUID>]` 站牌頁：`public_bus_stop/station` 以範圍＋StationID 合併站牌，經過路線去重、依地理序＋路線名排序，`r` 標出剛才的路線；
     頁尾列同範圍同名但不同站位的站牌（不自動合併）；站牌實體縣市（City）和所屬機關不同時兩個都標
   - QR Code／分享、地圖、票價說明是不記 history 的 `V3Sheet`；QR 用 npm `qrcode` 在前端產生（開啟時才載入）；
-    地圖目前沒有金鑰，每個站點用「在 Google 地圖開啟」外連（預留 `VITE_GOOGLE_MAPS_KEY`）
+    路線頁的地圖（`components/bus/BusRouteMap.vue`，整頁滑出）把這條路線所有站牌用自訂標籤（站序. 站名）畫在 Google 地圖上並連線，可切換去回程都畫，
+    縮小到 15 級以下改成小圓點（起訖站與高亮站一律顯示標籤），點標記可進站牌頁；Maps JavaScript API 在打開地圖時才載入（`utils/googleMaps.js`），
+    金鑰是 `.env` 的 `VITE_GOOGLE_MAPS_KEY`，留空或載入失敗、金鑰被拒時退回每站「在 Google 地圖開啟」外連；站牌頁的地圖是外連清單
   - 名稱一律「臺」顯示成「台」（`busName()`）；縣市標籤中文用 `public_bus_route/scopes` 的名稱，其他語系用內建英文名
 - `/about` 說明：分節（快速開始、查詢條件、兩種模式、看懂結果、進階功能、資料與服務），
   左側目錄（手機改成橫向捲動）、可用關鍵字篩選並標出符合的字；`?s=<節 id>` 直接跳到那一節，可分享。

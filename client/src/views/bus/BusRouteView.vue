@@ -13,6 +13,8 @@ import V3Icon from '@/components/V3Icon.vue'
 import BusIcon from '@/components/bus/BusIcon.vue'
 import BusQrPopup from '@/components/bus/BusQrPopup.vue'
 import BusMapPopup from '@/components/bus/BusMapPopup.vue'
+import BusRouteMap from '@/components/bus/BusRouteMap.vue'
+import { hasMapsKey } from '@/utils/googleMaps'
 import V3Sheet from '@/components/V3Sheet.vue'
 import { busName, useBusStore } from '@/stores/bus'
 import { apiErrorText } from '@/utils/apiError'
@@ -178,6 +180,29 @@ const mapPoints = computed(() =>
   })),
 )
 
+// Google 地圖（有金鑰時）：目前的方向排第一，其他方向用各自的代表子路線
+const useGmap = hasMapsKey()
+const toMapStops = (s) =>
+  (s?.Stops || []).map((x, i) => ({
+    uid: x.StopUID,
+    name: busName(x.StopName) || x.StopUID,
+    seq: i + 1,
+    lat: x.Position?.Lat,
+    lon: x.Position?.Lon,
+  }))
+const mapGroups = computed(() => {
+  if (!cur.value) return []
+  const out = [{ dir: curDir.value.dir, label: t('bus.toward', { name: lastName(cur.value) }), stops: toMapStops(cur.value) }]
+  for (const g of dirs.value) {
+    if (g.dir === curDir.value.dir) continue
+    out.push({ dir: g.dir, label: t('bus.toward', { name: lastName(g.main) }), stops: toMapStops(g.main) })
+  }
+  return out
+})
+function onMapStop(uid) {
+  router.push({ path: `/bus/stop/${uid}`, query: { r: props.routeUid } })
+}
+
 function goBack() {
   if (window.history.state?.back) router.back()
   else router.push('/bus')
@@ -290,7 +315,15 @@ const qrTitle = computed(() => `${routeName.value}${curDir.value ? ' ' + t('bus.
       </template>
 
       <BusQrPopup v-model="qrOpen" :title="qrTitle" />
-      <BusMapPopup v-model="mapOpen" :title="t('bus.map.routeTitle', { name: routeName })" :points="mapPoints" />
+      <BusRouteMap
+        v-if="useGmap"
+        v-model="mapOpen"
+        :title="t('bus.map.routeTitle', { name: routeName })"
+        :groups="mapGroups"
+        :hl="hl"
+        @stop="onMapStop"
+      />
+      <BusMapPopup v-else v-model="mapOpen" :title="t('bus.map.routeTitle', { name: routeName })" :points="mapPoints" />
       <V3Sheet v-model="fareOpen" from="bottom" :title="t('bus.fare.title')">
         <div class="bus-pop">
           <p v-if="!fareText && !bufferText" class="bus-pop__text">{{ t('bus.fare.none') }}</p>
