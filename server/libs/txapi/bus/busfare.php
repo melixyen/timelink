@@ -179,7 +179,7 @@ function busFareFormatSection($scope, array $r, array $seqIdx, array &$out)
     $subUid = $scope . ($r['SubRouteID'] ?? $r['RouteID']);
     $op = (string) ($r['OperatorID'] ?? '');
     $per = null;
-    foreach ($r['SectionFares'] as $s) {
+    foreach ($r['SectionFares'] ?? [] as $s) {
         foreach ($s['Fares'] ?? [] as $f) {
             if (busFareIsFull($f)) {
                 $per = (int) $f['Price'];

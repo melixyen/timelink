@@ -37,13 +37,20 @@ const TRANSPORT_DB_FUNCS = [
 
 // 運具開放狀態檔（不進版控；admin_transport 經開放前檢查後寫入，不開放給設定管理頁直接改）：
 //   {"bus": {"open": true, "changed_at": "…", "changed_by": "…"}, "history": [{"transport", "open", "at", "by"}, …]}
-const TRANSPORT_OPEN_FILE = APP_CUSTOM_LIBS . '/txapi/transports.json';
+// 用函式不用常數：pipeline.php 只載入這個檔（不載入 config.php），定義時還沒有 APP_CUSTOM_LIBS
 const TRANSPORT_HISTORY_KEEP = 50;   // 開關紀錄保留筆數
+
+/** 開放狀態檔的路徑 */
+function transportOpenFile()
+{
+    return APP_CUSTOM_LIBS . '/txapi/transports.json';
+}
 
 /** 開放狀態檔的內容（每次重讀） */
 function transportState()
 {
-    $j = is_file(TRANSPORT_OPEN_FILE) ? json_decode((string) @file_get_contents(TRANSPORT_OPEN_FILE), true) : null;
+    $file = transportOpenFile();
+    $j = is_file($file) ? json_decode((string) @file_get_contents($file), true) : null;
     return is_array($j) ? $j : [];
 }
 
@@ -56,11 +63,12 @@ function transportSetOpen($t, $open, $by)
     $hist = $st['history'] ?? [];
     array_unshift($hist, ['transport' => $t, 'open' => (bool) $open, 'at' => $at, 'by' => $by]);
     $st['history'] = array_slice($hist, 0, TRANSPORT_HISTORY_KEEP);
-    if (!is_dir(dirname(TRANSPORT_OPEN_FILE))) {
-        @mkdir(dirname(TRANSPORT_OPEN_FILE), 0755, true);
+    $file = transportOpenFile();
+    if (!is_dir(dirname($file))) {
+        @mkdir(dirname($file), 0755, true);
     }
     $json = json_encode($st, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
-    if (@file_put_contents(TRANSPORT_OPEN_FILE, $json, LOCK_EX) !== strlen($json)) {
+    if (@file_put_contents($file, $json, LOCK_EX) !== strlen($json)) {
         throw new RuntimeException('cannot write custom/libs/txapi/transports.json');
     }
     transportOpen(null);   // 清掉這次請求的快取

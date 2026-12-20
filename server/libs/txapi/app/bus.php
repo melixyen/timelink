@@ -73,12 +73,10 @@ function appBusHhmm($v)
     return preg_match('/^(\d\d):?(\d\d)$/', $v, $m) ? $m[1] . ':' . $m[2] : ($v === '' ? null : $v);
 }
 
-/** 搜尋用的正規化：全形英數轉半形、臺→台、去空白、小寫 */
+/** 搜尋用的正規化（同 busNameNorm，建檔時 stop.name_key 用的也是它） */
 function appBusNorm($s)
 {
-    $s = mb_convert_kana((string) $s, 'as', 'UTF-8');
-    $s = str_replace('臺', '台', $s);
-    return strtolower(preg_replace('/\s+/u', '', $s));
+    return busNameNorm($s);
 }
 
 /** 相符程度：0＝完全相同、1＝開頭相同、2＝包含；不符回 null */
@@ -628,16 +626,9 @@ function appPublicBusStopSearch()
     $q = appBusQueryParam();
     $scopes = appBusScopeParam();
     $limit = appBusLimitParam();
-    $likes = array_values(array_unique([$q, str_replace('台', '臺', $q)]));
-    $cond = [];
-    $args = [];
-    foreach ($likes as $l) {
-        $cond[] = 'name_zh LIKE ?';
-        $args[] = '%' . $l . '%';
-    }
-    $cond[] = 'name_en LIKE ?';
-    $args[] = '%' . $q . '%';
-    $sql = 'SELECT * FROM stop WHERE (' . implode(' OR ', $cond) . ')';
+    // name_key 已依 busNameNorm 正規化（q 也是），LIKE 的 % _ \ 要跳脫
+    $args = ['%' . addcslashes($q, '%_\\') . '%'];
+    $sql = "SELECT * FROM stop WHERE name_key LIKE ? ESCAPE '\\'";
     if ($scopes) {
         $sql .= ' AND scope IN (' . implode(',', array_fill(0, count($scopes), '?')) . ')';
         $args = array_merge($args, $scopes);
@@ -665,10 +656,14 @@ function appPublicBusStopSearch()
     $out = [];
     foreach (array_slice($groups, 0, $limit) as $g) {
         $first = $g['stops'][0];
-        $lat = array_sum(array_column($g['stops'], 'lat')) / count($g['stops']);
-        $lon = array_sum(array_column($g['stops'], 'lon')) / count($g['stops']);
+        // 中心點只用有座標的站牌；全組都沒有座標時 Position 為 null
+        $pos = array_filter($g['stops'], function ($s) {
+            return $s['lat'] !== null && $s['lon'] !== null;
+        });
+        $position = $pos ? ['Lat' => round(array_sum(array_column($pos, 'lat')) / count($pos) / 1e5, 5),
+                            'Lon' => round(array_sum(array_column($pos, 'lon')) / count($pos) / 1e5, 5)] : null;
         $out[] = ['Scope' => $g['scope'], 'StopName' => appBusName($first['name_zh'], $first['name_en']),
-                  'Position' => ['Lat' => round($lat / 1e5, 5), 'Lon' => round($lon / 1e5, 5)],
+                  'Position' => $position,
                   'StopUIDs' => array_column($g['stops'], 'stop_uid'), 'Match' => ['exact', 'prefix', 'contains'][$g['rank']]];
     }
     appSend(['Total' => count($groups), 'Groups' => $out], ['q' => $q, 'scope' => $scopes, 'limit' => $limit]);

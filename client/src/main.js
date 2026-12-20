@@ -36,26 +36,36 @@ function hideBootMask() {
 
 /**
  * 啟動：先取得可用的運具（public_info/init，上限 config.initTimeout），存進 store 後才掛載畫面並解開載入畫面
- * （路由守衛、導航都要依運具決定）。等不到或失敗時只顯示核心運具（軌道），背景再試一次，成功就補上其他運具
+ * （路由守衛、導航都要依運具決定）。等不到或失敗時只顯示核心運具（軌道），背景再試一次，成功就補上其他運具。
+ * 任何一步出錯都照樣解開載入畫面（不讓轉圈一直停著），錯誤留在主控台
  */
 async function boot() {
   const pinia = createPinia()
   const transports = useTransportStore(pinia)
-  const first = await transports.load(config.initTimeout)
-  if (!first.ok) {
-    // 背景重試一次：逾時時原本的請求還在跑（回來就套用），它失敗才再呼叫一次；失敗時直接再呼叫一次。之後維持只有核心運具
-    const again = () => api.init().then(transports.apply).catch(() => {})
-    if (first.pending) first.pending.catch(again)
-    else again()
+  try {
+    const first = await transports.load(config.initTimeout)
+    if (!first.ok) {
+      // 背景重試一次：逾時時原本的請求還在跑（回來就套用），它失敗才再呼叫一次；失敗時直接再呼叫一次。之後維持只有核心運具
+      const again = () => api.init().then(transports.apply).catch(() => {})
+      if (first.pending) first.pending.catch(again)
+      else again()
+    }
+  } catch (e) {
+    console.error('boot: transports', e)   // 只用核心運具繼續
   }
 
-  const app = createApp(App)
-  app.use(pinia)
-  app.use(TrainUI)
-  app.use(i18n)
-  app.use(router)
-  app.mount('#app')
-  hideBootMask()
+  try {
+    const app = createApp(App)
+    app.use(pinia)
+    app.use(TrainUI)
+    app.use(i18n)
+    app.use(router)
+    app.mount('#app')
+  } catch (e) {
+    console.error('boot: mount', e)
+  } finally {
+    hideBootMask()
+  }
 
   // 多語系名稱的取用規則（日文缺名稱先退回中文等）：不擋畫面，載入後用到名稱的地方自動更新
   loadNameRules()

@@ -126,7 +126,8 @@ export default {
         const q = { transport: this.t };
         if (this.skipDiff) q.skip_diff = 1;
         const d = await api('admin_download_to_sqlite', 'build', {}, q);
-        this.note('重建完成' + (d.hint ? '：' + d.hint : ''), 'ok');
+        const notes = (d.rebuilt && d.rebuilt.notes) || [];   // 不擋換上的提醒（例如沒有座標的站牌數）
+        this.note('重建完成' + (d.hint ? '：' + d.hint : '') + (notes.length ? '（附註如下）' : ''), 'ok', notes);
       } catch (e) {
         const d = e.data || {};
         this.note(e.message + (d.hint ? '：' + d.hint : ''), 'bad', d.problems || []);

@@ -12,7 +12,7 @@
  */
 
 const BUS_DB_NAME = TRANSPORTS['bus']['db'];
-const BUS_DB_SCHEMA_VERSION = 1;   // 資料表結構或轉換規則改變時 +1，強制重建
+const BUS_DB_SCHEMA_VERSION = 2;   // 資料表結構或轉換規則改變時 +1，強制重建（2：stop.name_key）
 const BUS_DB_FAILED_FILE = SQLITE_DIR . '/' . BUS_DB_NAME . '.failed.json';
 
 /**
@@ -91,12 +91,31 @@ const BUS_DB_TABLES = [
         'index' => ['quality_flag' => 'flag', 'quality_target' => 'target']],
 ];
 
-// 建檔後的檢查：必要欄位不空（表 => 欄位）
+// 建檔時由同一列其他欄位算出的欄位（不在中間檔裡，接在 cols 後面）：表 => [欄位 => [型別, 函式（列的關聯陣列 → 值）]]
+const BUS_DB_DERIVED = [
+    'stop' => ['name_key' => ['TEXT', 'busDbStopNameKey']],
+];
+
+// 建檔後的檢查：必要欄位不空（表 => 欄位）。站牌經緯度不在這裡：沒有座標的站牌仍可查站名與路線，只在檢查結果列出筆數（busDbCheck 的 notes）
 const BUS_DB_REQUIRED = [
     'route' => ['name_zh'],
-    'stop' => ['name_zh', 'lat', 'lon'],
+    'stop' => ['name_zh'],
     'seq' => ['stop_uid'],
 ];
+
+/** 站名比對用的正規化：全形轉半形、臺→台、去掉空白、轉小寫（站牌搜尋的查詢字串用同一個函式） */
+function busNameNorm($s)
+{
+    $s = mb_convert_kana((string) $s, 'as', 'UTF-8');
+    $s = str_replace('臺', '台', $s);
+    return strtolower(preg_replace('/\s+/u', '', $s));
+}
+
+/** stop.name_key：中、英文名正規化後以換行接起來（查詢字串已去掉空白，不會跨兩個名稱相符） */
+function busDbStopNameKey(array $r)
+{
+    return busNameNorm($r['name_zh']) . "\n" . busNameNorm($r['name_en'] ?? '');
+}
 
 class BusDbIncomplete extends RuntimeException
 {
@@ -114,6 +133,9 @@ function busDbCreateSchema(SqliteDao $db)
         $cols = [];
         foreach ($d['cols'] as $c => $type) {
             $cols[] = trim($c . ' ' . $type);
+        }
+        foreach (BUS_DB_DERIVED[$t] ?? [] as $c => $def) {
+            $cols[] = $c . ' ' . $def[0];
         }
         if (!empty($d['pk'])) {
             $cols[] = 'PRIMARY KEY (' . $d['pk'] . ')';
@@ -382,6 +404,7 @@ function busDbBuild(array $opts = [])
         'db'      => BUS_DB_NAME,
         'counts'  => $counts,
         'diff'    => $checks['diff'],
+        'notes'   => $checks['notes'],
         'extract' => $extract,
         'size'    => filesize(SQLITE_DIR . '/' . BUS_DB_NAME . '.sqlite'),
         'seconds' => round(microtime(true) - $t0, 2),
@@ -426,15 +449,23 @@ function busDbWrite(array $old = null, array $opts = [], &$checks = null)
     }, ['backup' => true]);   // 換上前保留上兩份（bus_backup、bus_backup_old），可用 rollback 換回
 }
 
-/** 用中間檔的欄位寫入（欄位要和結構一致，busExtractLoad 已檢查） */
+/** 用中間檔的欄位寫入（欄位要和結構一致，busExtractLoad 已檢查）；BUS_DB_DERIVED 的欄位在這裡算出來接在後面 */
 function busDbInsertRows(SqliteDao $db, $table, array $cols, array $rows)
 {
     if (!$rows) {
         return;
     }
-    $sql = 'INSERT INTO "' . $table . '" (' . implode(', ', $cols) . ') VALUES (' . implode(', ', array_fill(0, count($cols), '?')) . ')';
+    $derived = BUS_DB_DERIVED[$table] ?? [];
+    $all = array_merge($cols, array_keys($derived));
+    $sql = 'INSERT INTO "' . $table . '" (' . implode(', ', $all) . ') VALUES (' . implode(', ', array_fill(0, count($all), '?')) . ')';
     $st = $db->pdo()->prepare($sql);
     foreach ($rows as $r) {
+        if ($derived) {
+            $assoc = array_combine($cols, $r);
+            foreach ($derived as $def) {
+                $r[] = $def[1]($assoc);
+            }
+        }
         $st->execute($r);
     }
 }
@@ -502,6 +533,11 @@ function busDbCheck(SqliteDao $db, array $counts, array $old = null, $skipDiff =
             $p[] = $what . ': ' . $n;
         }
     }
+    $notes = [];
+    $n = (int) $db->value('SELECT COUNT(*) FROM stop WHERE lat IS NULL OR lon IS NULL');
+    if ($n) {
+        $notes[] = 'stop without position: ' . $n;   // 不擋建檔：查不到附近站牌、群組中心點只用有座標的站牌
+    }
     if ($old) {
         foreach ($counts as $t => $n) {
             $o = $old[$t] ?? null;
@@ -515,7 +551,7 @@ function busDbCheck(SqliteDao $db, array $counts, array $old = null, $skipDiff =
             }
         }
     }
-    return ['problems' => $p, 'diff' => $diff];
+    return ['problems' => $p, 'notes' => $notes, 'diff' => $diff];
 }
 
 // ================================================================
@@ -555,7 +591,8 @@ function busDbBrowseDocs()
         'stop' => ['desc' => $d('stop'), 'columns' => [
             'stop_uid' => 'StopUID', 'scope' => '範圍代碼', 'stop_id' => 'StopID', 'station_id' => 'StationID（同站位的站牌相同；LIE 沒有）',
             'name_zh' => '站牌中文名', 'name_en' => '站牌英文名', 'lat' => '緯度 × 100000（整數）', 'lon' => '經度 × 100000（整數）',
-            'city' => 'LocationCityCode'],
+            'city' => 'LocationCityCode',
+            'name_key' => '搜尋用：中、英文名正規化（全形轉半形、臺→台、去空白、小寫）後以換行接起來，建檔時算出'],
             'relations' => ['scope' => ['scope', 'scope']]],
         'service' => ['desc' => $d('service'), 'columns' => [
             'service_id' => '服務日代碼（範圍:流水號；同一組 ServiceDay＋SpecialDays 共用）', 'scope' => '範圍代碼',

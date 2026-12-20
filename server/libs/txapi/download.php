@@ -1259,7 +1259,7 @@ TDX 金鑰每分鐘只有少量額度，全部項目無法一次取完，因此�
 - 一次呼叫開始超過 {$busMaxSec} 秒（`BUS_SYNC_MAX_SECONDS`）就不再開始下一項（大檔一個可能要一分鐘以上）
 - 每次請求（網址、狀態、大小、耗時、額度標頭、結果）記在 `download/tdx.bus.log.json`（保留最近 `BUS_LOG_KEEP` 筆）
 - 全部完成時建 `sqlite/bus.sqlite`：原始檔有變的範圍先抽成中間檔 `download/tdx.extract/bus/<範圍>.json`，再由全部中間檔整份重建；
-  換上前檢查範圍都在、各表筆數和現用版的落差不超過 {$busDiff}%（`BUS_BUILD_MAX_DIFF_PERCENT`）、必要欄位不空，沒過就不換上（現用的不動）。
+  換上前檢查範圍都在、各表筆數和現用版的落差不超過 {$busDiff}%（`BUS_BUILD_MAX_DIFF_PERCENT`）、必要欄位不空，沒過就不換上（現用的不動）。站牌沒有經緯度不擋換上，只在結果的 `notes` 列出筆數。
   確定資料真的大改時用 `/txapi/admin_download_to_sqlite/build?transport=bus&skip_diff=1`。建檔失敗記在 `sqlite/bus.failed.json`，
   之後資料沒再變就先用現有的、不在每次查詢重試
 

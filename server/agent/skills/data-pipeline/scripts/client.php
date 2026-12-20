@@ -53,11 +53,11 @@ class TdxSite
         $err = curl_error($ch);
         curl_close($ch);
         if ($body === false) {
-            throw new RuntimeException("連線失敗：$err（$url）");
+            throw new RuntimeException("連線失敗：{$err}（{$url}）");
         }
         $j = json_decode($body, true);
         if (!is_array($j)) {
-            throw new RuntimeException("回應不是 JSON（HTTP $code）：" . mb_substr((string) $body, 0, 200));
+            throw new RuntimeException("回應不是 JSON（HTTP {$code}）：" . mb_substr((string) $body, 0, 200));
         }
         $j['_http'] = $code;
         return $j;
@@ -106,7 +106,7 @@ function tdxDownloadFile(TdxSite $site, $key, array $params, $dest, $timeout = 6
     fclose($fh);
     if ($ok === false) {
         @unlink($part);
-        throw new RuntimeException("連線失敗：$err（$url）");
+        throw new RuntimeException("連線失敗：{$err}（{$url}）");
     }
     if ($code !== 200) {
         $body = (string) file_get_contents($part);

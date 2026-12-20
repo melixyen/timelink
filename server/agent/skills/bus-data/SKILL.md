@@ -58,7 +58,10 @@ TDX /v2/Bus/{API}/{範圍路徑}
 - 判斷「資料有沒有變」只看清單檔的 sha1 與中間檔的戳記（格式版本、抽取時間、來源 sha1），**不看檔案修改時間**（FTP 上傳通常不保留）
 - 清單檔沒有紀錄的原始檔（例如手動放進來的），建檔時補算 sha1 寫進清單檔
 - 換上前檢查：範圍都在、每個範圍都有路線、子路線、站序、站牌；必要欄位不空；站序的站牌、子路線的路線、班次的服務日與偏移樣式都對得到；
-  各表筆數和現用版的落差不超過 `BUS_BUILD_MAX_DIFF_PERCENT`（`quality` 表不比）
+  各表筆數和現用版的落差不超過 `BUS_BUILD_MAX_DIFF_PERCENT`（`quality` 表不比）。必要欄位是路線名、站名、站序的站牌（`BUS_DB_REQUIRED`）；
+  站牌沒有經緯度不擋換上，只在建檔結果的 `notes` 列出筆數
+- 站牌搜尋比對 `stop.name_key`（建檔時用 `busNameNorm` 把中、英文名正規化：全形轉半形、臺→台、去空白、小寫），查詢字串用同一個函式；
+  改正規化規則時 `BUS_DB_SCHEMA_VERSION` +1 強制重建
 - 檢查沒過、或有範圍抽取失敗：記 `sqlite/bus.failed.json`。之後的狀態和失敗時相同（資料沒再變）就先用現有的資料庫，不在每次查詢重試
 - 確定資料真的大改：`/txapi/admin_download_to_sqlite/build?transport=bus&skip_diff=1`
 - 換回上一版：`/txapi/admin_download_to_sqlite/rollback?transport=bus`；換回後不自動重建，下一次 `build` 成功才換上新版

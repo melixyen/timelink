@@ -416,7 +416,9 @@ function appPublicBusFarePair()
                     'FareStatus' => $r['status'], 'Basis' => $r['basis'] ?: null, 'Ref' => $fr['ref']];
     }
     $price = appBusFareMerge(array_column($fares, 'Price'));
-    $status = $price !== null ? 'ok' : ($statuses ? ($statuses[0] === 'ok' ? 'no_data' : $statuses[0]) : 'no_data');
+    // 查不到價格時，取第一個不是 ok 的業者狀態（各業者的狀態另外在 Calc 裡）
+    $notOk = array_values(array_diff($statuses, ['ok']));
+    $status = $price !== null ? 'ok' : ($notOk[0] ?? 'no_data');
     $end = function ($uid, $l) use ($stops) {
         $s = $stops[$uid] ?? null;
         return ['StopUID' => $uid, 'StopSequence' => $l[1], 'Variant' => $l[0], 'StopName' => $s ? appBusName($s['name_zh'], $s['name_en']) : null];
