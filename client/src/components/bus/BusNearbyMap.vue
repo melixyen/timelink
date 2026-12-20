@@ -12,22 +12,23 @@
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import V3Sheet from '@/components/V3Sheet.vue'
+import BusFullPanel from '@/components/bus/BusFullPanel.vue'
 import { busDot, busTag, loadGoogleMaps, onAuthFailure } from '@/utils/googleMaps'
 import { busName, naturalCmp, useBusStore } from '@/stores/bus'
 import { apiErrorText } from '@/utils/apiError'
 
-const props = defineProps({ modelValue: { type: Boolean, default: false } })
-const emit = defineEmits(['update:modelValue', 'stop'])
+const props = defineProps({
+  /** 地圖存在（false 時銷毀） */
+  alive: { type: Boolean, default: false },
+  /** 顯示中；進站牌頁時 alive 但不 visible，地圖原封不動藏著，回上一頁直接顯示 */
+  visible: { type: Boolean, default: false },
+})
+const emit = defineEmits(['close', 'stop'])
 const { t, locale } = useI18n()
 const bus = useBusStore()
 const route = useRoute()
 const router = useRouter()
 
-const open = computed({
-  get: () => props.modelValue,
-  set: (v) => emit('update:modelValue', v),
-})
 
 const RADII = [250, 500, 800]
 const DEFAULT_CENTER = { lat: 25.0478, lng: 121.517 } // 台北車站
@@ -51,7 +52,7 @@ function readState() {
 const viewKey = () => (point.value ? `${point.value.lat.toFixed(5)},${point.value.lng.toFixed(5)},${radius.value}` : '')
 /** 點、半徑寫回網址（replace，不多一筆瀏覽紀錄） */
 function writeState() {
-  if (!point.value || route.query.map !== 'near') return
+  if (!point.value || !props.visible || route.query.map !== 'near') return
   const lat = point.value.lat.toFixed(5)
   const lng = point.value.lng.toFixed(5)
   const r = String(radius.value)
@@ -223,7 +224,7 @@ async function init() {
   state.value = 'loading'
   try {
     G.value = await loadGoogleMaps(locale.value)
-    if (!props.modelValue) return
+    if (!props.alive) return
     await nextTick()
     if (!mapEl.value) return
     map = new G.value.Map(mapEl.value, {
@@ -273,13 +274,18 @@ function teardown() {
   if (state.value !== 'failed') state.value = 'idle'
 }
 
+// 第一次顯示時建地圖；藏起來（進站牌頁）不動；alive 變 false 才銷毀
 watch(
-  () => props.modelValue,
-  (v) => {
-    if (v) {
+  () => [props.alive, props.visible],
+  ([alive, visible]) => {
+    if (!alive) {
+      if (state.value !== 'idle' || map) teardown()
+      return
+    }
+    if (visible && !map && state.value !== 'loading') {
       readState()
       nextTick(init)
-    } else teardown()
+    }
   },
   { immediate: true },
 )
@@ -299,7 +305,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <V3Sheet v-model="open" from="right" :title="t('bus.nearby.title')">
+  <BusFullPanel :alive="alive" :visible="visible" :title="t('bus.nearby.title')" @close="emit('close')">
     <div class="bus-nb">
       <div class="bus-nb__bar">
         <div class="v3-seg bus-nb__radius" role="radiogroup" :aria-label="t('bus.nearby.radius')">
@@ -335,7 +341,7 @@ onBeforeUnmount(() => {
         </p>
       </div>
     </div>
-  </V3Sheet>
+  </BusFullPanel>
 </template>
 
 <style scoped>

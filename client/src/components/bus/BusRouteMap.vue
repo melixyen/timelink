@@ -10,14 +10,18 @@
  */
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRoute, useRouter } from 'vue-router'
 import { useBusStore } from '@/stores/bus'
-import V3Sheet from '@/components/V3Sheet.vue'
+import BusFullPanel from '@/components/bus/BusFullPanel.vue'
 import BusIcon from '@/components/bus/BusIcon.vue'
 import { gmapUrl, loadGoogleMaps, onAuthFailure } from '@/utils/googleMaps'
 
 const props = defineProps({
-  modelValue: { type: Boolean, default: false },
+  /** 地圖存在（false 時銷毀） */
+  alive: { type: Boolean, default: false },
+  /** 顯示中；進站牌頁時 alive 但不 visible，地圖原封不動藏著 */
+  visible: { type: Boolean, default: false },
+  /** 去回程都看（網址 mapAll=1，由路線頁管） */
+  all: { type: Boolean, default: false },
   title: { type: String, default: '' },
   /** [{ dir, label, stops: [{ uid, name, seq, lat, lon }] }]；第一個是目前的方向 */
   groups: { type: Array, default: () => [] },
@@ -25,24 +29,13 @@ const props = defineProps({
   /** 這張地圖的識別（路線＋子路線＋變體）：從站牌頁回來時，同一張地圖還原縮放與中心點 */
   viewKey: { type: String, default: '' },
 })
-const emit = defineEmits(['update:modelValue', 'stop'])
+const emit = defineEmits(['close', 'stop', 'update:all'])
 const { t, locale } = useI18n()
 
-const open = computed({
-  get: () => props.modelValue,
-  set: (v) => emit('update:modelValue', v),
-})
-const route = useRoute()
-const router = useRouter()
 const bus = useBusStore()
-// 去回程都看：寫在網址 mapAll=1（replace），從站牌頁回來時還原
-const showAll = computed(() => route.query.mapAll === '1')
+const showAll = computed(() => props.all)
 function setAll(v) {
-  if (v === showAll.value) return
-  const query = { ...route.query }
-  if (v) query.mapAll = '1'
-  else delete query.mapAll
-  router.replace({ path: route.path, query })
+  if (v !== showAll.value) emit('update:all', v)
 }
 const fullKey = () => `${props.viewKey}|${showAll.value ? 1 : 0}`
 const state = ref('idle') // idle | loading | ready | failed
@@ -195,7 +188,7 @@ async function init() {
   state.value = 'loading'
   try {
     G.value = await loadGoogleMaps(locale.value)
-    if (!props.modelValue) return
+    if (!props.alive) return
     await nextTick()
     if (!mapEl.value) return
     map = new G.value.Map(mapEl.value, {
@@ -233,11 +226,15 @@ function teardown() {
   if (state.value !== 'failed') state.value = 'idle'
 }
 
+// 第一次顯示時建地圖；藏起來（進站牌頁）不動；alive 變 false 才銷毀
 watch(
-  () => props.modelValue,
-  (v) => {
-    if (v) nextTick(init)
-    else teardown()
+  () => [props.alive, props.visible],
+  ([alive, visible]) => {
+    if (!alive) {
+      if (state.value !== 'idle' || map) teardown()
+      return
+    }
+    if (visible && !map && state.value !== 'loading') nextTick(init)
   },
   { immediate: true },
 )
@@ -253,7 +250,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <V3Sheet v-model="open" from="right" :title="title || t('bus.map.title')">
+  <BusFullPanel :alive="alive" :visible="visible" :title="title || t('bus.map.title')" @close="emit('close')">
     <div class="bus-gm">
       <div v-if="groups.length > 1 && state !== 'failed'" class="bus-gm__bar">
         <div class="v3-seg" role="radiogroup" :aria-label="t('bus.direction')">
@@ -291,7 +288,7 @@ onBeforeUnmount(() => {
         <train-spinner v-if="state === 'loading'" class="bus-gm__spin" :text="t('common.loading')" />
       </div>
     </div>
-  </V3Sheet>
+  </BusFullPanel>
 </template>
 
 <style scoped>

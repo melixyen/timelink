@@ -225,13 +225,19 @@ const showPad = computed(() => mode.value === 'route')
 // 地圖選站（找站牌模式；有 Google 地圖金鑰時才有）。開著時網址是 #/bus?m=stop&map=near&lat=&lng=&r=：
 // 打開是 push，點標記進站牌頁後按上一頁會回到地圖（點、半徑從網址還原），關掉是上一頁
 const canNearby = hasMapsKey()
-const nearbyOpen = computed({
-  get: () => !route.params.id && route.query.map === 'near',
-  set: (v) => {
-    if (v) openNearby()
-    else closeMapQuery(router, route, ['map', 'lat', 'lng', 'r'])
+// 地圖存在（nearAlive）：在首頁時照網址；進站牌頁、路線頁（二層）時維持原狀，地圖藏著不銷毀，回來直接顯示同一張
+const nearAlive = ref(false)
+watch(
+  () => [route.params.id, route.query.map],
+  ([id, m]) => {
+    if (!id) nearAlive.value = m === 'near'
   },
-})
+  { immediate: true },
+)
+const nearVisible = computed(() => nearAlive.value && !route.params.id)
+function closeNearby() {
+  closeMapQuery(router, route, ['map', 'lat', 'lng', 'r'])
+}
 function openNearby() {
   const query = { ...route.query, m: 'stop', map: 'near' }
   const n = bus.home.near
@@ -342,7 +348,7 @@ function routeSub(r) {
       </template>
     </section>
 
-    <BusNearbyMap v-if="canNearby" v-model="nearbyOpen" @stop="onNearbyStop" />
+    <BusNearbyMap v-if="canNearby" :alive="nearAlive" :visible="nearVisible" @close="closeNearby" @stop="onNearbyStop" />
 
     <!-- 手機：鍵盤黏在底部導覽上面，可收起 -->
     <div v-if="showPad && isMobile" ref="dockEl" class="bus-dock" :class="{ 'is-open': padOpen }">

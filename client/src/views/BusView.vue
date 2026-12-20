@@ -63,7 +63,10 @@ watch(
 <template>
   <div class="bus-shell">
     <BusHome v-show="!kind" :active="!kind" />
-    <BusRouteView v-if="kind === 'route'" :key="id" :route-uid="id" />
-    <BusStopView v-else-if="kind === 'stop'" :key="id" :stop-uid="id" />
+    <!-- 路線頁用 KeepAlive 保留（每條路線一份，最多 5 條）：進站牌頁時暫停，回上一頁是同一頁、同一張地圖 -->
+    <KeepAlive :max="5" include="BusRouteView">
+      <BusRouteView v-if="kind === 'route'" :key="id" :route-uid="id" />
+    </KeepAlive>
+    <BusStopView v-if="kind === 'stop'" :key="id" :stop-uid="id" />
   </div>
 </template>

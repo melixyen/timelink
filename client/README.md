@@ -308,7 +308,10 @@ client/
   - `#/bus/stop/<StopUID>[?r=<RouteUID>]` 站牌頁：`public_bus_stop/station` 以範圍＋StationID 合併站牌，經過路線去重、依地理序＋路線名排序，`r` 標出剛才的路線；
     頁尾列同範圍同名但不同站位的站牌（不自動合併）；站牌實體縣市（City）和所屬機關不同時兩個都標
   - 兩種地圖開著時網址帶 `map=`（路線地圖 `map=1`、`mapAll=1`；地圖選站 `map=near&lat=&lng=&r=`，點與半徑用 replace 更新）：
-    打開地圖是一次 push，從地圖點標記進站牌頁後按上一頁會回到地圖（縮放與中心點記在 store 還原），關地圖是上一頁（`utils/busMapRoute.js`）
+    打開地圖是一次 push，從地圖點標記進站牌頁後按上一頁會回到地圖，關地圖是上一頁（`utils/busMapRoute.js`）。
+    地圖面板是 `components/bus/BusFullPanel.vue`（同 V3Sheet 右側整頁，多一個藏起來的狀態）：進站牌頁時地圖只是藏起來不銷毀；
+    路線頁在 `BusView` 用 `KeepAlive` 保留（每條路線一份、最多 5 條，暫停時讀自己的網址參數），所以上一頁是同一張地圖（縮放、標記、開著的小視窗都在），
+    不重建、不重打 API；頁面真的被丟掉時才照網址參數與 store 的縮放／中心點還原。附近站位的結果另存 sessionStorage（座標＋半徑，最多 10 組）
   - QR Code／分享、票價說明是不記 history 的 `V3Sheet`；QR 用 npm `qrcode` 在前端產生（開啟時才載入）；
     路線頁的地圖（`components/bus/BusRouteMap.vue`，整頁滑出）把這條路線所有站牌用自訂標籤（站序. 站名）畫在 Google 地圖上並連線，可切換去回程都畫，
     縮小到 15 級以下改成小圓點（起訖站與高亮站一律顯示標籤），點標記可進站牌頁；Maps JavaScript API 在打開地圖時才載入（`utils/googleMaps.js`），

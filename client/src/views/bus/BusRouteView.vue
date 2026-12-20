@@ -5,8 +5,10 @@
  * - 同方向可能有多個子路線或共同經營的變體：不寫死兩組，同方向超過一組時多一排切換
  * - hl：從站牌頁點過來時高亮那一站並捲到那裡；沒帶 d 時自動選有那一站的方向
  * - 每站右邊留動態欄（本版不接動態，見 stores/busRealtime.js）
+ * - BusView 用 KeepAlive 保留這頁（每條路線一份）：進站牌頁時只是暫停，地圖藏著不銷毀，回上一頁是同一張地圖。
+ *   暫停時網址已經是站牌頁，所以這頁讀的是自己的網址參數 q（只在這頁顯示中時跟著網址更新），不會被站牌頁的參數改掉
  */
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, onDeactivated, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import V3Icon from '@/components/V3Icon.vue'
@@ -21,12 +23,31 @@ import { busName, useBusStore } from '@/stores/bus'
 import { apiErrorText } from '@/utils/apiError'
 import '@/assets/bus.css'
 
+defineOptions({ name: 'BusRouteView' })
 const props = defineProps({ routeUid: { type: String, required: true } })
 
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const bus = useBusStore()
+
+// 這頁自己的網址參數（KeepAlive 暫停時不跟著別頁的網址變）
+const isMine = () => route.params.kind === 'route' && String(route.params.id || '').toUpperCase() === props.routeUid
+const active = ref(true)
+const q = ref({ ...route.query })
+watch(
+  () => route.fullPath,
+  () => {
+    if (active.value && isMine()) q.value = { ...route.query }
+  },
+)
+onActivated(() => {
+  active.value = true
+  if (isMine()) q.value = { ...route.query }
+})
+onDeactivated(() => {
+  active.value = false
+})
 
 const data = ref(bus.peekRoute(props.routeUid) || null)
 const loading = ref(!data.value)
@@ -85,11 +106,11 @@ function mainOf(list) {
   return list.reduce((best, s) => ((s.Stops?.length || 0) > (best.Stops?.length || 0) ? s : best), list[0])
 }
 
-const hl = computed(() => String(route.query.hl || '').toUpperCase())
+const hl = computed(() => String(q.value.hl || '').toUpperCase())
 const hasStop = (s, uid) => (s.Stops || []).some((x) => x.StopUID === uid)
 
 const curDir = computed(() => {
-  const want = route.query.d !== undefined ? Number(route.query.d) : null
+  const want = q.value.d !== undefined ? Number(q.value.d) : null
   const g = dirs.value.find((x) => x.dir === want)
   if (g) return g
   if (hl.value) {
@@ -101,8 +122,8 @@ const curDir = computed(() => {
 const cur = computed(() => {
   const g = curDir.value
   if (!g) return null
-  const sub = String(route.query.sub || '').toUpperCase()
-  const v = route.query.v !== undefined ? Number(route.query.v) : null
+  const sub = String(q.value.sub || '').toUpperCase()
+  const v = q.value.v !== undefined ? Number(q.value.v) : null
   const hit = g.list.find((s) => s.SubRouteUID === sub && (v === null || s.Variant === v))
   if (hit) return hit
   if (hl.value) {
@@ -121,7 +142,7 @@ function entryLabel(s, list) {
 }
 
 function pick(dir, s) {
-  const query = { ...route.query, d: String(dir) }
+  const query = { ...q.value, d: String(dir) }
   if (s) {
     query.sub = s.SubRouteUID
     query.v = String(s.Variant)
@@ -129,7 +150,7 @@ function pick(dir, s) {
     delete query.sub
     delete query.v
   }
-  router.replace({ query })
+  router.replace({ path: route.path, query })
 }
 
 const stops = computed(() => cur.value?.Stops || [])
@@ -167,12 +188,31 @@ watch(
 // 彈出視窗（不記 history）
 const qrOpen = ref(false)
 // 地圖開著時網址帶 map=1：打開是 push，點標記進站牌頁後按上一頁會回到地圖，關掉是上一頁
-const mapOpen = computed({
-  get: () => route.query.map === '1',
-  set: (v) => {
-    if (v) router.push({ path: route.path, query: { ...route.query, map: '1' } })
-    else closeMapQuery(router, route, ['map', 'mapAll'])
+// 地圖存在（mapAlive）只在這頁顯示中時跟著網址變；進站牌頁時維持，地圖藏著，回來直接顯示同一張
+const mapAlive = ref(q.value.map === '1')
+watch(
+  () => q.value.map,
+  (m) => {
+    mapAlive.value = m === '1'
   },
+)
+const mapVisible = computed(() => mapAlive.value && active.value)
+function openMap() {
+  router.push({ path: route.path, query: { ...q.value, map: '1' } })
+}
+function closeMap() {
+  closeMapQuery(router, route, ['map', 'mapAll'])
+}
+function setMapAll(v) {
+  const query = { ...q.value }
+  if (v) query.mapAll = '1'
+  else delete query.mapAll
+  router.replace({ path: route.path, query })
+}
+// 沒有地圖金鑰時的外連清單（一般的滑出面板）
+const mapPopupOpen = computed({
+  get: () => mapVisible.value,
+  set: (v) => (v ? openMap() : closeMap()),
 })
 const fareOpen = ref(false)
 const fareText = computed(() => busName(data.value?.Fare?.TicketPriceDescription))
@@ -241,7 +281,7 @@ const qrTitle = computed(() => `${routeName.value}${curDir.value ? ' ' + t('bus.
     <template v-else-if="data">
       <div class="bus-tools">
         <button type="button" class="bus-tool" @click="qrOpen = true"><BusIcon name="qr" :size="16" />{{ t('bus.tool.qr') }}</button>
-        <button type="button" class="bus-tool" @click="mapOpen = true"><BusIcon name="map" :size="16" />{{ t('bus.tool.map') }}</button>
+        <button type="button" class="bus-tool" @click="openMap"><BusIcon name="map" :size="16" />{{ t('bus.tool.map') }}</button>
         <button type="button" class="bus-tool" @click="fareOpen = true"><BusIcon name="ticket" :size="16" />{{ t('bus.tool.fare') }}</button>
       </div>
 
@@ -325,14 +365,18 @@ const qrTitle = computed(() => `${routeName.value}${curDir.value ? ' ' + t('bus.
       <BusQrPopup v-model="qrOpen" :title="qrTitle" />
       <BusRouteMap
         v-if="useGmap"
-        v-model="mapOpen"
+        :alive="mapAlive"
+        :visible="mapVisible"
+        :all="q.mapAll === '1'"
+        @close="closeMap"
+        @update:all="setMapAll"
         :title="t('bus.map.routeTitle', { name: routeName })"
         :groups="mapGroups"
         :hl="hl"
         :view-key="cur ? `${routeUid}|${entryKey(cur)}` : routeUid"
         @stop="onMapStop"
       />
-      <BusMapPopup v-else v-model="mapOpen" :title="t('bus.map.routeTitle', { name: routeName })" :points="mapPoints" />
+      <BusMapPopup v-else v-model="mapPopupOpen" :title="t('bus.map.routeTitle', { name: routeName })" :points="mapPoints" />
       <V3Sheet v-model="fareOpen" from="bottom" :title="t('bus.fare.title')">
         <div class="bus-pop">
           <p v-if="!fareText && !bufferText" class="bus-pop__text">{{ t('bus.fare.none') }}</p>
