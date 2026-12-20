@@ -15,6 +15,7 @@ import BusQrPopup from '@/components/bus/BusQrPopup.vue'
 import BusMapPopup from '@/components/bus/BusMapPopup.vue'
 import BusRouteMap from '@/components/bus/BusRouteMap.vue'
 import { hasMapsKey } from '@/utils/googleMaps'
+import { closeMapQuery } from '@/utils/busMapRoute'
 import V3Sheet from '@/components/V3Sheet.vue'
 import { busName, useBusStore } from '@/stores/bus'
 import { apiErrorText } from '@/utils/apiError'
@@ -165,7 +166,14 @@ watch(
 
 // 彈出視窗（不記 history）
 const qrOpen = ref(false)
-const mapOpen = ref(false)
+// 地圖開著時網址帶 map=1：打開是 push，點標記進站牌頁後按上一頁會回到地圖，關掉是上一頁
+const mapOpen = computed({
+  get: () => route.query.map === '1',
+  set: (v) => {
+    if (v) router.push({ path: route.path, query: { ...route.query, map: '1' } })
+    else closeMapQuery(router, route, ['map', 'mapAll'])
+  },
+})
 const fareOpen = ref(false)
 const fareText = computed(() => busName(data.value?.Fare?.TicketPriceDescription))
 const bufferText = computed(() => busName(data.value?.Fare?.FareBufferZoneDescription))
@@ -321,6 +329,7 @@ const qrTitle = computed(() => `${routeName.value}${curDir.value ? ' ' + t('bus.
         :title="t('bus.map.routeTitle', { name: routeName })"
         :groups="mapGroups"
         :hl="hl"
+        :view-key="cur ? `${routeUid}|${entryKey(cur)}` : routeUid"
         @stop="onMapStop"
       />
       <BusMapPopup v-else v-model="mapOpen" :title="t('bus.map.routeTitle', { name: routeName })" :points="mapPoints" />

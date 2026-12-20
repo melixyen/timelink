@@ -10,6 +10,8 @@
  */
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRoute, useRouter } from 'vue-router'
+import { useBusStore } from '@/stores/bus'
 import V3Sheet from '@/components/V3Sheet.vue'
 import BusIcon from '@/components/bus/BusIcon.vue'
 import { gmapUrl, loadGoogleMaps, onAuthFailure } from '@/utils/googleMaps'
@@ -20,6 +22,8 @@ const props = defineProps({
   /** [{ dir, label, stops: [{ uid, name, seq, lat, lon }] }]；第一個是目前的方向 */
   groups: { type: Array, default: () => [] },
   hl: { type: String, default: '' },
+  /** 這張地圖的識別（路線＋子路線＋變體）：從站牌頁回來時，同一張地圖還原縮放與中心點 */
+  viewKey: { type: String, default: '' },
 })
 const emit = defineEmits(['update:modelValue', 'stop'])
 const { t, locale } = useI18n()
@@ -28,7 +32,19 @@ const open = computed({
   get: () => props.modelValue,
   set: (v) => emit('update:modelValue', v),
 })
-const showAll = ref(false)
+const route = useRoute()
+const router = useRouter()
+const bus = useBusStore()
+// 去回程都看：寫在網址 mapAll=1（replace），從站牌頁回來時還原
+const showAll = computed(() => route.query.mapAll === '1')
+function setAll(v) {
+  if (v === showAll.value) return
+  const query = { ...route.query }
+  if (v) query.mapAll = '1'
+  else delete query.mapAll
+  router.replace({ path: route.path, query })
+}
+const fullKey = () => `${props.viewKey}|${showAll.value ? 1 : 0}`
 const state = ref('idle') // idle | loading | ready | failed
 const failReason = ref('') // 失敗原因（畫面上小字顯示，方便回報）
 const mapEl = ref(null)
@@ -37,6 +53,7 @@ let map = null
 let overlays = []
 let info = null
 let zoomListener = null
+let idleListener = null
 
 const COLORS = ['#1767d1', '#c0392b']
 const TAG_ZOOM = 15
@@ -110,10 +127,8 @@ function openInfo(m) {
   const btn = document.createElement('button')
   btn.type = 'button'
   btn.textContent = t('bus.map.stopRoutes')
-  btn.addEventListener('click', () => {
-    open.value = false
-    emit('stop', d.uid)
-  })
+  // 直接進站牌頁（push）；地圖這一筆留在瀏覽紀錄裡，上一頁會回到地圖
+  btn.addEventListener('click', () => emit('stop', d.uid))
   const a = document.createElement('a')
   a.href = gmapUrl(d.lat, d.lon)
   a.target = '_blank'
@@ -124,7 +139,7 @@ function openInfo(m) {
   info.open({ map, anchor: m })
 }
 
-function draw() {
+function draw(restore = false) {
   if (!map || !G.value) return
   clear()
   const { Marker, Polyline, LatLngBounds } = G.value
@@ -161,7 +176,11 @@ function draw() {
       if (isHl) hlPos = { lat: s.lat, lng: s.lon }
     })
   })
-  if (hlPos) {
+  const v = bus.home.routeView
+  if (restore && v && v.key === fullKey()) {
+    map.setCenter({ lat: v.lat, lng: v.lng })
+    map.setZoom(v.zoom)
+  } else if (hlPos) {
     map.setCenter(hlPos)
     map.setZoom(16)
   } else if (!bounds.isEmpty()) {
@@ -190,8 +209,12 @@ async function init() {
     })
     info = new G.value.InfoWindow()
     zoomListener = map.addListener('zoom_changed', restyle)
+    idleListener = map.addListener('idle', () => {
+      const c = map?.getCenter()
+      if (c) bus.home.routeView = { key: fullKey(), lat: c.lat(), lng: c.lng(), zoom: map.getZoom() }
+    })
     state.value = 'ready'
-    draw()
+    draw(true)
   } catch (e) {
     console.error('[bus map]', e)
     failReason.value = String(e?.message || e || 'error')
@@ -203,6 +226,8 @@ function teardown() {
   clear()
   zoomListener?.remove()
   zoomListener = null
+  idleListener?.remove()
+  idleListener = null
   map = null
   info = null
   if (state.value !== 'failed') state.value = 'idle'
@@ -232,10 +257,10 @@ onBeforeUnmount(() => {
     <div class="bus-gm">
       <div v-if="groups.length > 1 && state !== 'failed'" class="bus-gm__bar">
         <div class="v3-seg" role="radiogroup" :aria-label="t('bus.direction')">
-          <button type="button" role="radio" :class="{ 'is-on': !showAll }" :aria-checked="!showAll ? 'true' : 'false'" @click="showAll = false">
+          <button type="button" role="radio" :class="{ 'is-on': !showAll }" :aria-checked="!showAll ? 'true' : 'false'" @click="setAll(false)">
             {{ groups[0].label }}
           </button>
-          <button type="button" role="radio" :class="{ 'is-on': showAll }" :aria-checked="showAll ? 'true' : 'false'" @click="showAll = true">
+          <button type="button" role="radio" :class="{ 'is-on': showAll }" :aria-checked="showAll ? 'true' : 'false'" @click="setAll(true)">
             {{ t('bus.map.both') }}
           </button>
         </div>

@@ -117,7 +117,8 @@ export const useBusStore = defineStore('bus', () => {
   }
 
   // 首頁的查詢狀態（離開首頁再回來時保留）
-  const home = ref({ mode: 'route', q: '', near: null }) // near：地圖選站上次的點與半徑 { lat, lng, radius }
+  // near：地圖選站上次的點與半徑 { lat, lng, radius }；nearView、routeView：地圖的中心與縮放（從站牌頁回到地圖時還原）
+  const home = ref({ mode: 'route', q: '', near: null, nearView: null, routeView: null })
 
   const routeSearch = makeCache((q) => api.busRouteSearch(q, 100))
   const stopSearch = makeCache((q) => api.busStopSearch(q, 100))
