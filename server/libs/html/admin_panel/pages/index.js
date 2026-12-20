@@ -6,6 +6,7 @@ import { SetupChecklist } from '../ui/checklist.js';
 const DESC = {
   finder: 'finder 各查詢功能、依賴的資料表與資料是否最新',
   try: '在面板輸入參數測試 finder 查詢',
+  data: '各運具的下載檔案、同步、資料庫重建與換回、對外開放與關閉',
   traffic: '各 IP 的請求頻率與總量，封鎖或解鎖 IP',
   accounts: '帳號、角色與權限、登入紀錄、PAT',
   settings: '檢視與編輯設定、整包下載 custom/'

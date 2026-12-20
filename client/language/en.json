@@ -316,6 +316,7 @@
   "error.code.42902": "Too many searches (up to {limit} per hour). Please try again in {retry} seconds.",
   "error.code.42904": "{feature}: up to {times} runs per {seconds} seconds. Please try again in {retry} seconds.",
   "error.code.50320": "Offline data is not ready yet",
+  "error.code.50321": "This transport mode is not available yet",
   "error.network": "Cannot connect to the search service",
   "error.http": "The search service returned an error (HTTP {status})",
   "error.unknown": "An error occurred in the search service",

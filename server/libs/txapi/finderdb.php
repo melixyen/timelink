@@ -1,11 +1,15 @@
 <?php
 /**
- * finder 資料庫：把 download/tdx/ 的 JSON 轉成 SQLite（sqlite/finder.sqlite，經 libs/sqlite.php 的 SqliteDao 存取）。
+ * 鐵路離線資料庫（finder 資料庫）：把 download/tdx/ 的鐵路 JSON 轉成 SQLite（sqlite/rail.sqlite，經 libs/sqlite.php 的 SqliteDao 存取）。
+ * 資料庫名稱取自運具對照表 TRANSPORTS['rail']['db']（transport.php）；舊名 finder.sqlite 第一次載入時自動改名（finderDbMigrateName）。
  *
  * /txapi/finder 只從這個資料庫查詢，不讀 JSON、不在記憶體裡建大型索引。
  *
- *   /txapi/admin_download_to_sqlite/build   重建（後臺寫入權限）：先檢查下載資料是否完整，完整才整份重建（取代舊檔）
- *   /txapi/admin_download_to_sqlite[/status] 狀態（讀取權限）
+ *   /txapi/admin_download_to_sqlite/build?transport=rail      重建（後臺寫入權限）：先檢查下載資料是否完整，完整才整份重建（取代舊檔）；
+ *                                                            換上前保留上兩份（rail_backup、rail_backup_old）
+ *   /txapi/admin_download_to_sqlite/status?transport=rail     狀態（讀取權限），含備份
+ *   /txapi/admin_download_to_sqlite/rollback?transport=rail   換回上一版（寫入權限）：rail_backup 換成現用的；
+ *                                                            之後來源檔有變也不自動重建，直到下一次 build
  *
  * 其他觸發時機：
  *   - /txapi/finder 每個 func 執行前檢查它用到的資料表是否已是最新，不是就先重建再查詢
@@ -15,7 +19,8 @@
  * 來源檔的 mtime 或大小改變就視為過期。下載資料不完整時一律不寫入，回報缺少的 path。
  */
 
-const FINDERDB_NAME = 'finder';
+const FINDERDB_NAME = TRANSPORTS['rail']['db'];
+const FINDERDB_OLD_NAME = 'finder';   // 改名前的資料庫名稱（finderDbMigrateName）
 const FINDERDB_SCHEMA_VERSION = 11;   // 資料表結構或轉換規則改變時 +1，強制重建
 
 const FINDERDB_METRO_SYSTEMS = ['TRTC', 'NTMC', 'NTDLRT', 'NTALRT', 'KRTC', 'KLRT', 'TYMC', 'TMRT'];
@@ -407,7 +412,7 @@ function finderDbFile($path)
 function finderDbMissing()
 {
     $missing = [];
-    foreach (downloadCatalog('tdx') as $path => $cfg) {
+    foreach (downloadCatalog('tdx', ['rail']) as $path => $cfg) {
         $f = finderDbFile($path);
         if (!is_file($f)) {
             $missing[] = ['path' => $path, 'reason' => 'not downloaded'];
@@ -438,7 +443,10 @@ function finderDbStatus(array $tables = null, $withCounts = false)
     $defs = finderDbTables();
     $tables = $tables ?? array_keys($defs);
     $out = ['db' => FINDERDB_NAME, 'exists' => SqliteDao::exists(FINDERDB_NAME), 'fresh' => false, 'schema' => null,
-            'built_at' => null, 'size' => null, 'stale' => []];
+            'built_at' => null, 'size' => null, 'stale' => [], 'pinned' => SqliteDao::pinned(FINDERDB_NAME)];
+    if ($withCounts) {
+        $out['backups'] = SqliteDao::backups(FINDERDB_NAME);
+    }
     if (!$out['exists']) {
         foreach ($tables as $t) {
             $out['stale'][$t] = 'database not built';
@@ -491,27 +499,91 @@ function finderDbStatus(array $tables = null, $withCounts = false)
 }
 
 /**
+ * 鐵路下載同步進行中嗎（download/tdx.rail.syncing：分批 sync、mirror 還沒做完）。
+ * 這段期間 download/tdx/ 裡新舊檔案混在一起，用它重建會得到新舊混雜的資料庫（還會把備份輪替掉），所以查詢先用現有的資料庫
+ */
+function finderDbSyncing()
+{
+    return function_exists('downloadSyncRunning') && downloadSyncRunning('tdx', 'rail');
+}
+
+/**
+ * 不必重建嗎：最新；或過期原因都只是來源檔有變，而且「已換回上一版（rollback）」或「下載同步進行中」
+ * （資料庫照常可用，等手動 build 或同步完成；結構版本改了、缺表、沒有資料庫時仍要重建）
+ */
+function finderDbUsable(array $status)
+{
+    if ($status['fresh']) {
+        return true;
+    }
+    if (!$status['exists'] || (!$status['pinned'] && !finderDbSyncing())) {
+        return false;
+    }
+    foreach ($status['stale'] as $reason) {
+        if (strncmp($reason, 'source changed', 14) !== 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
  * 確保 $tables 是最新：過期就整份重建（資料不完整時丟 FinderDbIncomplete）。
- * 回傳 ['rebuilt' => bool, 'report' => 重建報告|null]
+ * 已換回上一版（rollback）或下載同步進行中時，不因來源檔有變而重建（見 finderDbUsable）：
+ * 同步完成時（sync 的 done、mirror --build）先刪標記再呼叫這裡，就會用完整的新資料重建一次。
+ * 回傳 ['rebuilt' => bool, 'report' => 重建報告|null, 'pinned' => 換回紀錄|null, 'deferred' => 因同步進行中而延後重建]
  */
 function finderDbEnsure(array $tables = null)
 {
-    if (finderDbStatus($tables)['fresh']) {
-        return ['rebuilt' => false, 'report' => null];
+    $kept = function (array $st) {
+        return ['rebuilt' => false, 'report' => null, 'pinned' => $st['pinned'], 'deferred' => !$st['fresh'] && !$st['pinned']];
+    };
+    $st = finderDbStatus($tables);
+    if (finderDbUsable($st)) {
+        return $kept($st);
     }
-    return SqliteDao::lock(FINDERDB_NAME, function () use ($tables) {
+    return SqliteDao::lock(FINDERDB_NAME, function () use ($tables, $kept) {
         // 等鎖期間可能已由其他請求重建完成
-        if (finderDbStatus($tables)['fresh']) {
-            return ['rebuilt' => false, 'report' => null];
+        $st = finderDbStatus($tables);
+        if (finderDbUsable($st)) {
+            return $kept($st);
         }
-        return ['rebuilt' => true, 'report' => finderDbBuild()];
+        return ['rebuilt' => true, 'report' => finderDbBuild(), 'pinned' => null, 'deferred' => false];
     });
 }
+
+/**
+ * 一次性遷移：資料庫由 sqlite/finder.sqlite 改名為 sqlite/rail.sqlite（2026-12，運具分開）。
+ * 找不到新名稱但有舊檔時直接改名（內容與 _built_at 不變，鐵路快取不會失效），順手刪掉舊的鎖檔與同步標記。
+ * 確認各主機都換過後拿掉這段（DEV_SPEC_BUS_INITIAL 第 4.2 節）
+ */
+function finderDbMigrateName()
+{
+    $new = SQLITE_DIR . '/' . FINDERDB_NAME . '.sqlite';
+    $old = SQLITE_DIR . '/' . FINDERDB_OLD_NAME . '.sqlite';
+    if (is_file($new) || !is_file($old)) {
+        return;
+    }
+    SqliteDao::lock(FINDERDB_NAME, function () use ($new, $old) {
+        clearstatcache();
+        if (!is_file($new) && is_file($old) && @rename($old, $new)) {
+            foreach (['-journal', '-wal', '-shm'] as $sfx) {
+                if (is_file($old . $sfx)) {
+                    @rename($old . $sfx, $new . $sfx);
+                }
+            }
+            @unlink(SQLITE_DIR . '/' . FINDERDB_OLD_NAME . '.lock');
+            @unlink(DOWNLOAD_DIR . '/tdx.syncing');   // 舊的同步標記（現在是 tdx.<transport>.syncing）
+            error_log('[finderdb] sqlite/' . FINDERDB_OLD_NAME . '.sqlite 已改名為 ' . FINDERDB_NAME . '.sqlite');
+        }
+    });
+}
+finderDbMigrateName();
 
 // ================================================================
 // 重建
 
-/** 整份重建。資料不完整時丟 FinderDbIncomplete，不動現有資料庫。回傳報告 */
+/** 整份重建。資料不完整時丟 FinderDbIncomplete，不動現有資料庫。換上新版時保留上兩份、清掉換回紀錄。回傳報告 */
 function finderDbBuild()
 {
     $missing = finderDbMissing();
@@ -570,7 +642,7 @@ function finderDbBuild()
         }
         $db->exec('ANALYZE');
         return $counts;
-    });
+    }, ['backup' => true]);   // 換上前保留上兩份（rail_backup、rail_backup_old），可用 rollback 換回
     clearstatcache();
     return [
         'filled'  => ['travel' => $GLOBALS['FINDERDB_TRAVEL_FILLED'] ?? [], 'timetable' => $GLOBALS['FINDERDB_TIMETABLE_FILLED'] ?? []],
@@ -2082,30 +2154,91 @@ function finderDbBuildMetro(SqliteDao $db)
 }
 
 // ================================================================
-// /txapi/admin_download_to_sqlite（路由權限 admin_download_to_sqlite）
+// /txapi/admin_download_to_sqlite（路由權限 admin_download_to_sqlite；各運具共用，transport 必帶）
 
+/**
+ *   func=status    狀態（讀取）：資料庫是否最新、各表筆數、備份、換回紀錄
+ *   func=build     整份重建（寫入）：保留上兩份後換上新版；skip_diff=1 時公車不做筆數落差檢查（確定資料大改時）
+ *   func=rollback  換回上一版（寫入）：<db>_backup 換成現用的，現用的變成 <db>_backup；一次只能指定一個運具（不接受 all）；
+ *                  備份的 schema_version 和現在的程式不同時回 409（TRANSPORT_DB_SCHEMA）
+ * 帶一個運具時回應格式與重構前相同（status、rebuilt 是該運具的）；transport=all 時 status、rebuilt 依運具分開
+ */
 function actionAdminDownloadToSqlite()
 {
     header('Cache-Control: no-store');
     $func = strtolower(trim((string) ($_GET['func'] ?? 'status')));
-    if ($func === 'status' || $func === '') {
-        adminRequire('admin_download_to_sqlite', 'read');
-        sendJson(200, ['ok' => true, 'action' => 'admin_download_to_sqlite', 'func' => 'status', 'status' => finderDbStatus(null, true)]);
+    $funcs = ['status', 'build', 'rollback'];
+    if ($func === '') {
+        $func = 'status';
     }
-    if ($func !== 'build') {
-        sendJson(400, ['ok' => false, 'error' => 'Unknown func: ' . $func, 'funcs' => ['status', 'build']]);
+    if (!in_array($func, $funcs, true)) {
+        sendJson(400, ['ok' => false, 'error' => 'Unknown func: ' . $func, 'funcs' => $funcs]);
     }
-    adminRequire('admin_download_to_sqlite', 'write');
-    try {
-        $report = SqliteDao::lock(FINDERDB_NAME, function () {
-            return finderDbBuild();
-        });
-    } catch (FinderDbIncomplete $e) {
-        sendJson(409, ['ok' => false, 'action' => 'admin_download_to_sqlite', 'error' => $e->getMessage(),
-                       'missing' => $e->missing, 'hint' => 'Run /txapi/admin_download/sync?service=tdx until done, then retry']);
-    } catch (Throwable $e) {
-        sendJson(500, ['ok' => false, 'action' => 'admin_download_to_sqlite', 'error' => $e->getMessage()]);
+    adminRequire('admin_download_to_sqlite', $func === 'status' ? 'read' : 'write');
+    $transports = transportParam($func !== 'rollback');
+    $raw = transportParamRaw();
+    $one = $raw !== TRANSPORT_ALL;
+    $base = ['action' => 'admin_download_to_sqlite', 'func' => $func, 'transport' => $raw];
+    $status = function () use ($transports, $one) {
+        $s = [];
+        foreach ($transports as $t) {
+            $s[$t] = transportDbCall($t, 'status', [null, true]);
+        }
+        return $one ? $s[$transports[0]] : $s;
+    };
+
+    if ($func === 'status') {
+        sendJson(200, ['ok' => true] + $base + ['status' => $status()]);
     }
-    sendJson(200, ['ok' => true, 'action' => 'admin_download_to_sqlite', 'func' => 'build', 'rebuilt' => $report, 'status' => finderDbStatus(null, true),
-                   'next' => '轉乘群組、連結與里程會在下一次查詢時依新資料自動重建；要立刻重建並檢查新偵測到的連結，跑 /txapi/admin_transfer/build_groups（或 pipeline.php groups）']);
+
+    if ($func === 'rollback') {
+        $t = $transports[0];
+        try {
+            $pin = SqliteDao::lock(transportDbName($t), function () use ($t) {
+                // 備份是舊版結構時不換回：欄位對不上現在的程式，換上去查詢會出錯，換回後又不會自動重建
+                $name = transportDbName($t) . SqliteDao::BACKUP_SUFFIX;
+                $want = constant(TRANSPORT_DB_SCHEMA[$t]);
+                if (SqliteDao::exists($name)) {   // 沒有備份時由 SqliteDao::rollback 回報
+                    $b = SqliteDao::open($name, ['readonly' => true]);
+                    $have = $b->meta('schema_version');
+                    $b->close();
+                    if ($have === null || (string) $have !== (string) $want) {   // 沒記版本（未知結構）也不換回
+                        throw new RuntimeException('Backup ' . $name . ' has schema version ' . ($have ?? 'unknown') . ' but the current code needs ' . $want
+                            . '; it cannot be used. Rebuild instead: /txapi/admin_download_to_sqlite/build?transport=' . $t);
+                    }
+                }
+                return SqliteDao::rollback(transportDbName($t));
+            });
+        } catch (Throwable $e) {
+            sendJson(409, ['ok' => false] + $base + ['error' => $e->getMessage()]);
+        }
+        sendJson(200, ['ok' => true] + $base + ['rolled_back' => $pin, 'status' => $status(),
+                       'next' => '現用的是上一版；來源檔有變也不會自動重建，修好資料後呼叫 /txapi/admin_download_to_sqlite/build?transport=' . $t
+                                 . ' 換上新版（再 rollback 一次可換回剛才那一版）'
+                                 . ($t === 'rail' ? '。轉乘群組、連結與里程不跟著換回（歷史版本見 /txapi/admin_transfer/history）' : '')]);
+    }
+
+    $reports = [];
+    $errors = [];
+    foreach ($transports as $t) {
+        try {
+            $reports[$t] = SqliteDao::lock(transportDbName($t), function () use ($t) {
+                return transportDbCall($t, 'build', $t === 'bus' && !empty($_GET['skip_diff']) ? [['skip_diff' => true]] : []);
+            });
+        } catch (Throwable $e) {
+            $errors[$t] = ['error' => $e->getMessage()] + (isset($e->missing) ? ['missing' => $e->missing,
+                          'hint' => 'Run /txapi/admin_download/sync?service=tdx&transport=' . $t . ' until done, then retry'] : [])
+                        + (isset($e->problems) ? ['problems' => $e->problems,
+                          'hint' => '檢查沒過，現用的不動；確定資料真的大改時加 skip_diff=1 重建'] : []);
+        }
+    }
+    if ($errors) {
+        $code = count(array_filter($errors, function ($e) { return isset($e['missing']); })) === count($errors) ? 409 : 500;
+        sendJson($code, ['ok' => false] + $base + ($one ? $errors[$transports[0]] : ['errors' => $errors, 'rebuilt' => $reports]));
+    }
+    $out = ['ok' => true] + $base + ['rebuilt' => $one ? $reports[$transports[0]] : $reports, 'status' => $status()];
+    if (in_array('rail', $transports, true)) {
+        $out['next'] = '轉乘群組、連結與里程會在下一次查詢時依新資料自動重建；要立刻重建並檢查新偵測到的連結，跑 /txapi/admin_transfer/build_groups（或 pipeline.php groups）';
+    }
+    sendJson(200, $out);
 }

@@ -27,7 +27,7 @@ libs/html/panel/
     ├── index.js      總覽：服務狀態、TDX 流量、快取用量
     ├── cache.js      快取統計：各模式容量與命中、快取時間設定
     ├── list.js       快取清單：搜尋、篩選、排序
-    └── download.js   下載狀態：/txapi/download 各檔案的存檔、需要更新、適用期間，以及轉入 SQLite 的狀態
+    └── download.js   下載狀態：運具分頁（?transport=）；/txapi/download 各檔案的存檔、需要更新、適用期間，轉入 SQLite 的狀態與是否對外開放；公車另列各範圍的資料版本
 ```
 
 ## 新增一頁

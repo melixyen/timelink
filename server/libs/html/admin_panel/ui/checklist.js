@@ -6,7 +6,8 @@ const STATUS = {
   ok:   { tone: 'ok',   label: '完成' },
   todo: { tone: 'bad',  label: '待處理' },
   warn: { tone: 'warn', label: '建議' },
-  wait: { tone: '',     label: '等前一步' }
+  wait: { tone: '',     label: '等前一步' },
+  optional: { tone: '', label: '選用' }   // 非核心運具（公車…）：沒做不算未完成
 };
 
 export const SetupChecklist = {
@@ -23,7 +24,7 @@ export const SetupChecklist = {
 .ck-no.warn { background: var(--warn-bg); color: var(--warn); }
 .ck-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .ck-head b { font-size: 15px; }
-.ck-item.wait .ck-head b { color: var(--muted); }
+.ck-item.wait .ck-head b, .ck-item.optional .ck-head b { color: var(--muted); }
 .ck-detail { font-size: 13px; color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; }
 .ck-acts { display: grid; gap: 6px; margin-top: 8px; }
 .ck-acts a.btn { justify-self: start; display: inline-flex; align-items: center; min-height: 36px; padding: 6px 12px;
@@ -59,9 +60,10 @@ export const SetupChecklist = {
       <Chip v-if="d.count.todo" tone="bad">待處理 {{ d.count.todo }}</Chip>
       <Chip v-if="d.count.warn" tone="warn">建議 {{ d.count.warn }}</Chip>
       <Chip v-if="d.count.wait">等前一步 {{ d.count.wait }}</Chip>
+      <Chip v-if="d.count.optional">選用 {{ d.count.optional }}</Chip>
       <button v-if="d.done" type="button" style="margin-left:auto;min-height:32px;padding:4px 10px" @click="open = !open">{{ open ? '收合' : '展開' }}</button>
     </div>
-    <p v-if="d.done && !open" class="small muted" style="margin:8px 0 0">必要的步驟都完成了{{ d.count.warn ? '，還有建議項目可以處理' : '' }}。</p>
+    <p v-if="d.done && !open" class="small muted" style="margin:8px 0 0">必要的步驟都完成了{{ d.count.warn ? '，還有建議項目可以處理' : '' }}{{ d.count.optional ? '；選用項目（' + d.count.optional + '）要提供該運具時再做' : '' }}。</p>
     <div v-if="show" style="margin-top:6px">
       <div v-for="(it, i) in list" :key="it.key" class="ck-item" :class="it.status">
         <div class="ck-no" :class="it.status">{{ it.status === 'ok' ? '✓' : i + 1 }}</div>

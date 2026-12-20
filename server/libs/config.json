@@ -111,8 +111,8 @@
         "QUERY_MIRROR_IP_TIMES": {
             "group": "查詢限制",
             "level": "public",
-            "default": 200,
-            "desc": "admin_download/mirror 同一 IP 在 QUERY_MIRROR_IP_SECONDS 秒的時間窗內最多呼叫幾次（清單 1 次＋每個檔案 1 次；全新環境同步一次約 60 次）。0＝不限制"
+            "default": 400,
+            "desc": "admin_download/mirror 同一 IP 在 QUERY_MIRROR_IP_SECONDS 秒的時間窗內最多呼叫幾次（清單 1 次＋每個檔案 1 次；全新環境同步一次＝各運具下載清單的檔案數＋清單次數，公車加入後原始檔、中間檔都要算）。0＝不限制"
         },
         "QUERY_DOWNLOAD_IP_SECONDS": {
             "group": "查詢限制",
@@ -124,7 +124,7 @@
             "group": "查詢限制",
             "level": "public",
             "default": 200,
-            "desc": "download/download 同一 IP 在 QUERY_DOWNLOAD_IP_SECONDS 秒的時間窗內最多下載幾次（每個檔案 1 次；整批下載一次約 60 次）。0＝不限制"
+            "desc": "download/download 同一 IP 在 QUERY_DOWNLOAD_IP_SECONDS 秒的時間窗內最多下載幾次（每個檔案 1 次；整批下載一次＝下載清單的檔案數）。0＝不限制"
         },
         "QUERY_MAX_RANGE_MINUTES": {
             "group": "查詢限制",
@@ -221,6 +221,30 @@
             "level": "public",
             "default": 50,
             "desc": "public_station/search 的 limit 上限"
+        },
+        "APP_BUS_SEARCH_LIMIT_DEFAULT": {
+            "group": "查詢限制",
+            "level": "public",
+            "default": 20,
+            "desc": "public_bus_route/search、public_bus_stop/search、public_bus_stop/nearby 沒給 limit 時回幾筆"
+        },
+        "APP_BUS_SEARCH_LIMIT_MAX": {
+            "group": "查詢限制",
+            "level": "public",
+            "default": 100,
+            "desc": "public_bus_route/search、public_bus_stop/search、public_bus_stop/nearby 的 limit 上限"
+        },
+        "APP_BUS_NEARBY_RADIUS_DEFAULT": {
+            "group": "查詢限制",
+            "level": "public",
+            "default": 300,
+            "desc": "public_bus_stop/nearby 沒給 radius 時的半徑（公尺）"
+        },
+        "APP_BUS_NEARBY_RADIUS_MAX": {
+            "group": "查詢限制",
+            "level": "public",
+            "default": 1000,
+            "desc": "public_bus_stop/nearby 的 radius 上限（公尺）"
         },
         "APP_MAX_TRANSFERS_MAX": {
             "group": "查詢限制",
@@ -423,6 +447,12 @@
             "default": 300,
             "desc": "重建 finder 資料庫的 PHP 執行時間上限（秒）"
         },
+        "TIME_LIMIT_BUS_BUILD": {
+            "group": "連線與執行時間",
+            "level": "public",
+            "default": 600,
+            "desc": "重建公車離線資料庫（含抽取中間檔）的 PHP 執行時間上限（秒）"
+        },
         "DOWNLOAD_MAX_PER_MINUTE": {
             "group": "TDX 呼叫",
             "level": "public",
@@ -439,13 +469,43 @@
             "group": "TDX 呼叫",
             "level": "admin",
             "default": 3600,
-            "desc": "離線資料同步進行中的標記（download/tdx.syncing）多久沒更新就視為同步已放棄（秒）。標記有效時查詢不自動重建轉乘群組，避免用新舊混雜的資料重建；同步完成時會自動重建"
+            "desc": "離線資料同步進行中的標記（download/tdx.<transport>.syncing，每個運具一個）多久沒更新就視為同步已放棄（秒）。標記有效時查詢不自動重建離線資料庫與轉乘群組（先用現有的），避免用新舊混雜的資料重建；同步完成時會自動重建"
         },
         "DOWNLOAD_MAX_AGE": {
             "group": "TDX 呼叫",
             "level": "public",
             "default": 604800,
             "desc": "離線資料檔超過幾秒算過期、要重新下載（預設 7 天）"
+        },
+        "BUS_SYNC_MAX_SECONDS": {
+            "group": "TDX 呼叫",
+            "level": "public",
+            "default": 90,
+            "desc": "公車同步（admin_download/sync）一次呼叫開始超過幾秒就不再開始下一個請求（大檔一個可能要一分鐘以上），回應 next_in 後再呼叫"
+        },
+        "BUS_VERSION_CHECK_SECONDS": {
+            "group": "TDX 呼叫",
+            "level": "public",
+            "default": 3600,
+            "desc": "公車同步時，各範圍的 DataVersion 多久內查過就不再查（秒）；查到版本變了才重抓該範圍"
+        },
+        "BUS_BUILD_MAX_DIFF_PERCENT": {
+            "group": "TDX 呼叫",
+            "level": "admin",
+            "default": 20,
+            "desc": "重建公車離線資料庫時，各表筆數和現用版的落差超過幾 % 就不換上（保留現用的，記錄原因）；確定資料大改時用 skip_diff 重建"
+        },
+        "BUS_LOG_KEEP": {
+            "group": "TDX 呼叫",
+            "level": "admin",
+            "default": 200,
+            "desc": "公車更新紀錄（download/tdx.bus.log.json）保留最近幾筆"
+        },
+        "BUS_STATUS_LOG_DEFAULT": {
+            "group": "TDX 呼叫",
+            "level": "admin",
+            "default": 50,
+            "desc": "後臺離線資料頁（admin_download/status）預設帶最近幾筆公車更新紀錄（參數 log 可改，上限 BUS_LOG_KEEP）"
         },
         "RATELIMIT_PROBE_MIN_INTERVAL": {
             "group": "TDX 呼叫",

@@ -1,0 +1,209 @@
+#!/usr/bin/env node
+/**
+ * 公車查詢 API（public_bus_*）的驗收：DEV_SPEC_BUS_INITIAL.md 第 11 節的五個範例，加上票價規則的檢查。站牌搜尋的正規化、參數檢查、時刻格式也在這裡。
+ * 要改本機資料才能重現的情境（舊結構、過濾同步、換回）在 local_check.php。Node.js，不用套件。
+ *
+ * 用法：
+ *   TDX_BASE=https://<本站> [TDX_PAT=<後臺 PAT>] node server/agent/skills/bus-data/scripts/query_check.mjs [--live]
+ *
+ *   TDX_BASE  本站網址（本機開發伺服器也可以，例如 http://127.0.0.1:8098）；不寫進任何檔案
+ *   TDX_PAT   公車還沒開放時要帶後臺 PAT（後臺身分照常可查）；已開放時不用
+ *   --live    另外實際打一次基隆 302 的預估到站網址（經由本站 /api/ 轉發 TDX，耗本站的 TDX 額度，只打一次）
+ *
+ * 範例只用路線名搜尋找代碼（不寫死 UID），資料更新後仍可跑；票價規則依回應裡的緩衝區、計費站挑站來比對。
+ * 結束碼：全部通過 0，有失敗 1。
+ */
+
+const base = (process.env.TDX_BASE || '').replace(/\/+$/, '');
+const pat = process.env.TDX_PAT || '';
+const live = process.argv.includes('--live');
+if (!base) {
+  console.error('請設定 TDX_BASE');
+  process.exit(2);
+}
+
+let failed = 0;
+let passed = 0;
+const ok = (cond, msg) => {
+  if (cond) {
+    passed++;
+    console.log('  ✔ ' + msg);
+  } else {
+    failed++;
+    console.log('  ✘ ' + msg);
+  }
+};
+
+/** 預期失敗的呼叫：回 [HTTP 狀態, errorCode] */
+async function apiFail(path, params = {}) {
+  const url = base + '/txapi/' + path + '?' + new URLSearchParams(params);
+  const res = await fetch(url, { headers: pat ? { Authorization: 'Bearer ' + pat } : {} });
+  const j = await res.json().catch(() => ({}));
+  return [res.status, j.errorCode];
+}
+
+async function api(path, params = {}) {
+  const url = base + '/txapi/' + path + '?' + new URLSearchParams(params);
+  const res = await fetch(url, { headers: pat ? { Authorization: 'Bearer ' + pat } : {} });
+  const j = await res.json();
+  if (!j.ok) {
+    throw new Error(path + ' ' + JSON.stringify(params) + ' → ' + j.errorCode + ' ' + j.errorMsg);
+  }
+  return j.data;
+}
+
+/** 路線名完全相符的第一條 */
+async function findRoute(q, scope) {
+  const d = await api('public_bus_route/search', { q, scope });
+  const r = d.Routes.find((x) => x.Match === 'exact');
+  if (!r) throw new Error('找不到路線 ' + scope + ' ' + q);
+  return r;
+}
+
+const zh = (n) => (n && n.Zh_tw) || '';
+
+async function pair(sub, dir, from, to) {
+  return api('public_bus_fare/pair', { subroute: sub, direction: dir, from, to });
+}
+
+async function main() {
+  console.log('1. 臺北 307 往板橋的站序');
+  const r307 = await findRoute('307', 'TPE');
+  const d307 = await api('public_bus_route/detail', { route: r307.RouteUID });
+  const toBq = d307.SubRoutes.find((s) => zh(s.Stops[s.Stops.length - 1].StopName).includes('板橋'));
+  ok(!!toBq, `${r307.RouteUID} 有終點是板橋的子路線：${toBq ? toBq.SubRouteUID + ' 方向 ' + toBq.Direction + '，' + toBq.Stops.length + ' 站' : '—'}`);
+  if (toBq) {
+    console.log('    ' + toBq.Stops.slice(0, 3).map((s) => s.StopSequence + ' ' + zh(s.StopName)).join('、') + ' … '
+      + toBq.Stops.slice(-2).map((s) => s.StopSequence + ' ' + zh(s.StopName)).join('、'));
+    const seqs = toBq.Stops.map((s) => s.StopSequence);
+    ok(seqs.every((v, i) => i === 0 || v > seqs[i - 1]), '站序遞增');
+  }
+
+  console.log('2. 某站牌經過哪些路線');
+  const mid = toBq.Stops[Math.floor(toBq.Stops.length / 2)];
+  const sd = await api('public_bus_stop/detail', { stop: mid.StopUID });
+  const routes = sd.Stops[0].Routes;
+  ok(routes.some((x) => x.RouteUID === r307.RouteUID && x.SubRouteUID === toBq.SubRouteUID), `${mid.StopUID} ${zh(mid.StopName)} 經過 ${routes.length} 條（含 307）`);
+  console.log('    ' + routes.slice(0, 8).map((x) => zh(x.RouteName) + '（往' + zh(x.Headsign) + '）').join('、'));
+
+  console.log('3. 公路客運某路線平日首班');
+  const thb = await findRoute('1570', 'THB');
+  const tt = await api('public_bus_route/timetable', { route: thb.RouteUID, direction: 0, week: 1 });
+  const trips = tt.SubRoutes.flatMap((s) => s.Trips.map((t) => ({ ...t, sub: s.SubRouteUID })));
+  trips.sort((a, b) => a.DepartureMinute - b.DepartureMinute);
+  ok(trips.length > 0, `${thb.RouteUID} ${zh(thb.RouteName)} 星期一去程首班 ${trips[0] ? trips[0].DepartureTime + '（' + trips[0].sub + '）' : '—'}，共 ${trips.length} 班`);
+
+  console.log('4. 新北藍38 兩站間全票');
+  const bl = await findRoute('藍38', 'NWT');
+  const dbl = await api('public_bus_route/detail', { route: bl.RouteUID });
+  const s0 = dbl.SubRoutes[0];
+  const f = await pair(s0.SubRouteUID, s0.Direction, s0.Stops[0].StopUID, s0.Stops[s0.Stops.length - 1].StopUID);
+  ok(f.Price !== null, `${zh(f.From.StopName)} → ${zh(f.To.StopName)}：${JSON.stringify(f.Price)}（${f.Calculations.map((c) => c.Module).join('、')}，${f.FareStatus}）`);
+
+  console.log('5. 基隆 302 預估到站要打的網址');
+  const kee = await findRoute('302', 'KEE');
+  const dk = await api('public_bus_route/detail', { route: kee.RouteUID });
+  const eta = dk.SubRoutes[0].RealTime.EstimatedTimeOfArrival;
+  ok(eta.includes('/api/basic/v2/Bus/EstimatedTimeOfArrival/City/Keelung') && eta.includes(encodeURIComponent(dk.SubRoutes[0].SubRouteUID)),
+    `${eta}`);
+  if (live) {
+    const res = await fetch(base + eta, { headers: { Origin: base } });
+    const list = await res.json();
+    ok(Array.isArray(list) && list.every((x) => x.SubRouteUID === dk.SubRoutes[0].SubRouteUID), `實際打一次：HTTP ${res.status}，${Array.isArray(list) ? list.length : '?'} 筆`);
+  }
+
+  console.log('6. 段次的緩衝區規則（上車比照下一段、下車比照前一段、緩衝區內只收一段）');
+  const fr = await api('public_bus_fare/route', { route: r307.RouteUID });
+  for (const s of fr.SubRoutes) {
+    const m = s.Modules.find((x) => x.Module === 'section' && x.BufferZones && x.BufferZones.length === 1);
+    if (!m) continue;
+    const z = m.BufferZones[0];
+    const st = d307.SubRoutes.find((x) => x.SubRouteUID === s.SubRouteUID && x.Direction === s.Direction).Stops;
+    const at = (seq) => st.find((x) => x.StopSequence === seq);
+    const before = st.filter((x) => x.StopSequence < z.FromStopSequence).pop();
+    const after = st.find((x) => x.StopSequence > z.ToStopSequence);
+    const inZone = st.filter((x) => x.StopSequence >= z.FromStopSequence && x.StopSequence <= z.ToStopSequence);
+    const per = m.Params.per;
+    const cases = [
+      [before, at(z.ToStopSequence), per, '緩衝區前上車、緩衝區內下車＝一段'],
+      [before, after, per * 2, '跨過緩衝區＝兩段'],
+      [at(z.FromStopSequence), after, per, '緩衝區內上車、之後下車＝一段'],
+      [inZone[0], inZone[inZone.length - 1], per, '緩衝區內上下車＝一段'],
+    ];
+    for (const [a, b, want, label] of cases) {
+      if (!a || !b || a.StopSequence >= b.StopSequence) continue;
+      const p = await pair(s.SubRouteUID, s.Direction, a.StopUID, b.StopUID);
+      ok(p.Price === want, `${s.SubRouteUID} ${a.StopSequence}→${b.StopSequence} ${label}：${p.Price}（應為 ${want}）`);
+    }
+  }
+
+  console.log('7. 計費站區間：起迄不是計費站時找前後最近的計費站');
+  const thbFare = await api('public_bus_fare/route', { route: thb.RouteUID });
+  const dthb = await api('public_bus_route/detail', { route: thb.RouteUID });
+  let tested = false;
+  for (const s of thbFare.SubRoutes) {
+    const m = s.Modules.find((x) => x.Module === 'stage' && x.FareStops && x.FareStops.length >= 2);
+    if (!m) continue;
+    const fare = new Set(m.FareStops.map((x) => x.StopSequence));
+    const st = dthb.SubRoutes.find((x) => x.SubRouteUID === s.SubRouteUID && x.Direction === s.Direction).Stops;
+    const non = st.filter((x) => !fare.has(x.StopSequence));
+    const a = non.find((x) => x.StopSequence > Math.min(...fare));
+    const b = a && [...non].reverse().find((x) => x.StopSequence > a.StopSequence && x.StopSequence < Math.max(...fare));
+    if (!a || !b) continue;
+    const p = await pair(s.SubRouteUID, s.Direction, a.StopUID, b.StopUID);
+    const c = p.Calculations.find((x) => x.Basis && x.Basis.Rule === 'nearest_fare_stop');
+    ok(p.Price === null || !!c, `${s.SubRouteUID} ${a.StopSequence}→${b.StopSequence}：${JSON.stringify(p.Price)}`
+      + (c ? `（用計費站 ${c.Basis.FareStops[0].FromFareStopSequence}→${c.Basis.FareStops[0].ToFareStopSequence}）` : `（${p.FareStatus}）`));
+    tested = true;
+    break;
+  }
+  if (!tested) console.log('    （這條路線沒有可測的非計費站，略過）');
+
+  console.log('8. 站牌搜尋：全形與半形、台與臺、空白與大小寫視為相同，% _ 不當萬用字元');
+  const ss = (q) => api('public_bus_stop/search', { q, limit: 50 });
+  const tpe = await ss('臺北車站');
+  ok(tpe.Total > 0 && (await ss('台北車站')).Total === tpe.Total, `「臺北車站」與「台北車站」都是 ${tpe.Total} 組`);
+  const paren = tpe.Groups.find((g) => /[(（]/.test(zh(g.StopName)));
+  if (paren) {
+    const name = zh(paren.StopName);
+    const half = name.replace(/（/g, '(').replace(/）/g, ')');
+    const full = name.replace(/\(/g, '（').replace(/\)/g, '）');
+    for (const q of [half, full, half.replace('(', ' (')]) {
+      const r = await ss(q);
+      ok(r.Groups.some((g) => g.Match === 'exact' && g.StopUIDs.join() === paren.StopUIDs.join()), `「${q}」完全相符 ${name}`);
+    }
+    const en = paren.StopName.En || '';
+    const words = en.split(/\s+/).filter(Boolean);
+    if (words.length >= 2) {
+      const q = words.slice(0, 2).join(' ').toUpperCase();
+      const r = await ss(q);
+      ok(r.Groups.some((g) => g.StopUIDs.join() === paren.StopUIDs.join()) && (await ss(q.replace(/\s+/g, '').toLowerCase())).Total === r.Total,
+        `英文「${q}」找得到 ${name}（共 ${r.Total} 組，去空白、小寫相同）`);
+    }
+  } else {
+    console.log('    （「臺北車站」沒有含括號的站名，略過括號比對）');
+  }
+  ok((await ss('臺北%車站')).Total === 0 && (await ss('臺北_站')).Total === 0, '「臺北%車站」「臺北_站」沒有結果（% _ 照字面比對）');
+
+  console.log('9. 參數檢查與時刻格式');
+  const sub307 = d307.SubRoutes[0];
+  let [st, code] = await apiFail('public_bus_route/timetable', { route: r307.RouteUID, subroute: sub307.SubRouteUID, direction: sub307.Direction });
+  ok(st === 400, `時刻表同時帶 route 與 subroute：HTTP ${st}（${code}）`);
+  const other = dthb.SubRoutes[0].Stops.find((x) => !d307.SubRoutes.some((s) => s.Stops.some((y) => y.StopUID === x.StopUID)));
+  [st, code] = await apiFail('public_bus_route/timetable', { route: r307.RouteUID, stop: other.StopUID });
+  ok(st === 404, `時刻表的站牌不在這條路線上（${other.StopUID}）：HTTP ${st}（${code}）`);
+  const bad = await fetch(base + '/txapi/public_bus_stop/search?q=%FF%FE', { headers: pat ? { Authorization: 'Bearer ' + pat } : {} });
+  [st, code] = [bad.status, (await bad.json().catch(() => ({}))).errorCode];   // URLSearchParams 編不出不合法的 UTF-8，直接寫網址
+  ok(st === 400, `搜尋字串不是合法 UTF-8：HTTP ${st}（${code}）`);
+  const times = d307.SubRoutes.flatMap((s) => [[s.FirstBusTime, s.FirstBusMinute], [s.LastBusTime, s.LastBusMinute]]).filter((x) => x[0] !== null);
+  ok(times.length > 0 && times.every(([t, m]) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t) && Number.isInteger(m) && t === `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`),
+    `首末班時刻 00–23 時、分鐘數一致（${times.length} 筆，例 ${times[0] ? times[0].join(' / ') : '—'}）`);
+
+  console.log(`\n通過 ${passed}，失敗 ${failed}`);
+  process.exit(failed ? 1 : 0);
+}
+
+main().catch((e) => {
+  console.error('錯誤：' + e.message);
+  process.exit(1);
+});

@@ -21,6 +21,7 @@ export const routes = [
   { path: 'finder',   label: '查詢功能', group: 'query',  perm: 'admin_finder' },
   { path: 'try',      label: '查詢測試', group: 'query',  perm: 'admin_finder_try' },
   { path: 'sqlite',   label: '資料庫',   group: 'query',  perm: 'admin_sqlite', keepScroll: true },
+  { path: 'data',     label: '離線資料', group: 'system', perm: 'admin_download' },
   { path: 'traffic',  label: '流量管理', group: 'system', perm: 'admin_traffic', keepScroll: true },
   { path: 'accounts', label: '帳號管理', group: 'system', perm: 'admin_accounts', keepScroll: true },
   { path: 'settings', label: '設定管理', group: 'system', perm: 'admin_settings' },

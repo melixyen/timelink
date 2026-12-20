@@ -20,13 +20,19 @@ require_once __DIR__ . '/errors.php';         // 錯誤代碼表（APP_ERRORS）
 require_once __DIR__ . '/querylimit.php';     // 自訂查詢 API 的同一 IP 次數限制
 require_once __DIR__ . '/docs.php';           // readme、status
 require_once __DIR__ . '/agentguide.php';     // readme/agent、/llms.txt：給 AI agent 的查詢指引
+require_once __DIR__ . '/transport.php';      // 運具對照表（TRANSPORTS）與 transport 參數
 require_once __DIR__ . '/monitor.php';        // monitor（面板公開資料）
 require_once __DIR__ . '/download.php';       // download、admin_download
 require_once __DIR__ . '/finderdb.php';       // download → SQLite、admin_download_to_sqlite
+require_once __DIR__ . '/bus/busjson.php';    // 公車：串流讀大型 JSON、內容指紋
+require_once __DIR__ . '/bus/busfare.php';    // 公車：票價模組（格式化、還原）
+require_once __DIR__ . '/bus/busextract.php'; // 公車：原始檔 → 中間檔
+require_once __DIR__ . '/bus/busdb.php';      // 公車：離線資料庫 bus.sqlite 的建檔、檢查、狀態
+require_once __DIR__ . '/bus/busdownload.php'; // 公車：DataVersion 檢查、內容指紋、清單檔、mirror 附加檔
 require_once __DIR__ . '/finder.php';         // finder
 require_once __DIR__ . '/sqlitebrowse.php';   // admin_sqlite（唯讀瀏覽）
 require_once __DIR__ . '/transfer/transfer.php';   // transfer、admin_transfer
-require_once __DIR__ . '/admin/actions.php';  // admin_auth、admin_accounts、admin_settings、admin_finder、admin_traffic、admin_cache
+require_once __DIR__ . '/admin/actions.php';  // admin_auth、admin_accounts、admin_settings、admin_finder、admin_traffic、admin_cache、admin_transport
 require_once __DIR__ . '/app/app.php';        // 客端 API：public_（不分身分的基礎資料）、app_（Guest／Member）
 
 const TXAPI_PREFIX = '/txapi';
@@ -49,6 +55,9 @@ const APP_ACTIONS = [
     'app_station'    => 'actionAppStation',      // 單站時刻表、即將發車
     'app_train'      => 'actionAppTrain',        // 列車各站時刻
     'app_line'       => 'actionAppLine',         // 路線時刻表
+    'public_bus_route' => 'actionPublicBusRoute', // 公車：範圍、路線清單與搜尋、單一路線（子路線、站序、即時 API 網址）、班表與班距
+    'public_bus_stop'  => 'actionPublicBusStop',  // 公車：站名搜尋、站牌經過的路線、附近站牌
+    'public_bus_fare'  => 'actionPublicBusFare',  // 公車：兩站間全票、各子路線計費方式
 
     // 後臺：admin_ 開頭的 action 都要後臺身分（後臺登入或 Authorization: Bearer <PAT>）
     'admin_auth'               => 'actionAdminAuth',             // 登入、登出、目前身分、自己的密碼與 PAT
@@ -57,6 +66,7 @@ const APP_ACTIONS = [
     'admin_cache'              => 'actionAdminCache',            // 快取統計、清單、清除
     'admin_download'           => 'actionAdminDownload',         // 下載同步、強制更新、清理
     'admin_download_to_sqlite' => 'actionAdminDownloadToSqlite', // finder 資料庫狀態與重建
+    'admin_transport'          => 'actionAdminTransport',        // 運具開放與關閉（開放前檢查）
     'admin_transfer'           => 'actionAdminTransfer',         // 轉乘群組產生、產生檔舊版與換回
     'admin_finder'             => 'actionAdminFinder',           // 面板「查詢功能」「查詢測試」
     'admin_traffic'            => 'actionAdminTraffic',          // 各 IP 流量、封鎖與解鎖

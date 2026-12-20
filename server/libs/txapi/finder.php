@@ -3,7 +3,7 @@
  * 靜態資料查詢：/txapi/finder
  *
  * /txapi/download 負責寫入（向 TDX 取得並存到 download/<service>/），
- * /txapi/finder 負責讀取：只從 SQLite（sqlite/finder.sqlite，由 libs/txapi/finderdb.php 從 download 建成）檢索，
+ * /txapi/finder 負責讀取：只從 SQLite（sqlite/rail.sqlite，由 libs/txapi/finderdb.php 從 download 建成）檢索，
  * 不讀 JSON、不在記憶體建大型索引，也不呼叫 TDX。
  *
  *   /txapi/finder                                         說明文件（Markdown），同 func=help
@@ -94,7 +94,7 @@ function actionFinder()
         $db = SqliteDao::open(FINDERDB_NAME, ['readonly' => true]);
     } catch (FinderDbIncomplete $e) {
         sendJson(503, ['ok' => false, 'error' => 'Download data is incomplete; finder database cannot be built',
-                       'missing' => $e->missing, 'hint' => 'Run /txapi/admin_download/sync?service=tdx until done']);
+                       'missing' => $e->missing, 'hint' => 'Run /txapi/admin_download/sync?service=tdx&transport=rail until done']);
     } catch (Throwable $e) {
         sendJson(500, ['ok' => false, 'error' => 'Finder database error: ' . $e->getMessage()]);
     }
@@ -1236,7 +1236,7 @@ function finderSendHelp()
 # /txapi/finder：靜態資料查詢
 
 `/txapi/download` 負責**寫入**（向 TDX 取得、存到 `download/tdx/`），`/txapi/finder` 負責**讀取**：
-只從 SQLite 資料庫 `sqlite/finder.sqlite` 檢索，不讀 JSON、不呼叫 TDX、不消耗額度。
+只從 SQLite 資料庫 `sqlite/rail.sqlite` 檢索，不讀 JSON、不呼叫 TDX、不消耗額度。
 
 | func | 用途 | 查詢的資料表 |
 | --- | --- | --- |
@@ -1251,9 +1251,10 @@ function finderSendHelp()
 | --- | --- | --- |
 {$tableRows}
 - **查詢前自動檢查**：每個 func 執行前確認它用到的資料表是否最新；來源檔有更新（或還沒建過）就先整份重建再查詢，
-  回應的 `sqlite.rebuilt` 為 `true`
+  回應的 `sqlite.rebuilt` 為 `true`。例外：下載同步進行中（分批 `sync`、`mirror` 還沒做完，`download/tdx.rail.syncing`）時，
+  來源檔新舊混在一起，查詢先用現有的資料庫，等同步完成才重建；換回上一版（`rollback`）後也不自動重建，等手動 `build`
 - **同步完自動更新**：`/txapi/admin_download` 的 `func=sync` 全部完成（`done: true`）時，資料有變就重建，結果在回應的 `sqlite`
-- **手動重建**：`/txapi/admin_download_to_sqlite/build`（後臺寫入權限），整份重新轉換（先寫暫存檔，完成後一次取代舊檔）
+- **手動重建**：`/txapi/admin_download_to_sqlite/build?transport=rail`（後臺寫入權限；換上前保留上兩份，可用 `rollback` 換回上一版），整份重新轉換（先寫暫存檔，完成後一次取代舊檔）
 - **下載資料不完整時不寫入**：下載清單任何一項沒有檔案或不是合法 JSON，就回錯誤與缺少的 `missing[].path`
   （finder 回 503、admin_download_to_sqlite 回 409），現有資料庫保持不變
 - 狀態可在 `/txapi/finder/list` 查看

@@ -46,7 +46,7 @@ TDX 對不支援的系統回 400，訊息會列出支援的全部系統，所以
 ### 1. 看現況（不消耗 TDX 額度）
 
 ```
-GET https://<本站>/txapi/download/list?service=tdx&category=traveltime
+GET https://<本站>/txapi/download/list?service=tdx&transport=rail&category=traveltime
 GET https://<本站>/txapi/finder/list
 GET https://<本站>/txapi/finder/metro_travel_time?system=TRTC
 ```
@@ -72,13 +72,13 @@ GET https://<本站>/api/basic/v2/Rail/Metro/S2STravelTime/{SYS}?$top=1&$format=
 ### 4. 同步（自動遵守 `DOWNLOAD_MAX_PER_MINUTE`）
 
 ```
-GET https://<本站>/txapi/admin_download/sync?service=tdx&category=traveltime&force=1
+GET https://<本站>/txapi/admin_download/sync?service=tdx&transport=rail&category=traveltime&force=1
 Authorization: Bearer <後臺 PAT>
 ```
 
 - 回應 `stopped: download budget reached (3 TDX calls per minute)` 時，等 `next_in` 秒後呼叫回應裡的 `continue` 網址
   （force 模式要帶同一個 `since`），直到 `done: true`
-- `done: true` 時會自動重建 SQLite（回應的 `sqlite.ok`）與轉乘群組（回應的 `groups`）；也可手動 `/txapi/admin_download_to_sqlite/build`
+- `done: true` 時會自動重建 SQLite（回應的 `sqlite.ok`）與轉乘群組（回應的 `groups`）；也可手動 `/txapi/admin_download_to_sqlite/build?transport=rail`
 
 ### 5. 驗證
 

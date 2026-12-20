@@ -8,8 +8,8 @@
  *   - sqlite/ 不需要備份、不進版本控制：資料庫內容都能由 download/ 等來源重建
  *
  * 用法：
- *   $db = SqliteDao::open('finder');                          // 讀寫；檔案不存在會建立
- *   $db = SqliteDao::open('finder', ['readonly' => true]);    // 唯讀；檔案不存在會丟例外
+ *   $db = SqliteDao::open('rail');                            // 讀寫；檔案不存在會建立
+ *   $db = SqliteDao::open('rail', ['readonly' => true]);      // 唯讀；檔案不存在會丟例外
  *   $rows = $db->all('SELECT * FROM t WHERE a = ?', [1]);
  *   $row  = $db->row('SELECT * FROM t WHERE id = :id', ['id' => 5]);
  *   $n    = $db->value('SELECT COUNT(*) FROM t');
@@ -20,9 +20,14 @@
  *   $db->meta('source_sig', 'abc');  $db->meta('source_sig'); // 內建 _meta 鍵值表
  *
  *   // 整份重建：寫進暫存檔，完成後一次替換正式檔，查詢中的連線不受影響
- *   SqliteDao::rebuild('finder', function (SqliteDao $db) { $db->exec('CREATE TABLE ...'); ... });
+ *   SqliteDao::rebuild('rail', function (SqliteDao $db) { $db->exec('CREATE TABLE ...'); ... });
+ *   // 換上新版時保留上兩份：<名稱>_backup.sqlite（上一版）、<名稱>_backup_old.sqlite（上上版）
+ *   SqliteDao::rebuild('rail', $build, ['backup' => true]);
+ *   SqliteDao::rollback('rail');   // 換回 _backup，現用的變成 _backup；之後 pinned() 回傳換回紀錄，直到下一次 rebuild
+ *   // 備份先試硬連結（和現用的共用同一份內容）：前提是有備份的資料庫（rebuild 換上的）只用 rebuild 整份換檔，
+ *   // 不可讀寫開啟後直接改內容（直接改會連備份一起改）；查詢一律 open(…, ['readonly' => true])
  *
- *   SqliteDao::exists('finder');  SqliteDao::drop('finder');  SqliteDao::listAll();
+ *   SqliteDao::exists('rail');  SqliteDao::drop('rail');  SqliteDao::listAll();  SqliteDao::backups('rail');
  *
  * 錯誤一律丟出 SqliteDaoException（包住 PDOException），呼叫端自行決定回應。
  */
@@ -259,9 +264,11 @@ class SqliteDao
     /**
      * 整份重建：在暫存檔上執行 $build，成功後一次替換 sqlite/<名稱>.sqlite。
      * 替換是 rename，已開啟舊檔的查詢照常完成，新的連線讀到新檔；失敗時舊檔不受影響。
-     * 回傳 $build 的回傳值。
+     * $opts['backup']＝true：換上前保留上兩份（刪 _backup_old → _backup 改名為 _backup_old → 現用的另存為 _backup），
+     * 現用的檔案一直都在（另存用硬連結，不行才複製），查詢不會碰到沒有檔案的空窗。
+     * 換上新版就清掉換回（rollback）的紀錄。回傳 $build 的回傳值。
      */
-    public static function rebuild($name, callable $build)
+    public static function rebuild($name, callable $build, array $opts = [])
     {
         $file = self::fileOf($name);
         self::ensureDir();
@@ -278,10 +285,14 @@ class SqliteDao
             $result = $build($db);
             $db->meta('_built_at', gmdate('c'));
             $db->close();
+            if (!empty($opts['backup'])) {
+                self::rotateBackups($name);
+            }
             if (!@rename($tmp, $file)) {
                 throw new SqliteDaoException('Cannot replace SQLite database: ' . $name);
             }
             @chmod($file, 0644);
+            @unlink(self::pinFile($name));
             return $result;
         } catch (Throwable $e) {
             $db->close();
@@ -309,6 +320,97 @@ class SqliteDao
             flock($fp, LOCK_UN);
             fclose($fp);
         }
+    }
+
+    // ------------------------------------------------------------
+    // 備份與換回
+
+    /** 備份的名稱：上一版、上上版 */
+    public static function backupNames($name)
+    {
+        return [$name . self::BACKUP_SUFFIX, $name . self::BACKUP_OLD_SUFFIX];
+    }
+
+    /** 備份狀態：名稱 => [exists, size, modified, built_at]（built_at 讀檔內 _meta 的 _built_at） */
+    public static function backups($name)
+    {
+        $out = [];
+        foreach (self::backupNames($name) as $b) {
+            $f = self::fileOf($b);
+            clearstatcache(true, $f);
+            $info = ['exists' => is_file($f), 'size' => null, 'modified' => null, 'built_at' => null];
+            if ($info['exists']) {
+                $info['size'] = filesize($f);
+                $info['modified'] = gmdate('c', filemtime($f));
+                try {
+                    $db = self::open($b, ['readonly' => true]);
+                    $info['built_at'] = $db->meta('_built_at');
+                    $db->close();
+                } catch (Throwable $e) {
+                    $info['error'] = $e->getMessage();
+                }
+            }
+            $out[$b] = $info;
+        }
+        return $out;
+    }
+
+    /**
+     * 換回上一版：_backup 換成現用的，現用的變成 _backup（再換回一次就回到原本那一版）。呼叫端要先拿 lock($name)。
+     * 換回後寫入紀錄檔 <名稱>.pinned.json（pinned() 讀取），讓呼叫端知道現用的是刻意換回的舊版、不要自動重建；
+     * 下一次 rebuild 成功時刪除。沒有 _backup 時丟例外。回傳換回紀錄
+     */
+    public static function rollback($name)
+    {
+        $file = self::fileOf($name);
+        $backup = self::fileOf($name . self::BACKUP_SUFFIX);
+        clearstatcache();
+        if (!is_file($backup)) {
+            throw new SqliteDaoException('No backup to roll back to: ' . $name . self::BACKUP_SUFFIX);
+        }
+        $builtAt = function ($n) {
+            try {
+                $db = self::open($n, ['readonly' => true]);
+                $v = $db->meta('_built_at');
+                $db->close();
+                return $v;
+            } catch (Throwable $e) {
+                return null;
+            }
+        };
+        $pin = ['rolled_back_at' => gmdate('c'), 'from_built_at' => is_file($file) ? $builtAt($name) : null, 'to_built_at' => $builtAt($name . self::BACKUP_SUFFIX)];
+        // 換回紀錄先寫：寫不進去就不換（沒有紀錄的話，換回的舊版會被下一次查詢自動重建蓋掉）
+        $pinJson = json_encode($pin, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
+        if (@file_put_contents(self::pinFile($name), $pinJson, LOCK_EX) !== strlen($pinJson)) {
+            throw new SqliteDaoException('Cannot write rollback record for ' . $name);
+        }
+        $tmp = $file . '.rollback-' . getmypid() . '-' . bin2hex(random_bytes(3));
+        if (is_file($file) && !self::linkOrCopy($file, $tmp)) {
+            @unlink(self::pinFile($name));
+            throw new SqliteDaoException('Cannot keep current database before rollback: ' . $name);
+        }
+        if (!@rename($backup, $file)) {
+            @unlink($tmp);
+            @unlink(self::pinFile($name));
+            throw new SqliteDaoException('Cannot roll back SQLite database: ' . $name);
+        }
+        if (is_file($tmp) && !@rename($tmp, $backup)) {
+            @unlink($tmp);
+            $pin['warning'] = 'rolled back, but the replaced version could not be kept as ' . $name . self::BACKUP_SUFFIX;
+        }
+        return $pin;
+    }
+
+    /** 換回紀錄（rollback 寫入、下一次 rebuild 刪除）；沒有換回過回 null */
+    public static function pinned($name)
+    {
+        $f = self::pinFile($name);
+        clearstatcache(true, $f);
+        if (!is_file($f)) {
+            return null;
+        }
+        $v = json_decode((string) @file_get_contents($f), true);
+        return is_array($v) ? $v : ['rolled_back_at' => null];
     }
 
     public static function exists($name)
@@ -341,6 +443,50 @@ class SqliteDao
 
     // ------------------------------------------------------------
     // 內部工具
+
+    const BACKUP_SUFFIX = '_backup';
+    const BACKUP_OLD_SUFFIX = '_backup_old';
+
+    private static function pinFile($name)
+    {
+        self::fileOf($name);   // 驗證名稱（只允許英數、底線、減號）
+        return SQLITE_DIR . '/' . $name . '.pinned.json';
+    }
+
+    /** 換上新版前輪替備份：刪 _backup_old → _backup 改名為 _backup_old → 現用的另存為 _backup（現用的檔案不動） */
+    private static function rotateBackups($name)
+    {
+        $file = self::fileOf($name);
+        clearstatcache();
+        if (!is_file($file)) {
+            return;
+        }
+        $b1 = self::fileOf($name . self::BACKUP_SUFFIX);
+        $b2 = self::fileOf($name . self::BACKUP_OLD_SUFFIX);
+        if (is_file($b1)) {
+            @unlink($b2);
+            @rename($b1, $b2);
+        }
+        @unlink($b1);
+        if (!self::linkOrCopy($file, $b1)) {
+            error_log('[sqlite] 無法保留 ' . $name . ' 的上一版（' . $name . self::BACKUP_SUFFIX . '）');
+        }
+    }
+
+    /** 另存一份：先試硬連結（不佔空間、瞬間完成），不行才複製（複製到暫存名再改名，不會留下半份檔案） */
+    private static function linkOrCopy($from, $to)
+    {
+        if (@link($from, $to)) {
+            return true;
+        }
+        $tmp = $to . '.copy-' . getmypid();
+        if (@copy($from, $tmp) && @rename($tmp, $to)) {
+            @chmod($to, 0644);
+            return true;
+        }
+        @unlink($tmp);
+        return false;
+    }
 
     /** 名稱只允許英數、底線、減號，避免路徑穿越 */
     private static function fileOf($name)

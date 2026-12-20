@@ -1,0 +1,365 @@
+{
+    "version": 1,
+    "updated": "2026-12-19",
+    "tdx_pricing_type": {
+        "0": "section",
+        "1": "od",
+        "2": "stage"
+    },
+    "rules": {
+        "section_buffer": {
+            "desc": "段次的緩衝區：在緩衝區上車比照下一段的票價，在緩衝區下車比照前一段的票價，同一個緩衝區內上下車只收該段一段。多段票可能有多個緩衝區；只有一個緩衝區的兩段票即一般理解的規則。config 的分段點當成一個緩衝區，設定的緩衝區站名與分段點相連的部分併成同一個",
+            "calc": "上車段＝1＋起點在上車站以前（含）的緩衝區數；下車段＝1＋終點在下車站以前（不含）的緩衝區數；段數＝下車段−上車段＋1（至少 1）",
+            "ref": "Melix 定案（2026-12-19）"
+        },
+        "section_no_zone": {
+            "desc": "TDX 段次沒有緩衝區資料時：官方說明（TicketPriceDescriptionZh）是「一段票」才算一段；其他（兩段票等）回 null，不推算",
+            "ref": "依「票價只用官方資料、不推算」（2026-12-19）"
+        },
+        "stage_nearest": {
+            "desc": "計費站區間：起或迄不是計費站時，上車往前（站序較小）找最近的計費站、下車往後（站序較大）找最近的計費站；找不到回 null",
+            "ref": "Melix 定案（2026-12-19）"
+        }
+    },
+    "scopes": {
+        "TPE": {
+            "source": "tdx",
+            "expect": [
+                0
+            ]
+        },
+        "NWT": {
+            "source": "tdx",
+            "expect": [
+                0
+            ]
+        },
+        "KEE": {
+            "source": "config",
+            "default": {
+                "module": "fixed",
+                "price": 15,
+                "ref": "Melix 提供：基隆市公車全票固定 15 元，不用更新（2026-12-19）"
+            }
+        },
+        "TAO": {
+            "source": "tdx",
+            "expect": [
+                1
+            ]
+        },
+        "TXG": {
+            "source": "tdx",
+            "expect": [
+                1
+            ],
+            "pricing_type": {
+                "1": "od_raw"
+            },
+            "note": "RouteFare 的起迄站不在該路線的站序上（2026-12-19 實測 301 組都對不上），原樣存，查詢時 StopID 對得上才回票價"
+        },
+        "TNN": {
+            "source": "config",
+            "default": {
+                "module": "none",
+                "ref": "TDX RouteFare 回 400；Route TicketPriceDescriptionZh 多為「依里程計費」，沒有票價表（2026-12-19）"
+            },
+            "routes": {
+                "TNN10019": {
+                    "name": "19",
+                    "module": "fixed",
+                    "price": 18,
+                    "ref": "TDX Route TicketPriceDescriptionZh「全票18元、半票9元」（2026-12-19）"
+                },
+                "TNN10021": {
+                    "name": "21",
+                    "module": "fixed",
+                    "price": 18,
+                    "ref": "TDX Route TicketPriceDescriptionZh「全票18元、半票9元」（2026-12-19）"
+                },
+                "TNN1009": {
+                    "name": "9",
+                    "module": "fixed",
+                    "price": 18,
+                    "ref": "TDX Route TicketPriceDescriptionZh「全票18元、半票9元」（2026-12-19）"
+                },
+                "TNN1010": {
+                    "name": "10",
+                    "module": "section",
+                    "prices": {
+                        "1": 18,
+                        "2": 30
+                    },
+                    "points": [
+                        "海東國小"
+                    ],
+                    "ref": "TDX Route TicketPriceDescriptionZh「二段票，每段票為 18 元，跨分段點時一次性付款為 30元」、FareBufferZoneDescriptionZh「分段點：「海東國小」」（2026-12-19）"
+                },
+                "TNN10161": {
+                    "name": "18",
+                    "module": "fixed",
+                    "price": 18,
+                    "ref": "TDX Route TicketPriceDescriptionZh「全票18元、半票9元」（2026-12-19）"
+                },
+                "TNN10165": {
+                    "name": "6",
+                    "module": "fixed",
+                    "price": 18,
+                    "ref": "TDX Route TicketPriceDescriptionZh「全票18元、半票9元」（2026-12-19）"
+                },
+                "TNN10166": {
+                    "name": "7",
+                    "module": "fixed",
+                    "price": 18,
+                    "ref": "TDX Route TicketPriceDescriptionZh「全票18元、半票9元」（2026-12-19）"
+                },
+                "TNN10169": {
+                    "name": "11",
+                    "module": "section",
+                    "prices": {
+                        "1": 18,
+                        "2": 30
+                    },
+                    "points": [
+                        "海東國小"
+                    ],
+                    "ref": "TDX Route TicketPriceDescriptionZh「二段票，每段票為 18 元，跨分段點時一次性付款為 30元」、FareBufferZoneDescriptionZh「分段點：「海東國小」」（2026-12-19）"
+                },
+                "TNN10170": {
+                    "name": "14",
+                    "module": "fixed",
+                    "price": 18,
+                    "ref": "TDX Route TicketPriceDescriptionZh「全票18元、半票9元」（2026-12-19）"
+                },
+                "TNN1020": {
+                    "name": "20",
+                    "module": "fixed",
+                    "price": 18,
+                    "ref": "TDX Route TicketPriceDescriptionZh「全票18元、半票9元」（2026-12-19）"
+                },
+                "TNN1025": {
+                    "name": "25",
+                    "module": "fixed",
+                    "price": 18,
+                    "ref": "TDX Route TicketPriceDescriptionZh「全票18元、半票9元」（2026-12-19）"
+                },
+                "TNN10262": {
+                    "name": "H31",
+                    "module": "free",
+                    "ref": "TDX Route TicketPriceDescriptionZh「免費接駁路線」（2026-12-19）"
+                },
+                "TNN10265": {
+                    "name": "62",
+                    "module": "free",
+                    "ref": "TDX Route TicketPriceDescriptionZh「免費接駁路線」（2026-12-19）"
+                },
+                "TNN1032": {
+                    "name": "32",
+                    "module": "section",
+                    "prices": {
+                        "1": 18,
+                        "2": 36
+                    },
+                    "points": null,
+                    "ref": "TDX Route TicketPriceDescriptionZh「二段票，每段票為 18 元，跨分段點時一次性付款為 36元」（2026-12-19）",
+                    "note": "官方說明沒有分段點，查詢回 null；之後補上分段點站名再計算（Melix 定案，2026-12-19）"
+                },
+                "TNN10450": {
+                    "name": "0左",
+                    "module": "fixed",
+                    "price": 18,
+                    "ref": "TDX Route TicketPriceDescriptionZh「全票18元、半票9元」（2026-12-19）"
+                },
+                "TNN10451": {
+                    "name": "0右",
+                    "module": "fixed",
+                    "price": 18,
+                    "ref": "TDX Route TicketPriceDescriptionZh「全票18元、半票9元」（2026-12-19）"
+                },
+                "TNN10452": {
+                    "name": "15",
+                    "module": "fixed",
+                    "price": 18,
+                    "ref": "TDX Route TicketPriceDescriptionZh「全票18元、半票9元」（2026-12-19）"
+                },
+                "TNN1070": {
+                    "name": "70",
+                    "module": "fixed",
+                    "price": 18,
+                    "ref": "TDX Route TicketPriceDescriptionZh「全票18元、半票9元」（2026-12-19）"
+                },
+                "TNN1077": {
+                    "name": "77",
+                    "module": "fixed",
+                    "price": 18,
+                    "ref": "TDX Route TicketPriceDescriptionZh「全票18元、半票9元」（2026-12-19）"
+                },
+                "TNN1098": {
+                    "name": "98 府城台江線",
+                    "module": "section",
+                    "prices": {
+                        "1": 18,
+                        "2": 36
+                    },
+                    "points": [
+                        "觀夕平台"
+                    ],
+                    "ref": "TDX Route TicketPriceDescriptionZh「二段票，每段票為 18 元，跨分段點時一次性付款為 36元」、FareBufferZoneDescriptionZh「分段點為「觀夕平台」」（2026-12-19）"
+                },
+                "TNN2101": {
+                    "name": "101",
+                    "module": "section",
+                    "prices": {
+                        "1": 18,
+                        "2": 30
+                    },
+                    "points": [
+                        "南萣橋南"
+                    ],
+                    "buffers": [
+                        "同安里",
+                        "南萣橋北",
+                        "南萣橋南",
+                        "白砂崙",
+                        "白砂崙廟口"
+                    ],
+                    "ref": "TDX Route TicketPriceDescriptionZh「一段票18元，二段票30元」、FareBufferZoneDescriptionZh「分段點為「南萣橋南」，並於「同安里」、「南萣橋北」、「南萣橋南」、「白砂崙」及「白砂崙廟口」設置緩衝區。」（2026-12-19）"
+                },
+                "TNN2102": {
+                    "name": "102",
+                    "module": "fixed",
+                    "price": 18,
+                    "ref": "TDX Route TicketPriceDescriptionZh「全票18元、半票9元」（2026-12-19）"
+                },
+                "TNN2103": {
+                    "name": "103",
+                    "module": "fixed",
+                    "price": 18,
+                    "ref": "TDX Route TicketPriceDescriptionZh「全票18元、半票9元」（2026-12-19）"
+                },
+                "TNN2105": {
+                    "name": "105",
+                    "module": "fixed",
+                    "price": 18,
+                    "ref": "TDX Route TicketPriceDescriptionZh「全票18元、半票9元」（2026-12-19）"
+                },
+                "TNN2107": {
+                    "name": "107",
+                    "module": "fixed",
+                    "price": 18,
+                    "ref": "TDX Route TicketPriceDescriptionZh「全票18元、半票9元」（2026-12-19）"
+                },
+                "TNN2904": {
+                    "name": "904",
+                    "module": "fixed",
+                    "price": 18,
+                    "ref": "TDX Route TicketPriceDescriptionZh「全票18元、半票9元」（2026-12-19）"
+                }
+            }
+        },
+        "KHH": {
+            "source": "tdx",
+            "expect": [
+                1
+            ]
+        },
+        "HSZ": {
+            "source": "tdx",
+            "expect": [
+                2
+            ]
+        },
+        "HSQ": {
+            "source": "tdx",
+            "expect": [
+                2
+            ]
+        },
+        "MIA": {
+            "source": "tdx",
+            "expect": [
+                2
+            ]
+        },
+        "CHA": {
+            "source": "tdx",
+            "expect": [
+                2
+            ]
+        },
+        "NAN": {
+            "source": "tdx",
+            "expect": [
+                2
+            ]
+        },
+        "YUN": {
+            "source": "tdx",
+            "expect": [
+                2
+            ]
+        },
+        "CYI": {
+            "source": "tdx",
+            "expect": [
+                2
+            ]
+        },
+        "CYQ": {
+            "source": "tdx",
+            "expect": [
+                2
+            ]
+        },
+        "PIF": {
+            "source": "tdx",
+            "expect": [
+                2
+            ]
+        },
+        "ILA": {
+            "source": "tdx",
+            "expect": [
+                2
+            ]
+        },
+        "HUA": {
+            "source": "tdx",
+            "expect": [
+                2
+            ]
+        },
+        "TTT": {
+            "source": "tdx",
+            "expect": [
+                2
+            ]
+        },
+        "PEN": {
+            "source": "tdx",
+            "expect": [
+                2
+            ]
+        },
+        "KIN": {
+            "source": "tdx",
+            "expect": [
+                0
+            ]
+        },
+        "LIE": {
+            "source": "config",
+            "default": {
+                "module": "fixed",
+                "price": 15,
+                "ref": "TDX Route TicketPriceDescriptionZh 68 條全部是「全票15、半票8」（2026-12-19）"
+            }
+        },
+        "THB": {
+            "source": "tdx",
+            "expect": [
+                2
+            ]
+        }
+    }
+}

@@ -109,6 +109,8 @@ async function request(path, params = {}) {
 }
 
 export const api = {
+  // 前端啟動資料：可用的運具（設定類，後端不快取）
+  init: () => request('/txapi/public_info/init'),
   // 系統、營運單位
   systems: () => request('/txapi/public_info/systems'),
   // 多語系名稱的取用規則（各語言的欄位與退回順序）

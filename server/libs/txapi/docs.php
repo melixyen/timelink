@@ -95,6 +95,9 @@ MD;
     $fullTimes = (int) QUERY_FULL_SEARCH_IP_TIMES;
     $mirrorSec = (int) QUERY_MIRROR_IP_SECONDS;
     $mirrorTimes = (int) QUERY_MIRROR_IP_TIMES;
+    $railFiles = count(downloadCatalog('tdx', ['rail']));
+    $transportValues = implode('、', array_map(function ($v) { return '`' . $v . '`'; }, transportValues()));
+    $transportDbs = implode('、', array_map(function ($t) { return '`' . $t . '`→`sqlite/' . TRANSPORTS[$t]['db'] . '.sqlite`'; }, array_keys(TRANSPORTS)));
     $dlSec = (int) QUERY_DOWNLOAD_IP_SECONDS;
     $dlTimes = (int) QUERY_DOWNLOAD_IP_TIMES;
     $cfgTable = docsConfigTable();
@@ -106,6 +109,15 @@ MD;
         $adminRoutes .= '| `' . $r . '`（' . $x[0] . '） | ' . $x[1] . ' | ' . $x[2] . " |\n";
     }
 
+    $busScopeCount = count(busScopes());
+    $busScopeList = implode('、', array_map(function ($c, $x) { return '`' . $c . '`' . $x['name']; }, array_keys(busScopes()), busScopes()));
+    $busLimitDef = (int) APP_BUS_SEARCH_LIMIT_DEFAULT;
+    $busLimitMax = (int) APP_BUS_SEARCH_LIMIT_MAX;
+    $busRadiusDef = (int) APP_BUS_NEARBY_RADIUS_DEFAULT;
+    $busRadiusMax = (int) APP_BUS_NEARBY_RADIUS_MAX;
+    $busTitle = TRANSPORTS['bus']['title'];
+    $coreTitles = implode('、', array_map(function ($c) { return $c['title']; }, array_filter(TRANSPORTS, function ($c) { return !empty($c['core']); })));
+    $busOpen = transportOpen('bus') ? '**已開放**' : '**未開放**（回 503，`errorCode` 50321；後臺身分照常可查，回應不快取）';
     $agentGuide = docsAgentGuideUrl();
     return <<<MD
 # {$product}
@@ -225,6 +237,7 @@ GET https://{$host}/txapi/monitor
 - `service`：金鑰是否已設定、允許的網域
 - `ratelimit`：與 `/txapi/ratelimit` 相同的流量紀錄
 - `cache`：快取開關、各模式筆數與容量、命中統計、目前的快取時間設定，以及每一筆快取的清單
+- `download`、`transports`：依運具分開的下載清單、資料庫狀態與是否對外開放（公車另有各範圍的資料版本與上次檢查時間）
 
 ### 監控面板 `/panel/`
 
@@ -242,13 +255,15 @@ https://{$host}/panel/
 
 ```
 GET https://{$host}/txapi/download                                         說明（Markdown）
-GET https://{$host}/txapi/download/list?service=tdx                   可下載清單（JSON）
-GET https://{$host}/txapi/download/download?service=tdx&path=/v2/Rail/TRA/Station   下載檔案
+GET https://{$host}/txapi/download/list?service=tdx&transport=rail                   可下載清單（JSON）
+GET https://{$host}/txapi/download/download?service=tdx&transport=rail&path=/v2/Rail/TRA/Station   下載檔案
 ```
 
 把 TDX 的完整靜態資料存到伺服器、以檔案下載提供，目錄結構對應 API 路徑（`download/tdx/v2/Rail/TRA/Station.json`）。
-範圍為軌道轉乘查詢所需的最小基礎資料：臺鐵、高鐵、臺北捷運、新北捷運（環狀線、三鶯線、淡海輕軌、安坑輕軌）、
-機場捷運、臺中捷運、高雄捷運與輕軌的車站、路線、站序與里程、轉乘、定期時刻，與捷運站間行駛時間，共 52 個檔案（約 18 MB）。
+`service` 是資料來源（`tdx`），`transport` 是運具（{$transportValues}；`all`＝全部已提供的運具），除了說明以外都**必帶**，
+沒帶回 400（2026-12 起；舊的呼叫方式要補上）。各運具的原始檔目錄、同步標記與離線資料庫分開（{$transportDbs}），互不干擾。
+鐵路的範圍為軌道轉乘查詢所需的最小基礎資料：臺鐵、高鐵、臺北捷運、新北捷運（環狀線、三鶯線、淡海輕軌、安坑輕軌）、
+機場捷運、臺中捷運、高雄捷運與輕軌的車站、路線、站序與里程、轉乘、定期時刻，與捷運站間行駛時間，共 {$railFiles} 個檔案。
 能由其他項目推導的 API 不下載，推導方式、分組與清單見 `/txapi/download` 的說明；同步在後臺 `/txapi/admin_download`（`func=sync`，分批進行）。
 
 ### `/txapi/finder` — 靜態資料查詢（讀取）
@@ -263,8 +278,8 @@ GET https://{$host}/txapi/finder/metro_travel_time?from=TRTC-BL12&to=TRTC-BL01  
 GET https://{$host}/txapi/finder/metro_trip_time?from=TRTC-BL12&to=TRTC-BL05&week=1  捷運兩站間每班的出發與抵達時刻
 ```
 
-只從 SQLite 資料庫（`sqlite/finder.sqlite`，由 download 的檔案轉成）檢索，不讀 JSON、不呼叫 TDX、不消耗額度。
-每個 func 登記它查詢的資料表，執行前先確認資料表是最新，來源檔有更新就先重建再查詢；下載資料不完整時回 503 與缺少的 path。
+只從 SQLite 資料庫（`sqlite/rail.sqlite`，由 download 的檔案轉成）檢索，不讀 JSON、不呼叫 TDX、不消耗額度。
+每個 func 登記它查詢的資料表，執行前先確認資料表是最新，來源檔有更新就先重建再查詢（下載同步進行中、或換回上一版後除外：先用現有的資料庫，同步完成或手動 `build` 時才重建）；下載資料不完整時回 503 與缺少的 path。
 臺鐵、高鐵、捷運的時刻整理成同一種格式（以臺鐵 v3 欄位為基底，所有欄位一律存在、沒有值為空字串）。
 車站時刻每筆帶 `TrainKey`，可再用 `rail_train_time&key=` 查該班列車；捷運沒有車次資料，列車查詢回空陣列。
 
@@ -288,16 +303,34 @@ GET https://{$host}/txapi/transfer/stations?q=台北                            
 - 上限設定在 `custom/libs/config.json`（`QUERY_RATE_LIMIT_PER_MINUTE`、`QUERY_RATE_LIMIT_PER_HOUR`、`QUERY_MAX_RANGE_MINUTES`）
 - 錯誤回應帶 `errorCode`、`errorName`、`errorMsg`，以及代入訊息的值 `errorVars`（物件，例 `{"limit": 30, "retry": 12}`；前端可依 `errorCode` 用自己的語言組訊息）；代碼表 `GET https://{$host}/txapi/errors`（`libs/txapi/errors.php` 的 `APP_ERRORS`）
 
-### `/txapi/admin_download_to_sqlite` — finder 資料庫狀態與重建（後臺）
+### `/txapi/admin_download_to_sqlite` — 各運具離線資料庫的狀態、重建與換回（後臺）
 
 ```
-GET  https://{$host}/txapi/admin_download_to_sqlite                 狀態（讀取權限）
-POST https://{$host}/txapi/admin_download_to_sqlite/build      重建（寫入權限）
+GET  https://{$host}/txapi/admin_download_to_sqlite/status?transport=rail     狀態與備份（讀取權限）
+POST https://{$host}/txapi/admin_download_to_sqlite/build?transport=rail      重建（寫入權限）
+POST https://{$host}/txapi/admin_download_to_sqlite/rollback?transport=rail   換回上一版（寫入權限）
 ```
 
-把 download 的最新內容整份轉成 SQLite（先寫暫存檔，完成後一次取代舊檔，查詢中的請求不受影響）。
+`transport` 必帶（{$transportValues}；`rollback` 一次只能一個運具，不接受 `all`）。帶一個運具時回應格式同以往，`all` 時 `status`、`rebuilt` 依運具分開。
+把 download 的最新內容整份轉成該運具的 SQLite（先寫暫存檔，完成後一次取代舊檔，查詢中的請求不受影響）。
+換上新版時保留上兩份：`sqlite/<db>_backup.sqlite`（上一版）、`sqlite/<db>_backup_old.sqlite`（上上版）。
+`rollback` 把上一版換成現用的、現用的變成上一版（再呼叫一次就換回來）；換回後來源檔有變也不自動重建，直到下一次 `build`
+（`status` 的 `pinned` 記著換回的時間與版本）。上一版的資料庫結構版本和現在的程式不同時回 409、不換回（要用 `build`）。鐵路的轉乘群組、連結與里程不跟著換回（另有 `admin_transfer` 的歷史版本）。
 下載清單任何一項缺檔或不是合法 JSON 就回 409 與缺少的 `missing[].path`，不寫入。
-`admin_download` 的 `func=sync` 全部完成時也會自動更新（資料沒變就不重建）。狀態見 `/txapi/finder/list`。
+`admin_download` 的 `func=sync` 該運具全部完成時也會自動更新（資料沒變就不重建）。鐵路的狀態也見 `/txapi/finder/list`。
+
+### `/txapi/admin_transport` — 運具對外開放與關閉（後臺）
+
+```
+GET  https://{$host}/txapi/admin_transport/status                  各運具的開放狀態、資料庫是否可用、開關紀錄（讀取權限）
+POST https://{$host}/txapi/admin_transport/enable?transport=bus    開放：先跑開放前檢查，沒通過回 409 與 problems（寫入權限）
+POST https://{$host}/txapi/admin_transport/disable?transport=bus   關閉（寫入權限）
+```
+
+開放前檢查：資料庫存在、結構版本相同、上次建檔沒有失敗、每個範圍都有路線、子路線、站序、站牌（不要求最新）。
+核心運具（{$coreTitles}）一律開放，`enable`、`disable` 都回 409。狀態與最近的開關紀錄存在 `custom/libs/txapi/transports.json`
+（不開放給設定管理頁直接改，一定要經過開放前檢查）。關閉時該運具的 `public_` API 回 503（50321），後臺身分照常可查（回應不快取），
+前端（`public_info/init`）不列出該運具。後臺「離線資料」頁（`/admin_panel/#/data`）有按鈕。
 
 ### `/txapi/admin_sqlite` — SQLite 資料庫唯讀瀏覽（後臺）
 
@@ -341,7 +374,7 @@ GET https://{$host}/txapi/admin_cache/purge?purge=all|<路徑前綴>       清�
 - 會員系統還沒開放：沒帶 token 或 token 無效都是 Guest，Guest 目前只有上面的同一 IP 查詢次數限制；後臺登入或後臺 PAT 不受限制
 - 沒帶 func（例如 `/txapi/public_station`）回該 action 的功能清單（JSON），不計入查詢次數
 - 成功：`{"ok": true, "action", "func", "data": …, "meta": {"dataUpdatedAt", …}}`（`app_` 的 meta 另有 `tier`）；
-  失敗：`errorCode`、`errorName`、`errorMsg`（代碼 40020～40023、40420、50320 見 `/txapi/errors`）
+  失敗：`errorCode`、`errorName`、`errorMsg`（代碼 40020～40023、40420、50320、50321 見 `/txapi/errors`）
 - 欄位名稱沿用 TDX 的大寫開頭寫法（`StationUID`、`LineUID`…）
 - 多語系名稱（`StationName`、`LineName`、`OperatorNames`、`TrainType.Name`）是 `{Zh_tw, En, Ja}` 物件；TDX 或本站寫死的資料缺某個語言時，
   依補充名稱 `libs/txapi/data/name_supplements.json` 補上（例如高鐵、高捷路線與營運單位的英文）。營運單位另有中文字串 `OperatorName`（相容舊版）
@@ -356,11 +389,46 @@ GET https://{$host}/txapi/public_station/search?q=taibei&limit=10             �
 GET https://{$host}/txapi/public_station/detail?station=TRA-1000              單一車站：路線與前後站、同站換車、轉乘群組
 GET https://{$host}/txapi/public_line/list?system=TRA                         路線清單
 GET https://{$host}/txapi/public_line/detail?line=TRA-WL                      路線站序、顯示區段、各站可轉乘的路線
+GET https://{$host}/txapi/public_info/init                                    前端啟動：已開放且資料庫可用的運具（不快取）
 GET https://{$host}/txapi/public_info/systems                                 系統、時刻資料性質、慢車／快車分類
 GET https://{$host}/txapi/public_info/calendar                                營運日定義、資料更新時間
 GET https://{$host}/txapi/public_info/names                                   多語系名稱的欄位與退回順序
 GET https://{$host}/txapi/public_info/route?route=…&extra=0                   解析路由代碼
 ```
+
+### 公車 `public_bus_` API
+
+{$busTitle}的離線資料（`sqlite/bus.sqlite`，{$busScopeCount} 個範圍：{$busScopeList}）。規則同上面的 `public_`：公開、可快取、共用同一 IP 的查詢次數，
+只讀離線資料庫、不轉打 TDX。目前狀態：{$busOpen}。非核心運具要經後臺開放（狀態存在 `custom/libs/txapi/transports.json`）。
+
+```
+GET https://{$host}/txapi/public_bus_route/scopes                                        範圍清單（RouteUID 前三碼、中文名、路線數）
+GET https://{$host}/txapi/public_bus_route/list?scope=KEE                                範圍內的路線清單（scope 必填，可多個）
+GET https://{$host}/txapi/public_bus_route/search?q=藍38&scope=NWT&limit={$busLimitDef}             路線名搜尋
+GET https://{$host}/txapi/public_bus_route/detail?route=TPE16111                         子路線、各站、首末班、票價說明、即時 API 網址
+GET https://{$host}/txapi/public_bus_route/timetable?route=TPE16111&direction=1&date=2026-12-21&stop=TPE15325   班表與班距
+GET https://{$host}/txapi/public_bus_stop/search?q=市政府&scope=TPE                       站名搜尋（同範圍同名的站牌歸成一組）
+GET https://{$host}/txapi/public_bus_stop/detail?stop=TPE15325                           站牌與經過的路線
+GET https://{$host}/txapi/public_bus_stop/nearby?lat=25.0478&lon=121.5170&radius={$busRadiusDef}       附近站牌
+GET https://{$host}/txapi/public_bus_fare/pair?subroute=TPE157462&direction=1&from=TPE15294&to=TPE15325   兩站間全票
+GET https://{$host}/txapi/public_bus_fare/route?route=TPE16111                          各子路線的計費方式
+```
+
+- 代碼：路線 `RouteUID`、子路線 `SubRouteUID`、站牌 `StopUID` 都是 TDX 的 UID（範圍代碼開頭）。`RouteUID` 不能從 `SubRouteUID` 推出，用 `detail` 的回應對照
+- 子路線：同一 `SubRouteUID` 可能有兩個方向（`Direction` 0＝去程、1＝返程），這時 `subroute` 參數要一起帶 `direction`。
+  共同經營但站序不同的分成不同 `Variant`（依業者排序，0 起算）；站序 `StopSequence` 照 TDX 原值（可能不連續）
+- 搜尋：全形與半形、台與臺視為相同；完全相符（`Match: exact`）排最前，其次是開頭相符（prefix），再來是包含（contains）。
+  `limit` 1～{$busLimitMax}（預設 {$busLimitDef}）；`nearby` 的 `radius` 1～{$busRadiusMax} 公尺（預設 {$busRadiusDef}）
+- 時間：`HH:MM`（過午夜取除以 1440 的餘數），另附 `*Minute` 分鐘數。`week` 0＝星期日 … 6＝星期六（同鐵路）
+- 班表 `timetable`：`Trips`（每班的發車時間、`ServiceID`、`OffsetID`）與 `Frequencies`（班距）。帶 `date` 時依星期與 `SpecialDays`
+  （停駛排除、加開加入）篩選；帶 `week` 時只依星期。服務日原樣附在 `Services`；**國定假日旗標（`NationalHolidays`）與 `ServiceTag` 不篩選**
+  （本站沒有公車的國定假日資料），回應的 `Notes` 會註明。帶 `stop` 時每班附該站的 `StopTime`；沒有站間時間的班次只有起站時間，不推算
+- 即時：`detail` 的每個子路線附 `RealTime`（預估到站、車輛到離站的網址，經由本站 `/api/` 轉發 TDX）。臺北、新北的預估到站用 `RouteUID` 查，
+  會回同一路線其他子路線的站，要用 `StopUID` 對回該子路線的站序取交集
+- 票價 `fare/pair`：只有全票。`Price` 一個價格是整數、多個（不同業者或票種）是陣列；-1＝不提供售票；查不到是 `null`，原因看 `FareStatus`。
+  計費方式依範圍與路線：段次（`section`）、起迄（`od`）、計費站區間（`stage`）、起迄原樣（`od_raw`）、固定、免費、無資料。
+  段次的緩衝區：在緩衝區上車比照下一段、在緩衝區下車比照前一段，同一個緩衝區內上下車只收一段。
+  計費站區間：起或迄不是計費站時，上車往前、下車往後找最近的計費站（`Basis.Rule: nearest_fare_stop`），找不到回 `null`。計算依據在 `Calculations[].Basis`
 
 ### `app_` API（時刻）
 
@@ -462,8 +530,9 @@ TRA-0950.TRA.local.TRA-1000.TRA.express.TRA-3300                                
 | `admin_accounts` | `users`、`roles`、`routes`、`logs`、`tokens`；`user_create`、`user_update`、`user_delete`、`role_create`、`role_update`、`role_delete`、`token_revoke` | 帳號、角色與權限、登入紀錄（時間、IP）、所有 PAT |
 | `admin_settings` | `view`、`checklist`；`save`（POST changes）、`download`（POST，整包 custom/） | 設定管理：檢視、初始化檢查清單（新主機上線的步驟與下一步）、項目編輯器、整包下載（不提供上傳，請用 FTP） |
 | `admin_cache` | `summary`、`purge` | 見上方 |
-| `admin_download` | `sync`、`prune`、`refresh`、`mirror` | 見 `/txapi/download` 說明（`mirror`：讀取權限，主機上已存檔的清單與檔案，給本機新環境同步離線資料） |
-| `admin_download_to_sqlite` | `status`、`build` | 見上方 |
+| `admin_download` | `status`、`sync`、`prune`、`refresh`、`mirror`（都要帶 `service=tdx`、`transport`） | 見 `/txapi/download` 說明。讀取權限即可的：`status`（後臺「離線資料」頁：檔案、資料庫、開放狀態、TDX 額度；公車另有各範圍的 DataVersion、上次檢查時間、待抓的 API 與更新紀錄，`log=` 筆數）、`mirror`（主機上已存檔的清單與檔案，給本機新環境同步離線資料）、`sync` 帶 `dry_run=1`（只列要做的事）、`prune` 不帶 `confirm` |
+| `admin_download_to_sqlite` | `status`、`build`、`rollback`（都要帶 `transport`） | 見上方 |
+| `admin_transport` | `status`；`enable`、`disable`（POST，帶 `transport`） | 見上方：運具對外開放與關閉 |
 | `admin_transfer` | `build_groups`、`history`、`restore` | 轉乘群組產生、產生檔舊版與換回。`transfer_seed.json` 改過（雜湊與上次重建不同）、或下載／同步了新的離線資料時，第一次查詢會自動重建轉乘群組與里程（不必手動 `build_groups`） |
 | `admin_finder` | `status`；其餘同 `/txapi/finder` 的查詢 | 面板「查詢功能」（`admin_finder`）、「查詢測試」（`admin_finder_try`） |
 | `admin_traffic` | `list`、`ip`、`blocks`；`block`、`unblock`（POST） | 各 IP 的請求頻率與總量（保留 {$trafficDays} 天）、封鎖與解鎖；被封鎖的 IP 回 403（40303），已登入或帶 PAT 的請求除外 |

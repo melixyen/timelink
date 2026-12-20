@@ -39,7 +39,8 @@ PAT 在後臺頁面（網址見 custom/agent/README.md）登入後的「我的�
 
 | skill | 用途 |
 | --- | --- |
-| [data-pipeline](skills/data-pipeline/SKILL.md) | 資料更新流程：離線資料下載（TDX 同步、重建資料庫）與轉乘群組、里程重建，可分段或串接執行；本機新環境同步線上的離線資料（`mirror`）；腳本 `scripts/pipeline.php`，排程方式 |
+| [bus-data](skills/bus-data/SKILL.md) | 公車客運離線資料：下載（DataVersion、內容指紋、票價只在指定時抓）、抽取中間檔、建 `sqlite/bus.sqlite` 與檢查、換回；票價模組與設定檔 `bus_fare.json`；查詢 API `public_bus_*` 與票價計算規則；開發規格 `DEV_SPEC_BUS_INITIAL.md`、驗證腳本 `scripts/verify.mjs`、驗收腳本 `scripts/query_check.mjs`、`scripts/transport_check.mjs`（運具開放與關閉；Node.js）、本機回歸 `scripts/local_check.php`；後臺「離線資料」頁與運具開關 |
+| [data-pipeline](skills/data-pipeline/SKILL.md) | 資料更新流程：離線資料下載（TDX 同步、重建各運具的資料庫，`--transport` 必帶）與轉乘群組、里程重建，可分段或串接執行；本機新環境同步線上的離線資料（`mirror`）；腳本 `scripts/pipeline.php`，排程方式 |
 | [metro-travel-time](skills/metro-travel-time/SKILL.md) | 捷運站間行駛時間（TDX S2STravelTime）存成路線站距表或原始起訖矩陣；獨立驗證腳本 `scripts/s2s_to_offsets.php` |
 | [rail-travel-time](skills/rail-travel-time/SKILL.md) | 各營運公司、各路線的起訖時刻與站間行駛時間：擁有的資料種類（列車時刻表、車站時刻表、路線站間行駛時間、兩站間行駛時間矩陣、營運班距）、取得方法的優先順序（真實 → 真實加推算 → 完全推算）與計算、推算方法；更新資料、新增車站時照做 |
 | [rail-fare](skills/rail-fare/SKILL.md) | 軌道票價離線資料（`libs/txapi/data/rail_fare.json`，受版控）：經由本站 `/api/` 下載 TDX 起迄站票價、拆解驗證、封裝後 commit；腳本 `scripts/fare_build.mjs`（Node.js） |
@@ -66,7 +67,7 @@ Claude 自己的比對工具、基準資料與重建指引（railtime 比對、�
 | `custom/libs/txapi/transfer/data/` | 用離線資料算出的轉乘產生檔（群組、連結紀錄、里程）與 `history/` 舊版 | 否 |
 | `custom/libs/txapi/admin/admin.sqlite` | 後臺帳號、角色權限、登入紀錄、PAT（表一律 `admin_` 開頭） | 否 |
 | `custom/agent/` | 私密的主機維護筆記 | 否 |
-| `download/tdx/`、`sqlite/` | TDX 下載檔、finder 資料庫與快取 | 否 |
+| `download/tdx/`、`sqlite/` | TDX 下載檔（依運具分目錄：`v2/Rail/`、`v3/Rail/`、`v2/Bus/`）、各運具的離線資料庫（`sqlite/rail.sqlite`、`bus.sqlite` 與兩份備份）與快取；運具對照表在 `libs/txapi/transport.php`，離線資料的 API 一律帶 `transport=` | 否 |
 | `download/tdx_proxy_files/` | 快取類暫存（token、TDX 快取、查詢次數、分析進度），丟了會自己重建 | 否 |
 
 `custom/`、`download/`、`sqlite/` 都在「資料根目錄」底下，預設＝網站根目錄；網站根目錄放 `env_path.php`（不進版控）可以改到別處，程式一律用 `libs/env_path.php` 的 `appEnvPath()` 組路徑，不要再寫死 `__DIR__ . '/../sqlite'` 這類路徑（用法見 repo 根目錄 `README.md`「資料目錄的位置」）。

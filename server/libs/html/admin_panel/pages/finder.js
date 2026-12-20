@@ -1,8 +1,10 @@
 /* finder 可用清單：每個 func 的用途、查詢的 SQLite 資料表是否最新，以及各資料表的來源 download 檔案 */
 import { auth, can, api, bytes } from '../../panel/ui/index.js';
+import { TransportTabs, BusFinder, currentTransport } from '../ui/transport.js';
 
 export default {
   name: 'PageFinder',
+  components: { TransportTabs, BusFinder },
   data: () => ({ auth, fd: null, err: '', open: {} }),
   style: `
 .fn + .fn { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 12px; }
@@ -26,12 +28,16 @@ export default {
 .missing li { overflow-wrap: anywhere; }
 `,
   computed: {
+    transport() { return currentTransport(this.$route); },
     canRead() { return can('admin_finder', 'read'); },
     funcs() { return (this.fd && this.fd.funcs) || []; },
     tables() { return (this.fd && this.fd.tables) || []; },
     sq() { return (this.fd && this.fd.sqlite) || {}; }
   },
-  watch: { 'auth.checked': { immediate: true, handler(v) { if (v && this.canRead) this.load(); } } },
+  watch: {
+    'auth.checked': { immediate: true, handler(v) { if (v && this.canRead && this.transport === 'rail') this.load(); } },
+    transport(t) { if (t === 'rail' && !this.fd && this.canRead) this.load(); }
+  },
   methods: {
     bytes,
     async load() {
@@ -50,9 +56,12 @@ export default {
 <div v-if="!auth.checked" class="pageloading">載入中⋯</div>
 <div v-else-if="!auth.user" class="pageloading">請先登入</div>
 <div v-else-if="!canRead" class="pageloading">沒有查詢功能（admin_finder）的讀取權限</div>
-<div v-else-if="err" class="pageloading">無法取得 finder 狀態：{{ err }}</div>
-<div v-else-if="!fd" class="pageloading">載入中⋯</div>
 <div v-else class="stack">
+  <TransportTabs path="/finder" />
+  <BusFinder v-if="transport === 'bus'" />
+  <div v-else-if="err" class="pageloading">無法取得 finder 狀態：{{ err }}</div>
+  <div v-else-if="!fd" class="pageloading">載入中⋯</div>
+  <template v-else>
   <Card title="SQLite 資料庫">
     <template #side><span class="mono">sqlite/{{ sq.db }}.sqlite</span></template>
     <KvRow k="狀態">
@@ -106,5 +115,6 @@ export default {
       </ul>
     </div>
   </Card>
+  </template>
 </div>`
 };

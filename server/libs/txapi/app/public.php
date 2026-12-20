@@ -293,6 +293,8 @@ function appPublicLineDetail()
 function actionPublicInfo()
 {
     appDispatch('public_info', [
+        'init'     => ['appPublicInfoInit', '前端啟動用：已開放且資料庫可用的運具（核心運具一律列出）。屬於設定類，不快取（no-store），開關一變立即反映', [],
+                       txapiUrl('public_info', 'init')],
         'systems'  => ['appPublicInfoSystems', '系統清單：營運單位、路線與車站數、時刻資料的性質、慢車／快車分類與排除用的 extra 位元', [],
                        txapiUrl('public_info', 'systems')],
         'calendar' => ['appPublicInfoCalendar', '營運日的定義、可查詢的日期寫法、各項離線資料的更新時間', [],
@@ -303,6 +305,24 @@ function actionPublicInfo()
                        ['route' => '路由代碼（必填）', 'extra' => '0～3（選填）'],
                        txapiUrl('public_info', 'route', ['route' => 'TRA-0950.TRA-WL.local.TRA-1000.TRA-WL.express.TRA-3300'])],
     ]);
+}
+
+/**
+ * 前端啟動資料：transports 只列對外開放且資料庫能提供查詢的運具（transportOpen、transportUsable）；核心運具一律列出。
+ * 開關屬於設定，回應不快取（no-store），開放、關閉後下一次請求就反映。之後啟動要用的其他資料也放這裡
+ */
+function appPublicInfoInit()
+{
+    appNoStore(true);
+    $list = [];
+    foreach (TRANSPORTS as $t => $cfg) {
+        $core = !empty($cfg['core']);
+        if (!$core && !(transportOpen($t) && transportUsable($t)[0])) {
+            continue;
+        }
+        $list[] = ['Transport' => $t, 'Title' => $cfg['title'], 'Core' => $core, 'DataUpdatedAt' => appDataUpdatedAt(null, $t)];
+    }
+    appSend(['transports' => $list]);
 }
 
 /** 系統的時刻資料性質 */

@@ -7,6 +7,7 @@ export const auth = reactive({
   user: null,         // { id, username, role, is_super, is_default_password, via }
   permissions: {},    // { admin_xxx: { read, write } }
   routes: [],         // 權限路由清單（給角色設定）
+  transports: [],     // 已提供的運具 [{ transport, title, core }]（運具分頁用）
   csrf: ''
 });
 
@@ -14,6 +15,7 @@ function setMe(d) {
   auth.user = d.user || null;
   auth.permissions = d.permissions || {};
   auth.routes = d.routes || [];
+  auth.transports = d.transports || [];
   auth.csrf = d.csrf || '';
 }
 
@@ -45,8 +47,10 @@ export async function api(action, func, body, query = {}) {
   }
   if (!d || d.ok === false) {
     if (d && d.errorCode === 40101 && auth.user) { auth.user = null; auth.permissions = {}; }
-    const err = new Error((d && (d.errorMsg || d.error)) || ('HTTP ' + r.status));
+    const err = new Error((d && (d.errorMsg || d.message || d.error)) || ('HTTP ' + r.status));
     err.code = d && d.errorCode;
+    err.status = r.status;
+    err.data = d;   // 完整回應（例如同步的 results、開放前檢查的 problems）
     throw err;
   }
   return d;

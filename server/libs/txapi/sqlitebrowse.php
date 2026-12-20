@@ -38,7 +38,8 @@ const SQLITEBROWSE_OPS = [
 
 /** 資料庫名稱 → 提供說明與關聯的函式（沒有登記的資料庫仍可瀏覽，只是沒有說明） */
 const SQLITEBROWSE_DOCS = [
-    'finder' => 'finderDbBrowseDocs',
+    'rail' => 'finderDbBrowseDocs',
+    'bus'  => 'busDbBrowseDocs',
 ];
 
 class SqliteBrowseError extends RuntimeException
@@ -149,7 +150,7 @@ function sqliteBrowseClip($s)
 
 function sqliteBrowseDocs($name)
 {
-    $fn = SQLITEBROWSE_DOCS[$name] ?? null;
+    $fn = SQLITEBROWSE_DOCS[preg_replace('/_backup(_old)?$/', '', $name)] ?? null;   // 備份（<db>_backup、<db>_backup_old）用同一份說明
     return $fn && function_exists($fn) ? $fn() : [];
 }
 

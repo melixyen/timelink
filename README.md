@@ -30,7 +30,7 @@ API 說明在網站的 `/txapi/readme`（內容由 `server/libs/txapi/docs.php` 
 2. 建立 `custom/libs/config.json`，只寫要覆蓋預設值的項目（完整清單與說明在 `libs/config.json`），至少要有 `TDX_CLIENT_ID`、`TDX_CLIENT_SECRET`、`APP_SECRET_KEY`、`SITE_HOST`、`ALLOWED_ORIGINS`
 3. 第一次執行時會自動建立 `custom/`、`download/`、`sqlite/`（預設在網站根目錄，要放到別處見下面「資料目錄的位置」）；後臺的第一個管理者帳號在首次執行後限定時間內建立（細節見 `/txapi/readme` 的「後臺」一節）
 4. 下載離線資料、建立資料庫與轉乘群組：見 `server/agent/skills/data-pipeline/SKILL.md`
-   - 本機開發環境要和線上用同一份離線資料時，不必自己向 TDX 下載：`TDX_BASE=<線上主機> TDX_PAT=<後臺 PAT> php server/agent/skills/data-pipeline/scripts/pipeline.php mirror --build`（見 [AGENTS.md](AGENTS.md)）
+   - 本機開發環境要和線上用同一份離線資料時，不必自己向 TDX 下載：`TDX_BASE=<線上主機> TDX_PAT=<後臺 PAT> php server/agent/skills/data-pipeline/scripts/pipeline.php mirror --transport=all --build`（見 [AGENTS.md](AGENTS.md)）
 
 更新程式時只換 `libs/`、`agent/`、`index.php`、`.htaccess`；設定、資料庫、離線資料與產生檔都在其他目錄，不會被覆蓋。
 
@@ -49,6 +49,20 @@ return '/home/me/timelink-data';      // 絕對路徑
 - 只 `return` 路徑字串，不要輸出任何內容（網站根目錄的 `.php` 可以直接從網址執行）；回傳的不是非空字串時忽略、改用預設值
 - `server/env_path.php` 不進版控（`.gitignore` 有列），每個環境自己建立
 - 搬家時把 `custom/`、`download/`、`sqlite/` 整個搬過去，並保留檔案的修改時間（例如 `cp -a`），否則離線資料會被當成比資料庫新而重建；目錄不存在時第一次執行會自動建立
+- 這三個目錄一起搬、只設一個位置：設定（`custom/`）、離線資料（`download/`）與資料庫（`sqlite/`）彼此有對應關係，分開放容易只搬一半。
+  為了資安把資料移出網址可以存取的範圍時，整個資料根目錄放到 web root 以外即可，例如網站根目錄是 `/home/me/public_html`：
+
+  ```php
+  <?php
+  return '../../timelink-data';   // libs/ 是 /home/me/public_html/libs，資料根目錄＝/home/me/timelink-data（web root 以外）
+  ```
+
+  搬過去後網址就碰不到這些檔案（原本各目錄的 `.htaccess` 只是第二道防線），網站本身照常讀寫
+- 各運具的離線資料分開放（對照表在 `libs/txapi/transport.php`）：鐵路是 `download/tdx/v2/Rail/`、`download/tdx/v3/Rail/` → `sqlite/rail.sqlite`，
+  公車是 `download/tdx/v2/Bus/` → `sqlite/bus.sqlite`；資料庫換上新版時保留上兩份（`<db>_backup.sqlite`、`<db>_backup_old.sqlite`）。
+  舊版的 `sqlite/finder.sqlite` 第一次執行時自動改名為 `rail.sqlite`
+- 非核心運具（公車）要在後臺「離線資料」頁（`/admin_panel/#/data`）開放後才對外提供：開放前會檢查資料是否完整，狀態存在
+  `custom/libs/txapi/transports.json`（不要手改）。前端啟動時讀 `/txapi/public_info/init`，只顯示已開放的運具
 - 後臺首次設定用的 `admin-setup.txt` 是證明能改網站的觸發檔，仍放在網站根目錄
 
 ## 資料來源與授權
