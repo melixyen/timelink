@@ -17,8 +17,10 @@ const routes = [
     meta: { titleKey: 'nav.search' },
   },
   {
-    // 公車客運專區（預留，目前施工中）。meta.transport：運具沒開放（不在 public_info/init 的 transports）時擋下、導回首頁
-    path: '/bus',
+    // 公車客運：一層查詢首頁 #/bus?q=284（m=stop 找站牌）；二層 #/bus/route/<RouteUID>?d=&sub=&v=&hl=、#/bus/stop/<StopUID>?r=
+    // 三種畫面同一個路由紀錄（name 一律是 bus）：導覽列的「公車客運」在二層也亮著；換頁的捲動位置由 BusView 自己處理。
+    // meta.transport：運具沒開放（不在 public_info/init 的 transports）時擋下、導回首頁
+    path: '/bus/:kind(route|stop)?/:id?',
     name: 'bus',
     component: () => import('@/views/BusView.vue'),
     meta: { titleKey: 'nav.bus', transport: 'bus' },

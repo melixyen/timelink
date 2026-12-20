@@ -1,0 +1,141 @@
+import { ref } from 'vue'
+import { defineStore } from 'pinia'
+import { api } from '@/api/txapi'
+import { nameOf } from '@/utils/format'
+import { toTai } from '@/utils/tai'
+import { i18n } from '@/i18n'
+
+/**
+ * 公車客運的共用資料與查詢快取（全部打本站離線 API /txapi/public_bus_*，不直打 TDX）。
+ * - 地理序（GEO_ORDER）是產品決策：由北往南、由西往東、本島往外島；THB（公路客運）放本島最後。調整只改這一處
+ * - scopes 只在第一次需要時抓一次，做縣市標籤
+ * - 路線明細、站位合併、搜尋結果依參數快取，路線 ↔ 站牌來回切換不重打 API
+ */
+export const GEO_ORDER = [
+  'KEE', 'TPE', 'NWT', 'TAO', 'ILA', 'HSZ', 'HSQ', 'MIA', 'TXG', 'CHA', 'NAN', 'YUN',
+  'CYI', 'CYQ', 'TNN', 'KHH', 'PIF', 'HUA', 'TTT', 'THB', 'LIE', 'KIN', 'PEN',
+]
+const GEO_POS = Object.fromEntries(GEO_ORDER.map((c, i) => [c, i]))
+export const geoIndex = (scope) => GEO_POS[scope] ?? 999
+
+/** 範圍（與站牌 City 共用的代碼）名稱：API 還沒回來或語言不是中文時用這裡 */
+const SCOPE_NAMES = {
+  KEE: ['基隆市', 'Keelung'], TPE: ['臺北市', 'Taipei'], NWT: ['新北市', 'New Taipei'], TAO: ['桃園市', 'Taoyuan'],
+  ILA: ['宜蘭縣', 'Yilan'], HSZ: ['新竹市', 'Hsinchu City'], HSQ: ['新竹縣', 'Hsinchu County'], MIA: ['苗栗縣', 'Miaoli'],
+  TXG: ['臺中市', 'Taichung'], CHA: ['彰化縣', 'Changhua'], NAN: ['南投縣', 'Nantou'], YUN: ['雲林縣', 'Yunlin'],
+  CYI: ['嘉義市', 'Chiayi City'], CYQ: ['嘉義縣', 'Chiayi County'], TNN: ['臺南市', 'Tainan'], KHH: ['高雄市', 'Kaohsiung'],
+  PIF: ['屏東縣', 'Pingtung'], HUA: ['花蓮縣', 'Hualien'], TTT: ['臺東縣', 'Taitung'], THB: ['公路客運', 'Intercity'],
+  LIE: ['連江縣', 'Lienchiang'], KIN: ['金門縣', 'Kinmen'], PEN: ['澎湖縣', 'Penghu'],
+}
+
+const collator = new Intl.Collator('zh-Hant-TW', { numeric: true, sensitivity: 'base' })
+export const naturalCmp = (a, b) => collator.compare(a || '', b || '')
+
+const MATCH_RANK = { exact: 0, prefix: 1, contains: 2 }
+export const matchRank = (m) => MATCH_RANK[m] ?? 3
+
+/** 名稱物件 {Zh_tw, En} 依目前語言取字；「臺」顯示成「台」（使用者規則 2026-11） */
+export function busName(obj) {
+  return toTai(nameOf(obj)) || ''
+}
+
+/** 路線代碼的範圍（RouteUID、StopUID 的前三碼就是範圍代碼） */
+export const scopeOf = (uid) => String(uid || '').slice(0, 3).toUpperCase()
+
+/** 搜尋結果的排序：完全相符絕對最前 → 開頭相符 → 包含；同級依地理序，再依路線名自然排序 */
+export function sortRoutes(list) {
+  return [...list].sort(
+    (a, b) =>
+      matchRank(a.Match) - matchRank(b.Match) ||
+      geoIndex(a.Scope) - geoIndex(b.Scope) ||
+      naturalCmp(a.RouteName?.Zh_tw, b.RouteName?.Zh_tw) ||
+      String(a.RouteUID).localeCompare(String(b.RouteUID)),
+  )
+}
+export function sortStopGroups(list) {
+  return [...list].sort(
+    (a, b) =>
+      matchRank(a.Match) - matchRank(b.Match) ||
+      geoIndex(a.Scope) - geoIndex(b.Scope) ||
+      naturalCmp(a.StopName?.Zh_tw, b.StopName?.Zh_tw),
+  )
+}
+
+/** 簡單的鍵值快取：同一把鍵進行中的請求共用 */
+function makeCache(fetcher, max = 60) {
+  const done = new Map()
+  const pending = new Map()
+  return {
+    peek: (key) => done.get(key),
+    async get(key, ...args) {
+      if (done.has(key)) return done.get(key)
+      if (pending.has(key)) return pending.get(key)
+      const p = fetcher(...args)
+        .then((res) => {
+          const data = res?.data ?? null
+          done.set(key, data)
+          if (done.size > max) done.delete(done.keys().next().value)
+          return data
+        })
+        .finally(() => pending.delete(key))
+      pending.set(key, p)
+      return p
+    },
+  }
+}
+
+export const useBusStore = defineStore('bus', () => {
+  const scopes = ref({}) // Scope → ScopeName（API 的中文名）
+  let scopesPromise = null
+
+  function ensureScopes() {
+    if (!scopesPromise) {
+      scopesPromise = api
+        .busScopes()
+        .then((res) => {
+          const map = {}
+          for (const s of res?.data?.Scopes || []) map[s.Scope] = s.ScopeName
+          scopes.value = map
+        })
+        .catch(() => {
+          scopesPromise = null // 失敗時下次再試；標籤先用內建名稱
+        })
+    }
+    return scopesPromise
+  }
+
+  /** 範圍（縣市）標籤：中文語系用 API 的名稱（臺→台），其他語系用英文 */
+  function scopeLabel(code) {
+    if (!code) return ''
+    const zh = String(i18n.global.locale.value || '').startsWith('zh')
+    const builtIn = SCOPE_NAMES[code]
+    if (!zh) return builtIn ? builtIn[1] : code
+    return toTai(scopes.value[code] || (builtIn && builtIn[0]) || code)
+  }
+
+  // 首頁的查詢狀態（離開首頁再回來時保留）
+  const home = ref({ mode: 'route', q: '' })
+
+  const routeSearch = makeCache((q) => api.busRouteSearch(q, 100))
+  const stopSearch = makeCache((q) => api.busStopSearch(q, 100))
+  const routeDetail = makeCache((uid) => api.busRouteDetail(uid))
+  const station = makeCache((uid) => api.busStopStation(uid))
+  const sameName = makeCache((q, scope) => api.busStopSearch(q, 20, scope))
+  const stopDetail = makeCache((uids) => api.busStopDetail(uids))
+
+  return {
+    scopes,
+    ensureScopes,
+    scopeLabel,
+    home,
+    searchRoutes: (q) => routeSearch.get(q, q),
+    searchStops: (q) => stopSearch.get(q, q),
+    peekSearch: (mode, q) => (mode === 'stop' ? stopSearch : routeSearch).peek(q),
+    getRoute: (uid) => routeDetail.get(uid, uid),
+    peekRoute: (uid) => routeDetail.peek(uid),
+    getStation: (uid) => station.get(uid, uid),
+    peekStation: (uid) => station.peek(uid),
+    getSameName: (q, scope) => sameName.get(`${scope}|${q}`, q, scope),
+    getStopDetails: (uids) => stopDetail.get(uids.join(','), uids.join(',')),
+  }
+})

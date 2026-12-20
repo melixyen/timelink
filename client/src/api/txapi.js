@@ -136,6 +136,18 @@ export const api = {
   stationTimetable: (params) => request('/txapi/app_station/timetable', params),
   departures: (params) => request('/txapi/app_station/departures', params),
   trainStops: (params) => request('/txapi/app_train/stops', params),
+
+  // 公車客運（離線資料，不直打 TDX）：搜尋一律不帶 scope（全國一次找），limit 上限 100
+  busScopes: () => request('/txapi/public_bus_route/scopes'),
+  busRouteSearch: (q, limit = 100) => request('/txapi/public_bus_route/search', { q, limit }),
+  busRouteDetail: (route) => request('/txapi/public_bus_route/detail', { route }),
+  busRouteTimetable: (params) => request('/txapi/public_bus_route/timetable', params),
+  busStopSearch: (q, limit = 100, scope) => request('/txapi/public_bus_stop/search', { q, limit, scope }),
+  busStopDetail: (stop) => request('/txapi/public_bus_stop/detail', { stop }),
+  busStopStation: (stop) => request('/txapi/public_bus_stop/station', { stop }),
+  busStopNearby: (lat, lon, radius) => request('/txapi/public_bus_stop/nearby', { lat, lon, radius }),
+  busFareRoute: (route) => request('/txapi/public_bus_fare/route', { route }),
+  busFarePair: (params) => request('/txapi/public_bus_fare/pair', params),
 }
 
 export default api

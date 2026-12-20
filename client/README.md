@@ -295,7 +295,18 @@ client/
   左右捲動，點一欄捲到下方同一個組合的詳細時刻（卡片 `id="journey-<索引>"`，短暫亮框）；
   跳過去時記下原本的捲動位置，出現回上一頁的箭頭（`diagram.back`，桌面版左下角、手機版「回到頂端」旁），按了捲回圖表原位置，
   圖表大半還在畫面上時不顯示，重新查詢、換排序或勾選後不再提供。圖表與卡片都用 `visibleJourneys`，路徑勾選會同步
-- `/bus` 公車客運（英文 Bus）：預留給未來的公車、客運查詢，目前只顯示「正在施工中」（`bus.wip`），色系沿用 Train UI Frame
+- `/bus` 公車客運（英文 Bus，`BusView.vue` 外殼＋`views/bus/`，開發指引 bus_d2）：只打本站離線 API `/txapi/public_bus_*`，不直打 TDX、本版不接動態
+  - 三種畫面同一個路由紀錄（`/bus/:kind(route|stop)?/:id?`，name 一律是 `bus`，導覽列在二層也亮著）；換頁的捲動由 `BusView` 處理：往前回到頂端，上一頁還原位置
+  - `#/bus?q=284`（找站牌加 `m=stop`）查詢首頁：全國一起找（不帶 scope、`limit=100`），結果在前端重排：完全相符絕對最前 → 開頭相符 → 包含，
+    同級依地理序（`stores/bus.js` 的 `GEO_ORDER`：北→南、西→東、本島→外島，公路客運 THB 放本島最後），超過 100 筆提示多打幾個字；
+    路線模式有數字／符號鍵盤（`components/bus/BusKeypad.vue`，手機黏在底部導覽上面可收起，桌機在左欄），輸入框預設不叫出手機鍵盤
+  - `#/bus/route/<RouteUID>?d=<方向>&sub=<SubRouteUID>&v=<變體>&hl=<StopUID>` 路線站牌表：去回程、同方向多個子路線／共同經營變體的切換只改網址參數（replace）；
+    沒指定時先顯示子路線名和路線名相同的那組；`hl` 高亮並捲到那一站；每站右邊留動態欄（`stores/busRealtime.js` 空殼）
+  - `#/bus/stop/<StopUID>[?r=<RouteUID>]` 站牌頁：`public_bus_stop/station` 以範圍＋StationID 合併站牌，經過路線去重、依地理序＋路線名排序，`r` 標出剛才的路線；
+    頁尾列同範圍同名但不同站位的站牌（不自動合併）；站牌實體縣市（City）和所屬機關不同時兩個都標
+  - QR Code／分享、地圖、票價說明是不記 history 的 `V3Sheet`；QR 用 npm `qrcode` 在前端產生（開啟時才載入）；
+    地圖目前沒有金鑰，每個站點用「在 Google 地圖開啟」外連（預留 `VITE_GOOGLE_MAPS_KEY`）
+  - 名稱一律「臺」顯示成「台」（`busName()`）；縣市標籤中文用 `public_bus_route/scopes` 的名稱，其他語系用內建英文名
 - `/about` 說明：分節（快速開始、查詢條件、兩種模式、看懂結果、進階功能、資料與服務），
   左側目錄（手機改成橫向捲動）、可用關鍵字篩選並標出符合的字；`?s=<節 id>` 直接跳到那一節，可分享。
   文字在語系檔 `about.*`，各節的項目清單在 `AboutView.vue` 的 `SECTIONS`

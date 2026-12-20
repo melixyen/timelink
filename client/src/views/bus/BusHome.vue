@@ -1,0 +1,270 @@
+<script setup>
+/**
+ * 公車查詢首頁（一層，開發指引 bus_d2 §5）：
+ * - 兩個模式：找路線（public_bus_route/search）、找站牌（public_bus_stop/search）；全國一次找，不帶 scope，limit=100
+ * - 輸入即查（250ms），網址同步成 #/bus?q=284（找站牌加 m=stop），重新整理或分享都能還原
+ * - 結果在前端重排：完全相符絕對最前 → 開頭相符 → 包含；同級依地理序（stores/bus.js 的 GEO_ORDER），再依路線名
+ * - 路線模式有數字／符號鍵盤：手機黏在底部導覽上面（可收起），桌機放左欄；輸入框預設不叫出手機鍵盤，按「手機鍵盤」才用系統鍵盤
+ */
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
+import V3Icon from '@/components/V3Icon.vue'
+import BusKeypad from '@/components/bus/BusKeypad.vue'
+import BusRouteRow from '@/components/bus/BusRouteRow.vue'
+import { busName, sortRoutes, sortStopGroups, useBusStore } from '@/stores/bus'
+import { apiErrorText } from '@/utils/apiError'
+import { useLayout } from '@/utils/media'
+import '@/assets/bus.css'
+
+const props = defineProps({ active: { type: Boolean, default: true } })
+
+const { t } = useI18n()
+const route = useRoute()
+const router = useRouter()
+const bus = useBusStore()
+const layout = useLayout()
+const isMobile = computed(() => layout.value === 'mobile')
+
+const LIMIT = 100
+const mode = ref(route.query.m === 'stop' ? 'stop' : 'route')
+const text = ref(String(route.query.q || bus.home.q || ''))
+const sysKb = ref(false) // 路線模式用手機的系統鍵盤
+const padOpen = ref(true)
+const inputEl = ref(null)
+const dockEl = ref(null)
+
+// 手機鍵盤的高度給「回到頂端」圓鈕避開（bus.css 的 --bus-dock-h）
+let dockRO = null
+function setDockH() {
+  const h = dockEl.value ? dockEl.value.offsetHeight : 0
+  document.documentElement.style.setProperty('--bus-dock-h', `${h}px`)
+}
+onMounted(() => {
+  if (typeof ResizeObserver !== 'undefined') {
+    dockRO = new ResizeObserver(setDockH)
+    watch(dockEl, (el, old) => {
+      if (old) dockRO.unobserve(old)
+      if (el) dockRO.observe(el)
+      setDockH()
+    }, { immediate: true })
+  }
+})
+onBeforeUnmount(() => {
+  dockRO?.disconnect()
+  document.documentElement.style.removeProperty('--bus-dock-h')
+})
+
+const loading = ref(false)
+const error = ref('')
+const total = ref(0)
+const items = ref([])
+const searched = ref('') // 目前結果對應的字串
+
+// 查詢字串：和後端一樣去空白、轉小寫、臺→台（快取共用；後端會再正規化一次）
+const qNorm = computed(() => text.value.replace(/\s+/g, '').replace(/臺/g, '台').toLowerCase())
+
+let timer = null
+let seq = 0
+async function run(q, m) {
+  const my = ++seq
+  if (!q) {
+    items.value = []
+    total.value = 0
+    error.value = ''
+    loading.value = false
+    searched.value = ''
+    return
+  }
+  const cached = bus.peekSearch(m, q)
+  if (!cached) loading.value = true
+  error.value = ''
+  try {
+    const data = cached || (m === 'stop' ? await bus.searchStops(q) : await bus.searchRoutes(q))
+    if (my !== seq) return
+    total.value = data?.Total ?? 0
+    items.value = m === 'stop' ? sortStopGroups(data?.Groups || []) : sortRoutes(data?.Routes || [])
+    searched.value = q
+  } catch (e) {
+    if (my !== seq) return
+    items.value = []
+    total.value = 0
+    error.value = apiErrorText(e)
+    searched.value = q
+  } finally {
+    if (my === seq) loading.value = false
+  }
+}
+
+function schedule(immediate = false) {
+  clearTimeout(timer)
+  const q = qNorm.value
+  const m = mode.value
+  if (immediate) run(q, m)
+  else timer = setTimeout(() => run(q, m), 250)
+}
+onBeforeUnmount(() => clearTimeout(timer))
+
+// 網址同步：只在首頁顯示中時改網址（replace，不進 history）
+let urlTimer = null
+function syncUrl() {
+  clearTimeout(urlTimer)
+  urlTimer = setTimeout(() => {
+    if (!props.active || route.params.id) return
+    const query = {}
+    const q = text.value.trim()
+    if (q) query.q = q
+    if (mode.value === 'stop') query.m = 'stop'
+    if ((route.query.q || '') === (query.q || '') && (route.query.m || '') === (query.m || '')) return
+    router.replace({ path: '/bus', query })
+  }, 400)
+}
+
+watch(text, () => {
+  bus.home.q = text.value
+  schedule()
+  syncUrl()
+})
+watch(mode, () => {
+  bus.home.mode = mode.value
+  schedule(true)
+  syncUrl()
+})
+// 從外部改網址（上一頁、分享連結）時跟著換
+watch(
+  () => [route.query.q, route.query.m, route.params.id],
+  ([q, m, id]) => {
+    if (id) return
+    const nq = String(q || '')
+    const nm = m === 'stop' ? 'stop' : 'route'
+    if (nm !== mode.value) mode.value = nm
+    if (nq !== text.value.trim()) text.value = nq
+  },
+)
+schedule(true)
+
+function press(k) {
+  text.value += k
+}
+function backspace() {
+  text.value = [...text.value].slice(0, -1).join('')
+}
+function clear() {
+  text.value = ''
+  nextTick(() => inputEl.value?.focus({ preventScroll: true }))
+}
+function toggleSysKb() {
+  sysKb.value = !sysKb.value
+  if (sysKb.value) padOpen.value = false
+  nextTick(() => {
+    inputEl.value?.blur()
+    inputEl.value?.focus({ preventScroll: true })
+  })
+}
+function setMode(m) {
+  mode.value = m
+  nextTick(() => inputEl.value?.focus({ preventScroll: true }))
+}
+
+const showPad = computed(() => mode.value === 'route')
+const inputMode = computed(() => (mode.value === 'route' && !sysKb.value ? 'none' : 'search'))
+const tooMany = computed(() => total.value > LIMIT)
+
+function routeSub(r) {
+  const a = busName(r.DepartureStopName)
+  const b = busName(r.DestinationStopName)
+  return a && b ? `${a} ⇄ ${b}` : a || b
+}
+</script>
+
+<template>
+  <div class="bus-home" :class="{ 'is-mobile': isMobile, 'has-pad': showPad && isMobile && padOpen }">
+    <section class="bus-home__panel">
+      <h1 class="bus-home__title">{{ t('nav.bus') }}</h1>
+      <div class="v3-seg bus-home__tabs" role="radiogroup" :aria-label="t('bus.mode')">
+        <button
+          v-for="m in ['route', 'stop']"
+          :key="m"
+          type="button"
+          role="radio"
+          :class="{ 'is-on': mode === m }"
+          :aria-checked="mode === m ? 'true' : 'false'"
+          @click="setMode(m)"
+        >
+          {{ t(`bus.mode.${m}`) }}
+        </button>
+      </div>
+
+      <div class="bus-search">
+        <V3Icon name="search" :size="18" class="bus-search__ic" />
+        <input
+          ref="inputEl"
+          v-model="text"
+          type="search"
+          class="bus-search__in"
+          :class="{ 'is-route': mode === 'route' }"
+          :inputmode="inputMode"
+          enterkeyhint="search"
+          autocomplete="off"
+          autocapitalize="characters"
+          spellcheck="false"
+          :placeholder="t(`bus.placeholder.${mode}`)"
+          :aria-label="t(`bus.placeholder.${mode}`)"
+        />
+        <button
+          v-if="mode === 'route' && isMobile"
+          type="button"
+          class="bus-search__kb"
+          :class="{ 'is-on': sysKb }"
+          :aria-pressed="sysKb ? 'true' : 'false'"
+          @click="toggleSysKb"
+        >
+          {{ t('bus.sysKeyboard') }}
+        </button>
+      </div>
+
+      <!-- 桌機：鍵盤放左欄 -->
+      <BusKeypad v-if="showPad && !isMobile" class="bus-home__pad" @input="press" @backspace="backspace" @clear="clear" />
+    </section>
+
+    <section class="bus-home__result" aria-live="polite">
+      <train-spinner v-if="loading" block :text="t('common.loading')" />
+      <p v-else-if="error" class="bus-msg is-error">{{ error }}</p>
+      <p v-else-if="!searched" class="bus-msg">{{ t(`bus.hint.${mode}`) }}</p>
+      <p v-else-if="!items.length" class="bus-msg">{{ t('bus.noResult', { q: searched }) }}</p>
+      <template v-else>
+        <p class="bus-count">
+          <template v-if="tooMany">{{ t('bus.tooMany', { n: total, limit: LIMIT }) }}</template>
+          <template v-else>{{ t('bus.count', { n: total }) }}</template>
+        </p>
+        <ul class="bus-list">
+          <template v-if="mode === 'route'">
+            <li v-for="r in items" :key="r.RouteUID">
+              <BusRouteRow :name="busName(r.RouteName)" :scope="r.Scope" :sub="routeSub(r)" :to="`/bus/route/${r.RouteUID}`" />
+            </li>
+          </template>
+          <template v-else>
+            <li v-for="g in items" :key="`${g.Scope}|${g.StopUIDs[0]}`">
+              <BusRouteRow
+                class="is-stop"
+                :name="busName(g.StopName)"
+                :scope="g.Scope"
+                :note="t('bus.stopCount', { n: g.StopUIDs.length })"
+                :to="`/bus/stop/${g.StopUIDs[0]}`"
+              />
+            </li>
+          </template>
+        </ul>
+      </template>
+    </section>
+
+    <!-- 手機：鍵盤黏在底部導覽上面，可收起 -->
+    <div v-if="showPad && isMobile" ref="dockEl" class="bus-dock" :class="{ 'is-open': padOpen }">
+      <button type="button" class="bus-dock__tog" :aria-expanded="padOpen ? 'true' : 'false'" @click="padOpen = !padOpen">
+        <V3Icon :name="padOpen ? 'chev' : 'chevu'" :size="14" />
+        <span>{{ padOpen ? t('bus.padHide') : t('bus.padShow') }}</span>
+      </button>
+      <BusKeypad v-if="padOpen" @input="press" @backspace="backspace" @clear="clear" />
+    </div>
+  </div>
+</template>
