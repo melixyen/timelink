@@ -12,6 +12,7 @@
   "app.lang.es-ES": "Español",
   "app.lang.ko-KR": "한국어",
   "nav.home": "Acerca de",
+  "nav.pref": "Ajustes",
   "nav.search": "Ferrocarril",
   "nav.bus": "Autobús",
   "nav.stations": "Estaciones",
@@ -491,5 +492,16 @@
   "bus.rt.noService": "No service today",
   "bus.rt.updatedAt": "Live updated {time}",
   "bus.rt.failed": "Live update failed, showing previous",
-  "bus.rt.rateLimited": "Live bus queries are rate limited; resuming in {n}s"
+  "bus.rt.rateLimited": "Live bus queries are rate limited; resuming in {n}s",
+  "bus.rt.vehicle": "Hay un autobús en esta parada o en camino",
+  "pref.title": "Ajustes",
+  "pref.desc": "Se guardan solo en el navegador de este dispositivo y se aplican al pulsar Guardar.",
+  "pref.cat.common": "General",
+  "pref.cat.railway": "Ferrocarril",
+  "pref.cat.bus": "Autobús",
+  "pref.empty": "Todavía no hay ajustes.",
+  "pref.bus.showPlates": "Ver matrículas",
+  "pref.bus.showPlatesDesc": "La lista de paradas de la línea también consulta las llegadas y salidas de los vehículos para marcar dónde está cada autobús y su matrícula (una consulta más por actualización). Si está desactivado, la posición se estima a partir de los tiempos de llegada.",
+  "pref.save": "Guardar",
+  "pref.cancel": "Cancelar"
 }

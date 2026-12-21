@@ -2,7 +2,7 @@
 /**
  * 第三版的外框（B 色：月台站名牌的藍、深藍、黃）：
  *   手機（≤1023px）：藍色標題列（品牌＋右上角語言）、底部固定導航（軌道運輸、公車客運、其他；公車沒開放時只有兩顆），
- *     「其他」從下方滑出：車站、路線、說明；回到頂端改成右下浮動圓鈕
+ *     「其他」從下方滑出：車站、路線、說明、偏好；回到頂端改成右下浮動圓鈕
  *   桌機：藍色標題列（品牌＋導航＋語言），深藍頁尾
  * 整頁捲動（不再用中間的獨立捲動區），查詢頁的黏住、捲動跟隨都以視窗為準
  */
@@ -36,13 +36,15 @@ const navAll = [
   { to: '/stations', name: 'stations', labelKey: 'nav.stations' },
   { to: '/lines', name: 'lines', labelKey: 'nav.lines' },
   { to: '/about', name: 'about', labelKey: 'nav.home' },
+  { to: '/preference', name: 'preference', labelKey: 'nav.pref' },
 ]
 const navItems = computed(() => navAll.filter((item) => !item.transport || hasTransport(item.transport)))
-// 手機「其他」裡的三列：圖示底色照設計（車站藍、路線深藍黃字、說明黃）
+// 手機「其他」裡的選單列：圖示底色照設計（車站藍、路線深藍黃字、說明黃、偏好淺藍）
 const moreItems = [
   { to: '/stations', name: 'stations', labelKey: 'nav.stations', en: 'STATIONS', icon: 'station', cls: 'is-station' },
   { to: '/lines', name: 'lines', labelKey: 'nav.lines', en: 'LINES', icon: 'line', cls: 'is-line' },
   { to: '/about', name: 'about', labelKey: 'nav.home', en: 'HELP', icon: 'help', cls: 'is-help' },
+  { to: '/preference', name: 'preference', labelKey: 'nav.pref', en: 'SETTINGS', icon: 'sliders', cls: 'is-pref' },
 ]
 const moreOpen = ref(false)
 const isMoreRoute = computed(() => moreItems.some((m) => m.name === route.name))

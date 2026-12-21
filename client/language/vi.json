@@ -12,6 +12,7 @@
   "app.lang.es-ES": "Español",
   "app.lang.ko-KR": "한국어",
   "nav.home": "Giới thiệu",
+  "nav.pref": "Cài đặt",
   "nav.search": "Đường sắt",
   "nav.bus": "Xe buýt",
   "nav.stations": "Nhà ga",
@@ -491,5 +492,16 @@
   "bus.rt.noService": "No service today",
   "bus.rt.updatedAt": "Live updated {time}",
   "bus.rt.failed": "Live update failed, showing previous",
-  "bus.rt.rateLimited": "Live bus queries are rate limited; resuming in {n}s"
+  "bus.rt.rateLimited": "Live bus queries are rate limited; resuming in {n}s",
+  "bus.rt.vehicle": "Có xe ở trạm này hoặc đang đến",
+  "pref.title": "Cài đặt",
+  "pref.desc": "Chỉ lưu trong trình duyệt trên thiết bị này, áp dụng khi bấm Lưu.",
+  "pref.cat.common": "Chung",
+  "pref.cat.railway": "Đường sắt",
+  "pref.cat.bus": "Xe buýt",
+  "pref.empty": "Chưa có mục cài đặt.",
+  "pref.bus.showPlates": "Xem biển số xe",
+  "pref.bus.showPlatesDesc": "Danh sách trạm của tuyến sẽ truy vấn thêm dữ liệu xe đến/rời trạm để đánh dấu vị trí thực và biển số xe (thêm một lần truy vấn mỗi lần cập nhật). Khi tắt, vị trí xe được ước tính từ thời gian dự kiến đến.",
+  "pref.save": "Lưu",
+  "pref.cancel": "Huỷ"
 }

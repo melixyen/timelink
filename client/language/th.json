@@ -12,6 +12,7 @@
   "app.lang.es-ES": "Español",
   "app.lang.ko-KR": "한국어",
   "nav.home": "คำอธิบาย",
+  "nav.pref": "การตั้งค่า",
   "nav.search": "ระบบราง",
   "nav.bus": "รถโดยสาร",
   "nav.stations": "สถานี",
@@ -491,5 +492,16 @@
   "bus.rt.noService": "No service today",
   "bus.rt.updatedAt": "Live updated {time}",
   "bus.rt.failed": "Live update failed, showing previous",
-  "bus.rt.rateLimited": "Live bus queries are rate limited; resuming in {n}s"
+  "bus.rt.rateLimited": "Live bus queries are rate limited; resuming in {n}s",
+  "bus.rt.vehicle": "มีรถอยู่ที่ป้ายนี้หรือกำลังมา",
+  "pref.title": "การตั้งค่า",
+  "pref.desc": "บันทึกไว้เฉพาะในเบราว์เซอร์ของอุปกรณ์นี้ มีผลเมื่อกดบันทึก",
+  "pref.cat.common": "ทั่วไป",
+  "pref.cat.railway": "ระบบราง",
+  "pref.cat.bus": "รถโดยสาร",
+  "pref.empty": "ยังไม่มีรายการตั้งค่า",
+  "pref.bus.showPlates": "แสดงทะเบียนรถ",
+  "pref.bus.showPlatesDesc": "รายการป้ายของสายรถจะดึงข้อมูลรถเข้าออกป้ายด้วย เพื่อแสดงตำแหน่งจริงและทะเบียนรถ (ดึงข้อมูลเพิ่ม 1 ครั้งต่อการอัปเดต) หากปิดไว้ ตำแหน่งรถจะประมาณจากเวลาที่คาดว่าจะถึง",
+  "pref.save": "บันทึก",
+  "pref.cancel": "ยกเลิก"
 }

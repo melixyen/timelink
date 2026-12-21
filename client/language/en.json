@@ -12,6 +12,7 @@
   "app.lang.es-ES": "Español",
   "app.lang.ko-KR": "한국어",
   "nav.home": "About",
+  "nav.pref": "Settings",
   "nav.search": "Railway",
   "nav.bus": "Bus",
   "nav.stations": "Stations",
@@ -491,5 +492,16 @@
   "bus.rt.noService": "No service today",
   "bus.rt.updatedAt": "Live updated {time}",
   "bus.rt.failed": "Live update failed, showing previous",
-  "bus.rt.rateLimited": "Live bus queries are rate limited; resuming in {n}s"
+  "bus.rt.rateLimited": "Live bus queries are rate limited; resuming in {n}s",
+  "bus.rt.vehicle": "A bus is at or heading to this stop",
+  "pref.title": "Settings",
+  "pref.desc": "Saved only in this browser on this device. Changes apply when you tap Save.",
+  "pref.cat.common": "General",
+  "pref.cat.railway": "Rail",
+  "pref.cat.bus": "Bus",
+  "pref.empty": "No settings here yet.",
+  "pref.bus.showPlates": "Show plate numbers",
+  "pref.bus.showPlatesDesc": "The route stop list also queries vehicle arrivals and departures to mark where each bus actually is, with its plate number (one extra query per update). When off, bus positions are estimated from arrival times.",
+  "pref.save": "Save",
+  "pref.cancel": "Cancel"
 }

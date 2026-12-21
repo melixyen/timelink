@@ -12,6 +12,7 @@
   "app.lang.es-ES": "Español",
   "app.lang.ko-KR": "한국어",
   "nav.home": "說明",
+  "nav.pref": "偏好",
   "nav.search": "軌道運輸",
   "nav.bus": "公車客運",
   "nav.stations": "車站",
@@ -491,5 +492,16 @@
   "bus.rt.noService": "今日未營運",
   "bus.rt.updatedAt": "動態更新於 {time}",
   "bus.rt.failed": "動態更新失敗，顯示上一份",
-  "bus.rt.rateLimited": "公車動態查詢達到限流，{n} 秒後自動繼續更新"
+  "bus.rt.rateLimited": "公車動態查詢達到限流，{n} 秒後自動繼續更新",
+  "bus.rt.vehicle": "有車在這站或正前往這站",
+  "pref.title": "偏好設定",
+  "pref.desc": "只存在這台裝置的瀏覽器，按儲存後生效。",
+  "pref.cat.common": "通用",
+  "pref.cat.railway": "軌道運輸",
+  "pref.cat.bus": "公車客運",
+  "pref.empty": "目前沒有設定項目。",
+  "pref.bus.showPlates": "檢視車牌",
+  "pref.bus.showPlatesDesc": "路線站牌表另外查詢車輛到離站，標出車輛實際所在的站與車牌（每次更新多查詢一次）。沒開時車輛位置依預估到站時間推算。",
+  "pref.save": "儲存",
+  "pref.cancel": "取消"
 }

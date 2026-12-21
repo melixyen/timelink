@@ -12,6 +12,7 @@
   "app.lang.es-ES": "Español",
   "app.lang.ko-KR": "한국어",
   "nav.home": "Tentang",
+  "nav.pref": "Pengaturan",
   "nav.search": "Kereta",
   "nav.bus": "Bus",
   "nav.stations": "Stasiun",
@@ -491,5 +492,16 @@
   "bus.rt.noService": "No service today",
   "bus.rt.updatedAt": "Live updated {time}",
   "bus.rt.failed": "Live update failed, showing previous",
-  "bus.rt.rateLimited": "Live bus queries are rate limited; resuming in {n}s"
+  "bus.rt.rateLimited": "Live bus queries are rate limited; resuming in {n}s",
+  "bus.rt.vehicle": "Ada bus di halte ini atau sedang menuju",
+  "pref.title": "Pengaturan",
+  "pref.desc": "Hanya disimpan di peramban perangkat ini, berlaku setelah menekan Simpan.",
+  "pref.cat.common": "Umum",
+  "pref.cat.railway": "Kereta",
+  "pref.cat.bus": "Bus",
+  "pref.empty": "Belum ada pengaturan.",
+  "pref.bus.showPlates": "Tampilkan pelat nomor",
+  "pref.bus.showPlatesDesc": "Daftar halte rute juga mengambil data kedatangan dan keberangkatan kendaraan untuk menandai posisi bus yang sebenarnya beserta pelat nomornya (satu permintaan tambahan setiap pembaruan). Jika mati, posisi bus diperkirakan dari waktu tiba.",
+  "pref.save": "Simpan",
+  "pref.cancel": "Batal"
 }

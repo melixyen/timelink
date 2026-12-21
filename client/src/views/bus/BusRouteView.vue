@@ -4,7 +4,8 @@
  * - 資料只打一次 public_bus_route/detail（快取在 stores/bus.js）；切換去回程、子路線、變體只改網址參數（replace，不進 history）
  * - 同方向可能有多個子路線或共同經營的變體：不寫死兩組，同方向超過一組時多一排切換
  * - hl：從站牌頁點過來時高亮那一站並捲到那裡；沒帶 d 時自動選有那一站的方向
- * - 每站右邊動態欄：20 秒 polling 公車動態（stores/busRealtime.js，經 Proxy 不快取），邏輯同 busp.html
+ * - 每站右邊動態欄：20 秒 polling 公車動態（stores/busRealtime.js，經 Proxy 不快取）。預設只打預估到站，
+ *   車輛指標用預估秒數推算（inferBusStops）；偏好頁開了「檢視車牌」才另打車輛到離站，顯示實際位置與車牌（同 busp.html）
  * - BusView 用 KeepAlive 保留這頁（每條路線一份）：進站牌頁時只是暫停，地圖藏著不銷毀，回上一頁是同一張地圖。
  *   暫停時網址已經是站牌頁，所以這頁讀的是自己的網址參數 q（只在這頁顯示中時跟著網址更新），不會被站牌頁的參數改掉
  */
@@ -20,7 +21,8 @@ import { hasMapsKey } from '@/utils/googleMaps'
 import { closeMapQuery } from '@/utils/busMapRoute'
 import V3Sheet from '@/components/V3Sheet.vue'
 import { busName, useBusStore } from '@/stores/bus'
-import { loadEta } from '@/stores/busRealtime'
+import { inferBusStops, loadEta } from '@/stores/busRealtime'
+import { useUserPreference } from '@/stores/userPreference'
 import { apiErrorText } from '@/utils/apiError'
 import '@/assets/bus.css'
 
@@ -31,6 +33,7 @@ const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const bus = useBusStore()
+const pref = useUserPreference()
 
 // 這頁自己的網址參數（KeepAlive 暫停時不跟著別頁的網址變）
 const isMine = () => route.params.kind === 'route' && String(route.params.id || '').toUpperCase() === props.routeUid
@@ -158,6 +161,8 @@ const stops = computed(() => cur.value?.Stops || [])
 
 // 公車動態：20 秒 polling（同 busp.html），頁面暫停（KeepAlive）或分頁隱藏時不打
 const eta = ref(new Map())
+const etaPlates = ref(false) // 這份動態有車輛到離站（檢視車牌）：車輛位置看車牌，不推算
+const showPlates = computed(() => !!pref.bus.showPlates)
 const etaAt = ref('')
 const etaErr = ref(false)
 const etaLock = ref(0) // 限流倒數秒數（>0 顯示右下角提示、暫停 polling，同 busp.html apiQueue）
@@ -173,6 +178,7 @@ const ETA_MAX_AGE = 60000
 function dropStaleEta() {
   if (eta.value.size && Date.now() - etaOkAt > ETA_MAX_AGE) {
     eta.value = new Map()
+    etaPlates.value = false
     etaAt.value = ''
   }
 }
@@ -181,9 +187,10 @@ async function refreshEta() {
   if (!sub || !active.value || document.hidden || etaLock.value > 0) return
   const seq = ++etaSeq
   try {
-    const r = await loadEta(sub)
-    if (seq !== etaSeq) return // 已切換子路線，舊結果丟掉
+    const r = await loadEta(sub, { plates: showPlates.value })
+    if (seq !== etaSeq) return // 已切換子路線（或改了檢視車牌），舊結果丟掉
     eta.value = r.eta
+    etaPlates.value = r.plates
     etaAt.value = r.updatedAt ? r.updatedAt.slice(11, 19) : ''
     etaErr.value = false
     etaOkAt = Date.now()
@@ -221,10 +228,12 @@ function stopEta() {
   etaLock.value = 0
   etaSeq++
 }
+// 換子路線／方向、或偏好頁改了檢視車牌：清掉舊動態，立刻重打
 watch(
-  () => (cur.value ? etaKey(cur.value) : ''),
+  () => (cur.value ? `${etaKey(cur.value)}|${showPlates.value ? 1 : 0}` : ''),
   () => {
     eta.value = new Map()
+    etaPlates.value = false
     etaAt.value = ''
     etaErr.value = false
     if (active.value) startEta()
@@ -259,6 +268,8 @@ const etaClass = (uid) => {
   if (e.minutes !== null) return 'is-min'
   return 'is-status'
 }
+/** 沒有車牌資料時，用預估秒數推算車輛指標要標在哪些站（stops 的索引） */
+const busAt = computed(() => (etaPlates.value ? new Set() : inferBusStops(stops.value, eta.value)))
 const times = computed(() => {
   const s = cur.value
   if (!s) return []
@@ -466,6 +477,9 @@ const qrTitle = computed(() => `${routeName.value}${curDir.value ? ' ' + t('bus.
               <span class="bus-stop__rt" :class="etaClass(s.StopUID)">
                 <b v-if="etaText(s.StopUID)">{{ etaText(s.StopUID) }}</b>
                 <small v-for="plate in eta.get(s.StopUID)?.plates || []" :key="plate">{{ plate }}</small>
+                <small v-if="busAt.has(i)" class="bus-stop__bus" :title="t('bus.rt.vehicle')" :aria-label="t('bus.rt.vehicle')">
+                  <V3Icon name="bus" :size="13" />
+                </small>
               </span>
               <V3Icon name="chevr" :size="14" class="bus-stop__go" />
             </RouterLink>
@@ -697,6 +711,12 @@ const qrTitle = computed(() => `${routeName.value}${curDir.value ? ' ' + t('bus.
   border-radius: 4px;
   padding: 0 4px;
   white-space: nowrap;
+}
+.bus-stop__rt small.bus-stop__bus {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  background: var(--v3-blue-dk);
 }
 .bus-rt-note {
   margin: 0 2px;

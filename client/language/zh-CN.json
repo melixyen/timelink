@@ -12,6 +12,7 @@
   "app.lang.es-ES": "Español",
   "app.lang.ko-KR": "한국어",
   "nav.home": "说明",
+  "nav.pref": "偏好",
   "nav.search": "轨道运输",
   "nav.bus": "公交客运",
   "nav.stations": "车站",
@@ -491,5 +492,16 @@
   "bus.rt.noService": "今日未营运",
   "bus.rt.updatedAt": "动态更新于 {time}",
   "bus.rt.failed": "动态更新失败，显示上一份",
-  "bus.rt.rateLimited": "公交动态查询达到限流，{n} 秒后自动继续更新"
+  "bus.rt.rateLimited": "公交动态查询达到限流，{n} 秒后自动继续更新",
+  "bus.rt.vehicle": "有车在这站或正前往这站",
+  "pref.title": "偏好设置",
+  "pref.desc": "只保存在这台设备的浏览器，点保存后生效。",
+  "pref.cat.common": "通用",
+  "pref.cat.railway": "轨道交通",
+  "pref.cat.bus": "公交客运",
+  "pref.empty": "目前没有设置项目。",
+  "pref.bus.showPlates": "查看车牌",
+  "pref.bus.showPlatesDesc": "线路站牌表另外查询车辆到离站，标出车辆实际所在的站与车牌（每次更新多查询一次）。没开时车辆位置按预估到站时间推算。",
+  "pref.save": "保存",
+  "pref.cancel": "取消"
 }

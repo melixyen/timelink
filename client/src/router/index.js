@@ -32,6 +32,13 @@ const routes = [
     meta: { titleKey: 'nav.home' },
   },
   {
+    // 偏好設定（localStorage，stores/userPreference.js）：?c=<分類>
+    path: '/preference',
+    name: 'preference',
+    component: () => import('@/views/PreferenceView.vue'),
+    meta: { titleKey: 'nav.pref' },
+  },
+  {
     path: '/stations',
     name: 'stations',
     component: () => import('@/views/StationsView.vue'),

@@ -12,6 +12,7 @@
   "app.lang.es-ES": "Español",
   "app.lang.ko-KR": "한국어",
   "nav.home": "説明",
+  "nav.pref": "設定",
   "nav.search": "鉄道",
   "nav.bus": "バス",
   "nav.stations": "駅",
@@ -491,5 +492,16 @@
   "bus.rt.noService": "No service today",
   "bus.rt.updatedAt": "Live updated {time}",
   "bus.rt.failed": "Live update failed, showing previous",
-  "bus.rt.rateLimited": "Live bus queries are rate limited; resuming in {n}s"
+  "bus.rt.rateLimited": "Live bus queries are rate limited; resuming in {n}s",
+  "bus.rt.vehicle": "この停留所にバスがいる、または向かっています",
+  "pref.title": "設定",
+  "pref.desc": "この端末のブラウザにのみ保存され、保存を押すと反映されます。",
+  "pref.cat.common": "共通",
+  "pref.cat.railway": "鉄道",
+  "pref.cat.bus": "バス",
+  "pref.empty": "設定項目はまだありません。",
+  "pref.bus.showPlates": "ナンバーを表示",
+  "pref.bus.showPlatesDesc": "路線の停留所一覧で車両の到着・発車情報も取得し、バスの実際の位置とナンバーを表示します（更新ごとに1回多く取得）。オフのときは到着予測時間から位置を推定します。",
+  "pref.save": "保存",
+  "pref.cancel": "キャンセル"
 }

@@ -1653,6 +1653,10 @@ body {
   background: var(--v3-yellow);
   color: var(--v3-navy);
 }
+.v3-mi__ic.is-pref {
+  background: #dfe9f7;
+  color: var(--v3-blue-dk);
+}
 .v3-mi__t {
   flex: 1;
   display: flex;

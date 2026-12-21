@@ -12,6 +12,7 @@
   "app.lang.es-ES": "Español",
   "app.lang.ko-KR": "한국어",
   "nav.home": "소개",
+  "nav.pref": "설정",
   "nav.search": "철도",
   "nav.bus": "버스",
   "nav.stations": "역",
@@ -491,5 +492,16 @@
   "bus.rt.noService": "No service today",
   "bus.rt.updatedAt": "Live updated {time}",
   "bus.rt.failed": "Live update failed, showing previous",
-  "bus.rt.rateLimited": "Live bus queries are rate limited; resuming in {n}s"
+  "bus.rt.rateLimited": "Live bus queries are rate limited; resuming in {n}s",
+  "bus.rt.vehicle": "버스가 이 정류장에 있거나 오는 중",
+  "pref.title": "설정",
+  "pref.desc": "이 기기의 브라우저에만 저장되며, 저장을 누르면 적용됩니다.",
+  "pref.cat.common": "일반",
+  "pref.cat.railway": "철도",
+  "pref.cat.bus": "버스",
+  "pref.empty": "아직 설정 항목이 없습니다.",
+  "pref.bus.showPlates": "차량 번호 보기",
+  "pref.bus.showPlatesDesc": "노선 정류장 목록에서 차량 도착·출발 정보도 조회해 버스의 실제 위치와 차량 번호를 표시합니다(업데이트마다 1회 추가 조회). 끄면 도착 예정 시간으로 위치를 추정합니다.",
+  "pref.save": "저장",
+  "pref.cancel": "취소"
 }
