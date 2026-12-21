@@ -163,7 +163,19 @@ const etaErr = ref(false)
 const etaLock = ref(0) // 限流倒數秒數（>0 顯示右下角提示、暫停 polling，同 busp.html apiQueue）
 let etaTimer = 0
 let etaLockTimer = 0
+let etaStaleTimer = 0
 let etaSeq = 0
+let etaOkAt = 0 // 最後一次成功取得動態的時間（本機時間）
+// 動態的識別鍵要含方向：臺北、新北等範圍去回程的 SubRouteUID 相同，只看子路線＋變體會認不出切換了方向
+const etaKey = (s) => `${s.SubRouteUID}|${s.Direction}|${s.Variant}`
+const ETA_MAX_AGE = 60000
+/** 上一次成功超過一分鐘：把動態拿掉，避免把很久之前的動態當成現在的 */
+function dropStaleEta() {
+  if (eta.value.size && Date.now() - etaOkAt > ETA_MAX_AGE) {
+    eta.value = new Map()
+    etaAt.value = ''
+  }
+}
 async function refreshEta() {
   const sub = cur.value
   if (!sub || !active.value || document.hidden || etaLock.value > 0) return
@@ -174,6 +186,7 @@ async function refreshEta() {
     eta.value = r.eta
     etaAt.value = r.updatedAt ? r.updatedAt.slice(11, 19) : ''
     etaErr.value = false
+    etaOkAt = Date.now()
   } catch (e) {
     if (seq !== etaSeq) return
     if (e?.status === 429) enterEtaLock(e.retrySec || 60)
@@ -194,21 +207,26 @@ function enterEtaLock(sec) {
 }
 function startEta() {
   stopEta()
+  dropStaleEta()
   refreshEta()
   etaTimer = setInterval(refreshEta, 20000)
+  etaStaleTimer = setInterval(dropStaleEta, 5000)
 }
 function stopEta() {
   if (etaTimer) clearInterval(etaTimer)
   etaTimer = 0
+  clearInterval(etaStaleTimer)
+  etaStaleTimer = 0
   clearInterval(etaLockTimer)
   etaLock.value = 0
   etaSeq++
 }
 watch(
-  () => (cur.value ? entryKey(cur.value) : ''),
+  () => (cur.value ? etaKey(cur.value) : ''),
   () => {
     eta.value = new Map()
     etaAt.value = ''
+    etaErr.value = false
     if (active.value) startEta()
   },
   // 進頁面時路線資料可能已在快取（cur 一開始就有值），要立刻開始 polling
@@ -216,7 +234,10 @@ watch(
 )
 watch(active, (on) => (on ? startEta() : stopEta()))
 function onVisibility() {
-  if (!document.hidden && active.value) refreshEta()
+  if (!document.hidden && active.value) {
+    dropStaleEta()
+    refreshEta()
+  }
 }
 document.addEventListener('visibilitychange', onVisibility)
 // KeepAlive 擠掉或離開公車頁時：移除監聽、停掉 polling
@@ -423,9 +444,9 @@ const qrTitle = computed(() => `${routeName.value}${curDir.value ? ' ' + t('bus.
           </dl>
         </div>
 
-        <p v-if="etaAt || etaErr" class="bus-rt-note">
+        <p v-if="etaAt || (etaErr && eta.size)" class="bus-rt-note">
           <span v-if="etaAt">{{ t('bus.rt.updatedAt', { time: etaAt }) }}</span>
-          <span v-if="etaErr" class="is-err">{{ t('bus.rt.failed') }}</span>
+          <span v-if="etaErr && eta.size" class="is-err">{{ t('bus.rt.failed') }}</span>
         </p>
         <ol ref="listEl" class="bus-stops" :aria-label="t('bus.stopList')">
           <li
