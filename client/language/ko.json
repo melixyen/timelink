@@ -481,5 +481,15 @@
   "sta.via.coastFull": "해선 경유",
   "sta.via.line": "{line} 경유",
   "sta.legendOpen": "범례 전체 보기",
-  "sta.legendClose": "범례 닫기"
+  "sta.legendClose": "범례 닫기",
+  "bus.rt.minutes": "{n} min",
+  "bus.rt.soon": "Arriving",
+  "bus.rt.normal": "Normal",
+  "bus.rt.notDeparted": "Not departed",
+  "bus.rt.noStop": "No stop (traffic)",
+  "bus.rt.lastPassed": "Last bus passed",
+  "bus.rt.noService": "No service today",
+  "bus.rt.updatedAt": "Live updated {time}",
+  "bus.rt.failed": "Live update failed, showing previous",
+  "bus.rt.rateLimited": "Live bus queries are rate limited; resuming in {n}s"
 }

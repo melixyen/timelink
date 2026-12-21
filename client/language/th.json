@@ -481,5 +481,15 @@
   "sta.via.coastFull": "ผ่านสายชายฝั่ง",
   "sta.via.line": "ผ่าน{line}",
   "sta.legendOpen": "ดูคำอธิบายทั้งหมด",
-  "sta.legendClose": "ซ่อนคำอธิบาย"
+  "sta.legendClose": "ซ่อนคำอธิบาย",
+  "bus.rt.minutes": "{n} min",
+  "bus.rt.soon": "Arriving",
+  "bus.rt.normal": "Normal",
+  "bus.rt.notDeparted": "Not departed",
+  "bus.rt.noStop": "No stop (traffic)",
+  "bus.rt.lastPassed": "Last bus passed",
+  "bus.rt.noService": "No service today",
+  "bus.rt.updatedAt": "Live updated {time}",
+  "bus.rt.failed": "Live update failed, showing previous",
+  "bus.rt.rateLimited": "Live bus queries are rate limited; resuming in {n}s"
 }

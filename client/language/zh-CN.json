@@ -481,5 +481,15 @@
   "sta.via.coastFull": "经海线",
   "sta.via.line": "经{line}",
   "sta.legendOpen": "展开完整说明",
-  "sta.legendClose": "收起说明"
+  "sta.legendClose": "收起说明",
+  "bus.rt.minutes": "{n} 分",
+  "bus.rt.soon": "即将进站",
+  "bus.rt.normal": "正常",
+  "bus.rt.notDeparted": "尚未发车",
+  "bus.rt.noStop": "交管不停靠",
+  "bus.rt.lastPassed": "末班车已过",
+  "bus.rt.noService": "今日未营运",
+  "bus.rt.updatedAt": "动态更新于 {time}",
+  "bus.rt.failed": "动态更新失败，显示上一份",
+  "bus.rt.rateLimited": "公交动态查询达到限流，{n} 秒后自动继续更新"
 }

@@ -4,11 +4,11 @@
  * - 資料只打一次 public_bus_route/detail（快取在 stores/bus.js）；切換去回程、子路線、變體只改網址參數（replace，不進 history）
  * - 同方向可能有多個子路線或共同經營的變體：不寫死兩組，同方向超過一組時多一排切換
  * - hl：從站牌頁點過來時高亮那一站並捲到那裡；沒帶 d 時自動選有那一站的方向
- * - 每站右邊留動態欄（本版不接動態，見 stores/busRealtime.js）
+ * - 每站右邊動態欄：20 秒 polling 公車動態（stores/busRealtime.js，經 Proxy 不快取），邏輯同 busp.html
  * - BusView 用 KeepAlive 保留這頁（每條路線一份）：進站牌頁時只是暫停，地圖藏著不銷毀，回上一頁是同一張地圖。
  *   暫停時網址已經是站牌頁，所以這頁讀的是自己的網址參數 q（只在這頁顯示中時跟著網址更新），不會被站牌頁的參數改掉
  */
-import { computed, nextTick, onActivated, onDeactivated, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import V3Icon from '@/components/V3Icon.vue'
@@ -20,6 +20,7 @@ import { hasMapsKey } from '@/utils/googleMaps'
 import { closeMapQuery } from '@/utils/busMapRoute'
 import V3Sheet from '@/components/V3Sheet.vue'
 import { busName, useBusStore } from '@/stores/bus'
+import { loadEta } from '@/stores/busRealtime'
 import { apiErrorText } from '@/utils/apiError'
 import '@/assets/bus.css'
 
@@ -154,6 +155,89 @@ function pick(dir, s) {
 }
 
 const stops = computed(() => cur.value?.Stops || [])
+
+// 公車動態：20 秒 polling（同 busp.html），頁面暫停（KeepAlive）或分頁隱藏時不打
+const eta = ref(new Map())
+const etaAt = ref('')
+const etaErr = ref(false)
+const etaLock = ref(0) // 限流倒數秒數（>0 顯示右下角提示、暫停 polling，同 busp.html apiQueue）
+let etaTimer = 0
+let etaLockTimer = 0
+let etaSeq = 0
+async function refreshEta() {
+  const sub = cur.value
+  if (!sub || !active.value || document.hidden || etaLock.value > 0) return
+  const seq = ++etaSeq
+  try {
+    const r = await loadEta(sub)
+    if (seq !== etaSeq) return // 已切換子路線，舊結果丟掉
+    eta.value = r.eta
+    etaAt.value = r.updatedAt ? r.updatedAt.slice(11, 19) : ''
+    etaErr.value = false
+  } catch (e) {
+    if (seq !== etaSeq) return
+    if (e?.status === 429) enterEtaLock(e.retrySec || 60)
+    else etaErr.value = true // 保留上一份動態，只標示更新失敗
+  }
+}
+function enterEtaLock(sec) {
+  etaLock.value = sec
+  clearInterval(etaLockTimer)
+  etaLockTimer = setInterval(() => {
+    etaLock.value--
+    if (etaLock.value <= 0) {
+      clearInterval(etaLockTimer)
+      etaLock.value = 0
+      refreshEta() // 倒數結束立刻進行下一次 polling
+    }
+  }, 1000)
+}
+function startEta() {
+  stopEta()
+  refreshEta()
+  etaTimer = setInterval(refreshEta, 20000)
+}
+function stopEta() {
+  if (etaTimer) clearInterval(etaTimer)
+  etaTimer = 0
+  clearInterval(etaLockTimer)
+  etaLock.value = 0
+  etaSeq++
+}
+watch(
+  () => (cur.value ? entryKey(cur.value) : ''),
+  () => {
+    eta.value = new Map()
+    etaAt.value = ''
+    if (active.value) startEta()
+  },
+  // 進頁面時路線資料可能已在快取（cur 一開始就有值），要立刻開始 polling
+  { immediate: true },
+)
+watch(active, (on) => (on ? startEta() : stopEta()))
+function onVisibility() {
+  if (!document.hidden && active.value) refreshEta()
+}
+document.addEventListener('visibilitychange', onVisibility)
+// KeepAlive 擠掉或離開公車頁時：移除監聽、停掉 polling
+onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', onVisibility)
+  stopEta()
+})
+/** 動態顯示（同 busp.html getStopDisplayInfo）：有預估顯示分鐘，否則顯示狀態 */
+function etaText(uid) {
+  const e = eta.value.get(uid)
+  if (!e) return ''
+  if (e.minutes !== null) return e.minutes > 0 ? t('bus.rt.minutes', { n: e.minutes }) : t('bus.rt.soon')
+  return [t('bus.rt.normal'), t('bus.rt.notDeparted'), t('bus.rt.noStop'), t('bus.rt.lastPassed'), t('bus.rt.noService')][e.status] || ''
+}
+const etaClass = (uid) => {
+  const e = eta.value.get(uid)
+  if (!e) return ''
+  if (e.minutes === 0) return 'is-soon'
+  if (e.minutes !== null) return 'is-min'
+  return 'is-status'
+}
 const times = computed(() => {
   const s = cur.value
   if (!s) return []
@@ -339,6 +423,10 @@ const qrTitle = computed(() => `${routeName.value}${curDir.value ? ' ' + t('bus.
           </dl>
         </div>
 
+        <p v-if="etaAt || etaErr" class="bus-rt-note">
+          <span v-if="etaAt">{{ t('bus.rt.updatedAt', { time: etaAt }) }}</span>
+          <span v-if="etaErr" class="is-err">{{ t('bus.rt.failed') }}</span>
+        </p>
         <ol ref="listEl" class="bus-stops" :aria-label="t('bus.stopList')">
           <li
             v-for="(s, i) in stops"
@@ -354,14 +442,19 @@ const qrTitle = computed(() => `${routeName.value}${curDir.value ? ' ' + t('bus.
                   <span v-if="s.City && s.City !== scope" class="bus-tag is-city">{{ bus.scopeLabel(s.City) }}</span>
                 </span>
               </span>
-              <!-- 動態欄（預留，本版不顯示） -->
-              <span class="bus-stop__rt" aria-hidden="true" />
+              <span class="bus-stop__rt" :class="etaClass(s.StopUID)">
+                <b v-if="etaText(s.StopUID)">{{ etaText(s.StopUID) }}</b>
+                <small v-for="plate in eta.get(s.StopUID)?.plates || []" :key="plate">{{ plate }}</small>
+              </span>
               <V3Icon name="chevr" :size="14" class="bus-stop__go" />
             </RouterLink>
           </li>
         </ol>
       </template>
 
+      <div v-if="etaLock > 0" class="bus-rt-toast" role="status">
+        {{ t('bus.rt.rateLimited', { n: etaLock }) }}
+      </div>
       <BusQrPopup v-model="qrOpen" :title="qrTitle" />
       <BusRouteMap
         v-if="useGmap"
@@ -553,7 +646,62 @@ const qrTitle = computed(() => `${routeName.value}${curDir.value ? ' ' + t('bus.
 }
 .bus-stop__rt {
   flex: none;
-  width: 52px;
+  width: 64px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 1px;
+  text-align: right;
+}
+.bus-stop__rt b {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--v3-text-2);
+  white-space: nowrap;
+}
+.bus-stop__rt.is-min b {
+  color: var(--v3-blue-dk);
+  font-family: var(--v3-num);
+  font-size: 15px;
+}
+.bus-stop__rt.is-soon b {
+  color: #c0392b;
+}
+.bus-stop__rt small {
+  font-size: 11px;
+  font-weight: 700;
+  color: #fff;
+  background: var(--v3-navy);
+  border-radius: 4px;
+  padding: 0 4px;
+  white-space: nowrap;
+}
+.bus-rt-note {
+  margin: 0 2px;
+  font-size: 11.5px;
+  color: var(--v3-text-3);
+  display: flex;
+  gap: 8px;
+}
+.bus-rt-note .is-err {
+  color: #c0392b;
+}
+/* 限流提示：右下角小訊息，不蓋住畫面（同 busp.html 的鎖定提示，改小） */
+.bus-rt-toast {
+  position: fixed;
+  right: 14px;
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  z-index: 60;
+  max-width: min(78vw, 320px);
+  background: var(--v3-navy);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+  border-radius: 10px;
+  padding: 10px 12px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.25);
 }
 .bus-stop__go {
   flex: none;
@@ -562,7 +710,7 @@ const qrTitle = computed(() => `${routeName.value}${curDir.value ? ' ' + t('bus.
 }
 @media (max-width: 380px) {
   .bus-stop__rt {
-    width: 40px;
+    width: 54px;
   }
 }
 </style>

@@ -481,5 +481,15 @@
   "sta.via.coastFull": "經海線",
   "sta.via.line": "經{line}",
   "sta.legendOpen": "展開完整說明",
-  "sta.legendClose": "收起說明"
+  "sta.legendClose": "收起說明",
+  "bus.rt.minutes": "{n} 分",
+  "bus.rt.soon": "即將進站",
+  "bus.rt.normal": "正常",
+  "bus.rt.notDeparted": "尚未發車",
+  "bus.rt.noStop": "交管不停靠",
+  "bus.rt.lastPassed": "末班車已過",
+  "bus.rt.noService": "今日未營運",
+  "bus.rt.updatedAt": "動態更新於 {time}",
+  "bus.rt.failed": "動態更新失敗，顯示上一份",
+  "bus.rt.rateLimited": "公車動態查詢達到限流，{n} 秒後自動繼續更新"
 }
