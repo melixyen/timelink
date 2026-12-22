@@ -16,7 +16,7 @@ import BusNearbyMap from '@/components/bus/BusNearbyMap.vue'
 import BusIcon from '@/components/bus/BusIcon.vue'
 import { hasMapsKey } from '@/utils/googleMaps'
 import { closeMapQuery } from '@/utils/busMapRoute'
-import { busName, naturalCmp, sortRoutes, sortStopGroups, useBusStore } from '@/stores/bus'
+import { busAltName, busName, naturalCmp, sortRoutes, sortStopGroups, useBusStore } from '@/stores/bus'
 import { apiErrorText } from '@/utils/apiError'
 import { useLayout } from '@/utils/media'
 import '@/assets/bus.css'
@@ -200,6 +200,10 @@ schedule(true)
 function press(k) {
   text.value += k
 }
+// 顏色鍵：不管輸入框原本有什麼，直接換成該顏色開頭
+function setText(k) {
+  text.value = k
+}
 function backspace() {
   text.value = [...text.value].slice(0, -1).join('')
 }
@@ -314,7 +318,7 @@ function routeSub(r) {
       </button>
 
       <!-- 桌機：鍵盤放左欄 -->
-      <BusKeypad v-if="showPad && !isMobile" class="bus-home__pad" @input="press" @backspace="backspace" @clear="clear" />
+      <BusKeypad v-if="showPad && !isMobile" class="bus-home__pad" stacked @input="press" @set="setText" @backspace="backspace" @clear="clear" />
     </section>
 
     <section class="bus-home__result" aria-live="polite">
@@ -330,7 +334,14 @@ function routeSub(r) {
         <ul class="bus-list">
           <template v-if="mode === 'route'">
             <li v-for="r in items" :key="r.RouteUID">
-              <BusRouteRow :name="busName(r.RouteName)" :scope="r.Scope" :sub="routeSub(r)" :to="`/bus/route/${r.RouteUID}`" />
+              <BusRouteRow
+                :name="busName(r.RouteName)"
+                :scope="r.Scope"
+                :sub="routeSub(r)"
+                :alt="busAltName(r.RouteName)"
+                :alt-mark="searched"
+                :to="`/bus/route/${r.RouteUID}`"
+              />
             </li>
           </template>
           <template v-else>
@@ -356,7 +367,7 @@ function routeSub(r) {
         <V3Icon :name="padOpen ? 'chev' : 'chevu'" :size="14" />
         <span>{{ padOpen ? t('bus.padHide') : t('bus.padShow') }}</span>
       </button>
-      <BusKeypad v-if="padOpen" @input="press" @backspace="backspace" @clear="clear" />
+      <BusKeypad v-if="padOpen" @input="press" @set="setText" @backspace="backspace" @clear="clear" />
     </div>
   </div>
 </template>

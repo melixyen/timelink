@@ -20,7 +20,7 @@ import BusRouteMap from '@/components/bus/BusRouteMap.vue'
 import { hasMapsKey } from '@/utils/googleMaps'
 import { closeMapQuery } from '@/utils/busMapRoute'
 import V3Sheet from '@/components/V3Sheet.vue'
-import { busName, useBusStore } from '@/stores/bus'
+import { busAltName, busName, useBusStore } from '@/stores/bus'
 import { inferBusStops, loadEta } from '@/stores/busRealtime'
 import { useUserPreference } from '@/stores/userPreference'
 import { apiErrorText } from '@/utils/apiError'
@@ -73,6 +73,8 @@ load()
 
 const info = computed(() => data.value?.Route || null)
 const routeName = computed(() => busName(info.value?.RouteName) || props.routeUid)
+// 非中文介面：頁首路線名下方的小字第二名稱（中文名或英文名）
+const routeAlt = computed(() => busAltName(info.value?.RouteName))
 const scope = computed(() => info.value?.Scope || props.routeUid.slice(0, 3))
 const operators = computed(() =>
   [...new Set((info.value?.Operators || []).map((o) => busName(o.OperatorName)).filter(Boolean))].join('、'),
@@ -382,7 +384,10 @@ const qrTitle = computed(() => `${routeName.value}${curDir.value ? ' ' + t('bus.
       </button>
       <div class="bus-hd__main">
         <h1 class="bus-hd__title">
-          <span class="bus-hd__badge">{{ routeName }}</span>
+          <span class="bus-hd__badge">
+            {{ routeName }}
+            <span v-if="routeAlt" class="bus-hd__alt">{{ routeAlt }}</span>
+          </span>
           <span v-if="ends" class="bus-hd__ends">{{ ends }}</span>
         </h1>
         <div class="bus-hd__sub">
@@ -717,32 +722,6 @@ const qrTitle = computed(() => `${routeName.value}${curDir.value ? ' ' + t('bus.
   align-items: center;
   padding: 1px 6px;
   background: var(--v3-blue-dk);
-}
-.bus-rt-note {
-  margin: 0 2px;
-  font-size: 11.5px;
-  color: var(--v3-text-3);
-  display: flex;
-  gap: 8px;
-}
-.bus-rt-note .is-err {
-  color: #c0392b;
-}
-/* 限流提示：右下角小訊息，不蓋住畫面（同 busp.html 的鎖定提示，改小） */
-.bus-rt-toast {
-  position: fixed;
-  right: 14px;
-  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
-  z-index: 60;
-  max-width: min(78vw, 320px);
-  background: var(--v3-navy);
-  color: #fff;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.5;
-  border-radius: 10px;
-  padding: 10px 12px;
-  box-shadow: 0 6px 20px rgb(0 0 0 / 0.25);
 }
 .bus-stop__go {
   flex: none;

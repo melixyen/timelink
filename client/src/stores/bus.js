@@ -1,7 +1,7 @@
 import { ref } from 'vue'
 import { defineStore } from 'pinia'
 import { api } from '@/api/txapi'
-import { nameOf } from '@/utils/format'
+import { isChineseLocale, nameOf } from '@/utils/format'
 import { toTai } from '@/utils/tai'
 import { i18n } from '@/i18n'
 
@@ -37,6 +37,21 @@ export const matchRank = (m) => MATCH_RANK[m] ?? 3
 /** 名稱物件 {Zh_tw, En} 依目前語言取字；「臺」顯示成「台」（使用者規則 2026-11） */
 export function busName(obj) {
   return toTai(nameOf(obj)) || ''
+}
+
+/**
+ * 非中文介面的第二名稱（小字）：主名稱是外文時給中文名，主名稱是中文（例如日文介面）時給英文名；
+ * 和主名稱相同（去掉空白比）或中文介面時回空字串。路線搜尋結果、站牌頁經過路線、路線頁頁首共用
+ */
+export function busAltName(obj) {
+  if (!obj || typeof obj !== 'object' || isChineseLocale()) return ''
+  const key = (s) => String(s || '').replace(/\s+/g, '')
+  const main = key(busName(obj))
+  const zh = toTai(obj.Zh_tw || '').trim()
+  const en = (obj.En || '').trim()
+  if (zh && key(zh) !== main) return zh
+  if (en && key(en) !== main) return en
+  return ''
 }
 
 /** 路線代碼的範圍（RouteUID、StopUID 的前三碼就是範圍代碼） */

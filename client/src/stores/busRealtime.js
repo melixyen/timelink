@@ -1,5 +1,5 @@
 /**
- * 公車動態（預估到站，選用車輛到離站）— 路線站牌表用。
+ * 公車動態（預估到站，選用車輛到離站）— 路線站牌表、站牌頁（站位經過路線）用。
  *
  * 資料來源：public_bus_route/detail 每個子路線的 RealTime 網址，經本站 TDX Proxy
  * （tdx.jiapi.net 的 /api/）轉發，前端不放 TDX API KEY、不直打 TDX。
@@ -141,4 +141,139 @@ export function inferBusStops(stops, eta) {
   return out
 }
 
-export default { loadEta, inferBusStops }
+// ================================================================
+// 站牌頁（站位）：經過路線在這個站位的預估到站
+
+/**
+ * 範圍代碼 → TDX 路徑（同 server/libs/txapi/bus/data/bus_rt_rules.json 的 scopes.path）。
+ * 站位 API 沒有附即時網址，站牌頁自己組；新增範圍時兩邊一起改
+ */
+export const TDX_SCOPE_PATH = {
+  TPE: 'City/Taipei', NWT: 'City/NewTaipei', KEE: 'City/Keelung', TAO: 'City/Taoyuan', TXG: 'City/Taichung',
+  TNN: 'City/Tainan', KHH: 'City/Kaohsiung', HSZ: 'City/Hsinchu', HSQ: 'City/HsinchuCounty', MIA: 'City/MiaoliCounty',
+  CHA: 'City/ChanghuaCounty', NAN: 'City/NantouCounty', YUN: 'City/YunlinCounty', CYI: 'City/Chiayi',
+  CYQ: 'City/ChiayiCounty', PIF: 'City/PingtungCounty', ILA: 'City/YilanCounty', HUA: 'City/HualienCounty',
+  TTT: 'City/TaitungCounty', PEN: 'City/PenghuCounty', KIN: 'City/KinmenCounty', LIE: 'City/LienchiangCounty',
+  THB: 'InterCity',
+}
+/** 預估到站的 SubRouteUID 不可靠、要用 RouteUID 對的範圍（同 bus_rt_rules.json realtime.eta.by_route_uid） */
+export const ETA_BY_ROUTE_SCOPES = ['TPE', 'NWT']
+/** 一個 request 最多篩幾個站牌（$filter 用 or 串，避免網址太長） */
+export const STATION_STOP_CHUNK = 30
+
+const scopeOfUid = (uid) => String(uid || '').slice(0, 3).toUpperCase()
+
+/**
+ * 站位的預估到站要打哪些 request：站牌依主管機關（StopUID 前三碼）分組，每組打該機關的
+ * EstimatedTimeOfArrival，$filter 用 StopUID eq … or … 一次查這組全部站牌；超過 STATION_STOP_CHUNK 根再拆。
+ * 一個站位跨幾個機關就打幾個 request（目前站位都在同一機關，一般是 1 個）。
+ * @param {string[]} stopUids
+ * @returns {Array<{scope: string, stopUids: string[], path: string}>}
+ */
+export function stationEtaPlan(stopUids) {
+  const by = new Map()
+  for (const uid of stopUids || []) {
+    const sc = scopeOfUid(uid)
+    if (!TDX_SCOPE_PATH[sc]) continue
+    if (!by.has(sc)) by.set(sc, [])
+    if (!by.get(sc).includes(uid)) by.get(sc).push(uid)
+  }
+  const out = []
+  for (const [scope, list] of by) {
+    for (let i = 0; i < list.length; i += STATION_STOP_CHUNK) {
+      const part = list.slice(i, i + STATION_STOP_CHUNK)
+      const filter = part.map((u) => `StopUID eq '${u}'`).join(' or ')
+      out.push({
+        scope,
+        stopUids: part,
+        path: `/api/basic/v2/Bus/EstimatedTimeOfArrival/${TDX_SCOPE_PATH[scope]}?$filter=${encodeURIComponent(filter)}&$format=JSON`,
+      })
+    }
+  }
+  return out
+}
+
+/**
+ * @typedef {object} StationEtaRow
+ * @property {string} StopUID
+ * @property {string} RouteUID
+ * @property {string} SubRouteUID
+ * @property {number} Direction
+ * @property {number|null} seconds
+ * @property {number|null} minutes
+ * @property {number|null} status
+ */
+
+/**
+ * 站位各站牌的預估到站（依 stationEtaPlan 逐個 request 打，不平行，避免瞬間多個 request）。
+ * 某機關失敗不擋其他機關：回傳 failed 列出失敗的機關，畫面保留那個機關上一份資料；
+ * 遇到 429 立刻往上丟（畫面暫停 polling），不再打後面的 request。全部失敗才丟錯。
+ * @param {string[]} stopUids
+ * @returns {Promise<{rows: StationEtaRow[], updatedAt: string|null, ok: string[], failed: string[]}>}
+ *   ok／failed：成功、失敗的機關（同一機關拆成多個 request 時有一個失敗就算失敗）
+ */
+export async function loadStationEta(stopUids) {
+  const plan = stationEtaPlan(stopUids)
+  const rows = []
+  const failed = new Set()
+  let updatedAt = null
+  let lastErr = null
+  for (const p of plan) {
+    if (failed.has(p.scope)) continue
+    let data
+    try {
+      data = await fetchRealtime(p.path)
+    } catch (e) {
+      if (e?.status === 429) throw e
+      failed.add(p.scope)
+      lastErr = e
+      continue
+    }
+    const mine = new Set(p.stopUids)
+    for (const r of data) {
+      if (!r?.StopUID || !mine.has(r.StopUID)) continue
+      if (r.UpdateTime && (!updatedAt || r.UpdateTime > updatedAt)) updatedAt = r.UpdateTime
+      const sec = typeof r.EstimateTime === 'number' && r.EstimateTime >= 0 ? r.EstimateTime : null
+      rows.push({
+        scope: p.scope,
+        StopUID: r.StopUID,
+        RouteUID: r.RouteUID || '',
+        SubRouteUID: r.SubRouteUID || '',
+        Direction: typeof r.Direction === 'number' ? r.Direction : null,
+        seconds: sec,
+        minutes: sec !== null ? Math.floor(sec / 60) : null,
+        status: typeof r.StopStatus === 'number' ? r.StopStatus : null,
+      })
+    }
+  }
+  const scopes = [...new Set(plan.map((p) => p.scope))]
+  const ok = scopes.filter((s) => !failed.has(s))
+  if (scopes.length && !ok.length) throw lastErr || new Error('realtime failed')
+  return { rows, updatedAt, ok, failed: [...failed] }
+}
+
+/**
+ * 站牌頁一列經過路線（RouteUID＋方向＋往哪裡）的動態：從這個站位的預估到站挑出
+ * 這條路線、這個方向、停這列站牌的資料；臺北、新北不比 SubRouteUID（預估到站的子路線不可靠）。
+ * 有多筆時取最快到的；都沒有秒數時取第一筆的狀態。
+ * @param {StationEtaRow[]} rows
+ * @param {{RouteUID: string, Direction: number, StopUIDs: string[], SubRouteUIDs: string[]}} r
+ * @returns {StationEtaRow|null}
+ */
+export function pickRouteEta(rows, r) {
+  if (!rows?.length || !r) return null
+  const stops = new Set(r.StopUIDs || [])
+  const subs = new Set(r.SubRouteUIDs || [])
+  const bySub = !ETA_BY_ROUTE_SCOPES.includes(scopeOfUid(r.RouteUID))
+  let best = null
+  for (const e of rows) {
+    if (!stops.has(e.StopUID) || e.RouteUID !== r.RouteUID) continue
+    if (e.Direction !== null && e.Direction !== r.Direction) continue
+    if (bySub && e.SubRouteUID && subs.size && !subs.has(e.SubRouteUID)) continue
+    if (!best) best = e
+    else if (e.seconds !== null && (best.seconds === null || e.seconds < best.seconds)) best = e
+  }
+  return best
+}
+
+export default { loadEta, inferBusStops, stationEtaPlan, loadStationEta, pickRouteEta }

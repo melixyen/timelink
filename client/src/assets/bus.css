@@ -220,6 +220,18 @@
 .bus-row__name.is-long {
   font-size: 16px;
 }
+.bus-row__alt {
+  display: block;
+  margin-top: 2px;
+  font: 500 12px/1.2 system-ui, sans-serif;
+  color: #c9d6f0;
+}
+.bus-row__alt mark {
+  background: var(--v3-yellow, #f5c518);
+  color: #1f2a3d;
+  border-radius: 2px;
+  padding: 0 1px;
+}
 .bus-row.is-stop .bus-row__name {
   min-width: 0;
   max-width: none;
@@ -338,6 +350,12 @@
   color: #fff;
   font: 700 26px/1.15 var(--v3-num);
 }
+.bus-hd__alt {
+  display: block;
+  margin-top: 2px;
+  font: 500 13px/1.2 system-ui, sans-serif;
+  color: #c9d6f0;
+}
 .bus-hd__sub {
   margin-top: 4px;
   display: flex;
@@ -444,4 +462,55 @@
 .bus-btn:focus-visible {
   outline: 2.5px solid var(--v3-yellow);
   outline-offset: 2px;
+}
+
+/* 公車動態：更新時間列、限流提示（路線站牌表、站牌頁共用） */
+.bus-rt-note {
+  margin: 0 2px;
+  font-size: 11.5px;
+  color: var(--v3-text-3);
+  display: flex;
+  gap: 8px;
+}
+.bus-rt-note .is-err {
+  color: #c0392b;
+}
+/* 限流提示：右下角小訊息，不蓋住畫面（同 busp.html 的鎖定提示，改小） */
+.bus-rt-toast {
+  position: fixed;
+  right: 14px;
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  z-index: 60;
+  max-width: min(78vw, 320px);
+  background: var(--v3-navy);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+  border-radius: 10px;
+  padding: 10px 12px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.25);
+}
+/* 站牌頁經過路線右邊的預估到站（同路線站牌表 .bus-stop__rt 的字樣） */
+.bus-row__rt {
+  flex: none;
+  min-width: 52px;
+  max-width: 76px;
+  text-align: right;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.25;
+  color: var(--v3-text-2);
+}
+.bus-row__rt.is-min {
+  color: var(--v3-blue-dk);
+  font-family: var(--v3-num);
+  font-size: 15px;
+  white-space: nowrap;
+}
+.bus-row__rt.is-soon {
+  color: #c0392b;
+}
+.bus-row__rt.is-status {
+  font-size: 12px;
 }

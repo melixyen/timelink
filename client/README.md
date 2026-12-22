@@ -302,7 +302,9 @@ client/
     找站牌一列一個站位（範圍＋StationID，API 已分組），同範圍同名的站位補上經過的路線好分辨，點下去進站牌頁；
     找站牌分頁另有「地圖選站」（`components/bus/BusNearbyMap.vue`，整頁滑出，參考 railtime busp.html）：手機定位或點地圖取點，
     半徑 250／500／800 公尺畫圓，`public_bus_stop/nearby` 每個站位一個標記（最多 100 個，總數較多時提示縮小半徑），點標記看經過路線、進站牌頁；
-    路線模式有數字／符號鍵盤（`components/bus/BusKeypad.vue`，手機黏在底部導覽上面可收起，桌機在左欄），輸入框預設不叫出手機鍵盤
+    路線模式有數字／符號鍵盤（`components/bus/BusKeypad.vue`，手機黏在底部導覽上面可收起，桌機在左欄），輸入框預設不叫出手機鍵盤；
+    鍵盤整組換頁（鍵表 `components/bus/busKeys.js`）：數字頁（左欄常用字、右兩欄顏色）→ 常用字 → 字母 → 其他字，手機左右滑、進場從最後一頁 400ms 滑回數字頁、
+    右邊半透明露出下一頁，桌機各頁上下排；顏色鍵直接換掉輸入改以該色開頭，其他鍵接在後面；鍵上文字依介面語言顯示，送出一律是中文
   - `#/bus/route/<RouteUID>?d=<方向>&sub=<SubRouteUID>&v=<變體>&hl=<StopUID>` 路線站牌表：去回程、同方向多個子路線／共同經營變體的切換只改網址參數（replace）；
     沒指定時先顯示子路線名和路線名相同的那組；`hl` 高亮並捲到那一站；每站右邊留動態欄（`stores/busRealtime.js` 空殼）
   - `#/bus/stop/<StopUID>[?r=<RouteUID>]` 站牌頁：`public_bus_stop/station` 以範圍＋StationID 合併站牌，經過路線去重、依地理序＋路線名排序，`r` 標出剛才的路線；

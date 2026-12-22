@@ -15,14 +15,30 @@ const props = defineProps({
   note: { type: String, default: '' },
   to: { type: [String, Object], required: true },
   current: { type: Boolean, default: false },
+  // 路線名下方的小字第二名稱（非中文介面的路線搜尋結果放中文名，日文介面放英文名）；altMark：要在 alt 裡標亮的字（搜尋字串）
+  alt: { type: String, default: '' },
+  altMark: { type: String, default: '' },
+  // 右邊的公車動態（站牌頁：預估到站分鐘或狀態）；rtClass：is-min／is-soon／is-status
+  rt: { type: String, default: '' },
+  rtClass: { type: String, default: '' },
 })
 const bus = useBusStore()
 const scopeText = computed(() => bus.scopeLabel(props.scope))
+/** alt 拆成 [前, 相符, 後]，相符部分標亮 */
+const altParts = computed(() => {
+  const a = props.alt
+  const q = (props.altMark || '').replace(/\s+/g, '').replace(/臺/g, '台').toLowerCase()
+  const i = q ? a.replace(/臺/g, '台').toLowerCase().indexOf(q) : -1
+  return i < 0 ? [a, '', ''] : [a.slice(0, i), a.slice(i, i + q.length), a.slice(i + q.length)]
+})
 </script>
 
 <template>
   <RouterLink :to="to" class="bus-row" :class="{ 'is-current': current }" :aria-current="current ? 'true' : undefined">
-    <span class="bus-row__name" :class="{ 'is-long': name.length > 5 }">{{ name }}</span>
+    <span class="bus-row__name" :class="{ 'is-long': name.length > 5 }">
+      {{ name }}
+      <span v-if="alt" class="bus-row__alt">{{ altParts[0] }}<mark v-if="altParts[1]">{{ altParts[1] }}</mark>{{ altParts[2] }}</span>
+    </span>
     <span class="bus-row__body">
       <span v-if="sub" class="bus-row__sub">{{ sub }}</span>
       <span class="bus-row__meta">
@@ -30,6 +46,7 @@ const scopeText = computed(() => bus.scopeLabel(props.scope))
         <span v-if="note" class="bus-row__note">{{ note }}</span>
       </span>
     </span>
+    <span v-if="rt" class="bus-row__rt" :class="rtClass">{{ rt }}</span>
     <V3Icon name="chevr" :size="16" class="bus-row__go" />
   </RouterLink>
 </template>

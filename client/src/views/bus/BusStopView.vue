@@ -6,8 +6,11 @@
  * - 經過路線去重（同路線不同方向分列），依地理序＋路線名排序；r＝從哪條路線點過來，那條標出來
  * - 頁尾「同名站牌」：同範圍、同名但不同站位的站牌，不自動合併，讓使用者自己切換（public_bus_stop/search＋detail，畫好主表後才載入）
  * - 站牌實體縣市（City）可能和路線所屬機關不同（如臺北 284 的福德二路在新北），兩個都標
+ * - 每列經過路線右邊顯示預估到站，30 秒 polling（stores/busRealtime.js loadStationEta）：站牌依主管機關分組，
+ *   每個機關打一個 EstimatedTimeOfArrival（$filter StopUID 一次查這組全部站牌），站位跨幾個機關就打幾個；
+ *   分頁隱藏時不打，回到分頁立刻補一次；某機關失敗保留它上一份，超過 1 分鐘沒更新成功的機關清掉；429 暫停並倒數
  */
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import V3Icon from '@/components/V3Icon.vue'
@@ -15,7 +18,8 @@ import BusIcon from '@/components/bus/BusIcon.vue'
 import BusRouteRow from '@/components/bus/BusRouteRow.vue'
 import BusQrPopup from '@/components/bus/BusQrPopup.vue'
 import BusMapPopup from '@/components/bus/BusMapPopup.vue'
-import { busName, geoIndex, naturalCmp, scopeOf, useBusStore } from '@/stores/bus'
+import { busAltName, busName, geoIndex, naturalCmp, scopeOf, useBusStore } from '@/stores/bus'
+import { loadStationEta, pickRouteEta } from '@/stores/busRealtime'
 import { apiErrorText } from '@/utils/apiError'
 import { toTai } from '@/utils/tai'
 import '@/assets/bus.css'
@@ -67,13 +71,19 @@ const nameZh = computed(() => {
 })
 const cities = computed(() => [...new Set(poles.value.map((p) => p.City).filter((c) => c && c !== scope.value))])
 
-/** 合併後的經過路線：RouteUID＋方向＋往哪裡去重，第一個遇到的站牌當上車站牌 */
+/**
+ * 合併後的經過路線：RouteUID＋方向＋往哪裡去重，第一個遇到的站牌當上車站牌；
+ * StopUIDs、SubRouteUIDs：這列在這個站位停的所有站牌與子路線（對動態用）
+ */
 const routes = computed(() => {
   const seen = new Map()
   for (const p of poles.value) {
     for (const r of p.Routes || []) {
       const key = `${r.RouteUID}|${r.Direction}|${r.Headsign?.Zh_tw || ''}`
-      if (!seen.has(key)) seen.set(key, { ...r, StopUID: p.StopUID })
+      if (!seen.has(key)) seen.set(key, { ...r, StopUID: p.StopUID, StopUIDs: [], SubRouteUIDs: [] })
+      const x = seen.get(key)
+      if (!x.StopUIDs.includes(p.StopUID)) x.StopUIDs.push(p.StopUID)
+      if (r.SubRouteUID && !x.SubRouteUIDs.includes(r.SubRouteUID)) x.SubRouteUIDs.push(r.SubRouteUID)
     }
   }
   return [...seen.values()].sort(
@@ -96,6 +106,115 @@ const routeTo = (r) => ({
   path: `/bus/route/${r.RouteUID}`,
   query: { d: String(r.Direction), sub: r.SubRouteUID, v: String(r.Variant), hl: r.StopUID },
 })
+
+// ---------------- 公車動態：30 秒 polling ----------------
+const ETA_INTERVAL = 30000
+const ETA_MAX_AGE = 60000 // 超過 1 分鐘沒更新成功的資料不顯示（使用者規則 2026-12-21）
+const etaRows = ref([]) // loadStationEta 的 rows（含 scope）
+const etaAt = ref('')
+const etaErr = ref(false)
+const etaLock = ref(0)
+const etaOkAt = new Map() // 機關 → 最後一次成功的本機時間
+let etaTimer = 0
+let etaLockTimer = 0
+let etaStaleTimer = 0
+let etaSeq = 0
+let alive = true
+
+/** 有經過路線的站牌（沒有路線的站牌不查） */
+const etaStops = computed(() => poles.value.filter((p) => (p.Routes || []).length).map((p) => p.StopUID))
+
+function dropStaleEta() {
+  const now = Date.now()
+  const stale = new Set([...etaOkAt].filter(([, at]) => now - at > ETA_MAX_AGE).map(([sc]) => sc))
+  if (!stale.size) return
+  for (const sc of stale) etaOkAt.delete(sc)
+  etaRows.value = etaRows.value.filter((e) => !stale.has(e.scope))
+  if (!etaRows.value.length) {
+    etaAt.value = ''
+    etaErr.value = false
+  }
+}
+async function refreshEta() {
+  if (!alive || document.hidden || etaLock.value > 0 || !etaStops.value.length) return
+  const seq = ++etaSeq
+  try {
+    const r = await loadStationEta(etaStops.value)
+    if (seq !== etaSeq) return
+    const now = Date.now()
+    for (const sc of r.ok) etaOkAt.set(sc, now)
+    // 成功的機關換成新資料；失敗的機關保留上一份（之後超過 1 分鐘由 dropStaleEta 清掉）
+    const okSet = new Set(r.ok)
+    etaRows.value = [...etaRows.value.filter((e) => !okSet.has(e.scope)), ...r.rows]
+    if (r.updatedAt) etaAt.value = r.updatedAt.slice(11, 19)
+    etaErr.value = r.failed.length > 0
+  } catch (e) {
+    if (seq !== etaSeq) return
+    if (e?.status === 429) enterEtaLock(e.retrySec || 60)
+    else etaErr.value = true
+  }
+  dropStaleEta()
+}
+function enterEtaLock(sec) {
+  etaLock.value = sec
+  clearInterval(etaLockTimer)
+  etaLockTimer = setInterval(() => {
+    etaLock.value--
+    if (etaLock.value <= 0) {
+      clearInterval(etaLockTimer)
+      etaLock.value = 0
+      refreshEta()
+    }
+  }, 1000)
+}
+function startEta() {
+  stopEta()
+  refreshEta()
+  etaTimer = setInterval(refreshEta, ETA_INTERVAL)
+  etaStaleTimer = setInterval(dropStaleEta, 5000)
+}
+function stopEta() {
+  clearInterval(etaTimer)
+  clearInterval(etaStaleTimer)
+  clearInterval(etaLockTimer)
+  etaTimer = etaStaleTimer = etaLockTimer = 0
+  etaLock.value = 0
+  etaSeq++
+}
+watch(
+  () => etaStops.value.join(','),
+  (key) => (key ? startEta() : stopEta()),
+  { immediate: true },
+)
+function onVisibility() {
+  if (!document.hidden) {
+    dropStaleEta()
+    refreshEta()
+  }
+}
+document.addEventListener('visibilitychange', onVisibility)
+onBeforeUnmount(() => {
+  alive = false
+  document.removeEventListener('visibilitychange', onVisibility)
+  stopEta()
+})
+
+/** 一列經過路線的動態文字與樣式（同路線站牌表 etaText／etaClass） */
+function rowEta(r) {
+  const e = pickRouteEta(etaRows.value, r)
+  if (!e) return { text: '', cls: '' }
+  if (e.minutes !== null) {
+    return e.minutes > 0 ? { text: t('bus.rt.minutes', { n: e.minutes }), cls: 'is-min' } : { text: t('bus.rt.soon'), cls: 'is-soon' }
+  }
+  const text = [t('bus.rt.normal'), t('bus.rt.notDeparted'), t('bus.rt.noStop'), t('bus.rt.lastPassed'), t('bus.rt.noService')][e.status] || ''
+  return { text, cls: text ? 'is-status' : '' }
+}
+const routeEta = computed(() => {
+  const m = new Map()
+  for (const r of routes.value) m.set(`${r.RouteUID}|${r.Direction}|${r.Headsign?.Zh_tw || ''}`, rowEta(r))
+  return m
+})
+const etaOf = (r) => routeEta.value.get(`${r.RouteUID}|${r.Direction}|${r.Headsign?.Zh_tw || ''}`) || { text: '', cls: '' }
 
 // 同名站牌（不同站位）：stop/search 的結果已經是站位，同範圍同名、但不是這個站位的列出來，各補上經過的路線
 const same = ref([])
@@ -192,6 +311,10 @@ function goBack() {
       </div>
 
       <h2 class="bus-sec">{{ t('bus.passing', { n: routes.length }) }}</h2>
+      <p v-if="etaAt || (etaErr && etaRows.length)" class="bus-rt-note">
+        <span v-if="etaAt">{{ t('bus.rt.updatedAt', { time: etaAt }) }}</span>
+        <span v-if="etaErr && etaRows.length" class="is-err">{{ t('bus.rt.failed') }}</span>
+      </p>
       <p v-if="!routes.length" class="bus-msg">{{ t('bus.noRoutes') }}</p>
       <ul v-else class="bus-list">
         <li v-for="r in routes" :key="`${r.RouteUID}|${r.Direction}|${r.SubRouteUID}|${r.Variant}`">
@@ -199,9 +322,12 @@ function goBack() {
             :name="busName(r.RouteName) || r.RouteUID"
             :scope="scopeOf(r.RouteUID)"
             :sub="routeSub(r)"
+            :alt="busAltName(r.RouteName)"
             :note="r.RouteUID === fromRoute ? t('bus.fromHere') : routeNote(r)"
             :to="routeTo(r)"
             :current="r.RouteUID === fromRoute"
+            :rt="etaOf(r).text"
+            :rt-class="etaOf(r).cls"
           />
         </li>
       </ul>
@@ -222,6 +348,9 @@ function goBack() {
         </ul>
       </template>
 
+      <div v-if="etaLock > 0" class="bus-rt-toast" role="status">
+        {{ t('bus.rt.rateLimited', { n: etaLock }) }}
+      </div>
       <BusQrPopup v-model="qrOpen" :title="title" />
       <BusMapPopup v-model="mapOpen" :title="t('bus.map.stopTitle', { name: title })" :points="mapPoints" />
     </template>
