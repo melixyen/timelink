@@ -34,12 +34,16 @@ const ok = (cond, msg) => {
   }
 };
 
-/** 預期失敗的呼叫：回 [HTTP 狀態, errorCode] */
+/** 上下車限制（StopBoarding：-1 只可下車、1 只可上車）：挑站時用，不能搭的組合 fare/pair 回 40020 */
+const canBoard = (s) => s.StopBoarding !== -1;
+const canAlight = (s) => s.StopBoarding !== 1;
+
+/** 預期失敗的呼叫：回 [HTTP 狀態, errorCode, 出錯的參數] */
 async function apiFail(path, params = {}) {
   const url = base + '/txapi/' + path + '?' + new URLSearchParams(params);
   const res = await fetch(url, { headers: pat ? { Authorization: 'Bearer ' + pat } : {} });
   const j = await res.json().catch(() => ({}));
-  return [res.status, j.errorCode];
+  return [res.status, j.errorCode, j.errorVars?.param];
 }
 
 async function api(path, params = {}) {
@@ -64,6 +68,54 @@ const zh = (n) => (n && n.Zh_tw) || '';
 
 async function pair(sub, dir, from, to) {
   return api('public_bus_fare/pair', { subroute: sub, direction: dir, from, to });
+}
+
+/**
+ * 各範圍找有上下車限制的子路線，每一種組合挑一組站查 fare/pair（站只出現一次的，避免環狀路線有別的站位可搭）。
+ * 不能搭的要回 400／40020 且指出參數；可以搭的（只可上車的站上車、只可下車的站下車）照常回答
+ */
+async function checkBoarding() {
+  const PER = 3; // 每種組合查幾組
+  const kinds = [
+    { name: '只可下車的站上車', a: (s) => s.StopBoarding === -1, b: canAlight, param: 'from', n: 0, bad: [] },
+    { name: '只可上車的站下車', a: canBoard, b: (s) => s.StopBoarding === 1, param: 'to', n: 0, bad: [] },
+    { name: '只可上車的站上車、只可下車的站下車', a: (s) => s.StopBoarding === 1, b: (s) => s.StopBoarding === -1, param: null, n: 0, bad: [] },
+  ];
+  let from = 0;
+  const fromBad = [];
+  for (const scope of ['TPE', 'THB', 'NWT']) {
+    const { Routes } = await api('public_bus_route/list', { scope });
+    let looked = 0;
+    const need = Object.fromEntries(kinds.map((k) => [k.name, PER]));
+    for (const r of Routes) {
+      if (looked++ >= 60 || !Object.values(need).some((n) => n > 0)) break;
+      const d = await api('public_bus_route/detail', { route: r.RouteUID });
+      for (const sub of d.SubRoutes.filter((s) => d.SubRoutes.filter((x) => x.SubRouteUID === s.SubRouteUID && x.Direction === s.Direction).length === 1)) {
+        const once = sub.Stops.filter((s) => sub.Stops.filter((x) => x.StopUID === s.StopUID).length === 1);
+        for (const k of kinds) {
+          if (need[k.name] <= 0) continue;
+          const a = once.find((s) => k.a(s) && once.some((x) => x.StopSequence > s.StopSequence && k.b(x)));
+          const b = a && once.find((x) => x.StopSequence > a.StopSequence && k.b(x));
+          if (!b) continue;
+          need[k.name]--;
+          k.n++;
+          const q = { subroute: sub.SubRouteUID, direction: sub.Direction, from: a.StopUID, to: b.StopUID };
+          const label = `${sub.SubRouteUID}/${sub.Direction} ${a.StopSequence}→${b.StopSequence}`;
+          const [st, code, param] = await apiFail('public_bus_fare/pair', q);
+          if (k.param ? st !== 400 || code !== 40020 || param !== k.param : st !== 200) k.bad.push(`${label} HTTP ${st} ${code ?? ''} ${param ?? ''}`);
+          if (k.param === 'from') {
+            from++;
+            const [s2, c2] = await apiFail('public_bus_fare/from', { subroute: sub.SubRouteUID, direction: sub.Direction, from: a.StopUID });
+            if (s2 !== 400 || c2 !== 40020) fromBad.push(`${label} HTTP ${s2} ${c2 ?? ''}`);
+          }
+        }
+      }
+    }
+  }
+  for (const k of kinds) {
+    ok(k.n > 0 && !k.bad.length, `fare/pair ${k.name}：${k.n} 組都${k.param ? '回 40020（' + k.param + '）' : '照常回答'}${k.bad.length ? '，不符 ' + k.bad.slice(0, 3).join('；') : ''}`);
+  }
+  ok(from > 0 && !fromBad.length, `fare/from 只可下車的站上車：${from} 組都回 40020${fromBad.length ? '，不符 ' + fromBad.slice(0, 3).join('；') : ''}`);
 }
 
 async function main() {
@@ -119,16 +171,18 @@ async function main() {
     if (!m) continue;
     const z = m.BufferZones[0];
     const st = d307.SubRoutes.find((x) => x.SubRouteUID === s.SubRouteUID && x.Direction === s.Direction).Stops;
-    const at = (seq) => st.find((x) => x.StopSequence === seq);
-    const before = st.filter((x) => x.StopSequence < z.FromStopSequence).pop();
-    const after = st.find((x) => x.StopSequence > z.ToStopSequence);
+    // 挑站時避開不能上車（下車）的站：緩衝區端點有上下車限制時改用緩衝區內最近的一站
+    const before = st.filter((x) => x.StopSequence < z.FromStopSequence && canBoard(x)).pop();
+    const after = st.find((x) => x.StopSequence > z.ToStopSequence && canAlight(x));
     const inZone = st.filter((x) => x.StopSequence >= z.FromStopSequence && x.StopSequence <= z.ToStopSequence);
+    const zoneBoard = inZone.find(canBoard);
+    const zoneAlight = inZone.filter(canAlight).pop();
     const per = m.Params.per;
     const cases = [
-      [before, at(z.ToStopSequence), per, '緩衝區前上車、緩衝區內下車＝一段'],
+      [before, zoneAlight, per, '緩衝區前上車、緩衝區內下車＝一段'],
       [before, after, per * 2, '跨過緩衝區＝兩段'],
-      [at(z.FromStopSequence), after, per, '緩衝區內上車、之後下車＝一段'],
-      [inZone[0], inZone[inZone.length - 1], per, '緩衝區內上下車＝一段'],
+      [zoneBoard, after, per, '緩衝區內上車、之後下車＝一段'],
+      [zoneBoard, zoneAlight, per, '緩衝區內上下車＝一段'],
     ];
     for (const [a, b, want, label] of cases) {
       if (!a || !b || a.StopSequence >= b.StopSequence) continue;
@@ -147,8 +201,8 @@ async function main() {
     const fare = new Set(m.FareStops.map((x) => x.StopSequence));
     const st = dthb.SubRoutes.find((x) => x.SubRouteUID === s.SubRouteUID && x.Direction === s.Direction).Stops;
     const non = st.filter((x) => !fare.has(x.StopSequence));
-    const a = non.find((x) => x.StopSequence > Math.min(...fare));
-    const b = a && [...non].reverse().find((x) => x.StopSequence > a.StopSequence && x.StopSequence < Math.max(...fare));
+    const a = non.find((x) => canBoard(x) && x.StopSequence > Math.min(...fare));
+    const b = a && [...non].reverse().find((x) => canAlight(x) && x.StopSequence > a.StopSequence && x.StopSequence < Math.max(...fare));
     if (!a || !b) continue;
     const p = await pair(s.SubRouteUID, s.Direction, a.StopUID, b.StopUID);
     const c = p.Calculations.find((x) => x.Basis && x.Basis.Rule === 'nearest_fare_stop');
@@ -204,6 +258,9 @@ async function main() {
   const times = d307.SubRoutes.flatMap((s) => [[s.FirstBusTime, s.FirstBusMinute], [s.LastBusTime, s.LastBusMinute]]).filter((x) => x[0] !== null);
   ok(times.length > 0 && times.every(([t, m]) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t) && Number.isInteger(m) && t === `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`),
     `首末班時刻 00–23 時、分鐘數一致（${times.length} 筆，例 ${times[0] ? times[0].join(' / ') : '—'}）`);
+
+  console.log('10. 上下車限制：只可下車的站不能上車、只可上車的站不能下車（預期答案依官方 StopBoarding，不和其他票價 API 互比）');
+  await checkBoarding();
 
   console.log(`\n通過 ${passed}，失敗 ${failed}`);
   process.exit(failed ? 1 : 0);

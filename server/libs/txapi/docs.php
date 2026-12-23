@@ -438,6 +438,7 @@ GET https://{$host}/txapi/public_bus_od/plan?from_station=TPE:2219&to_station=TP
 - 即時：`detail` 的每個子路線附 `RealTime`（預估到站、車輛到離站的網址，經由本站 `/api/` 轉發 TDX）。臺北、新北的預估到站用 `RouteUID` 查，
   會回同一路線其他子路線的站，要用 `StopUID` 對回該子路線的站序取交集
 - 票價 `fare/pair`：只有全票。`Price` 一個價格是整數、多個（不同業者或票種）是陣列；-1＝不提供售票；查不到是 `null`，原因看 `FareStatus`。
+  上車站是只可下車的站（`StopBoarding`＝-1）、或下車站是只可上車的站（1）時回 40020，不給價格（`fare/from` 也不列這種下車站）。
   計費方式依範圍與路線：段次（`section`）、起迄（`od`）、計費站區間（`stage`）、起迄原樣（`od_raw`）、固定、免費、無資料。
   段次的緩衝區：在緩衝區上車比照下一段、在緩衝區下車比照前一段，同一個緩衝區內上下車只收一段。
   計費站區間：起或迄不是計費站時，上車往前、下車往後找最近的計費站（`Basis.Rule: nearest_fare_stop`），找不到回 `null`。計算依據在 `Calculations[].Basis`

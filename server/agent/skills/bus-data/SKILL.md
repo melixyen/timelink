@@ -95,6 +95,8 @@ TDX /v2/Bus/{API}/{範圍路徑}
   - 緩衝區互相重疊時段數會重複算，回 null（`section_zones_overlap`）
   - 計費站區間：起或迄不是計費站時，上車往前、下車往後找最近的計費站（`Basis.Rule: nearest_fare_stop`），找不到回 null
   - 同一站在站序出現多次（環狀路線）：取距離最短的一組（下車站之前最近的上車點）
+  - 上下車限制（`seq.boarding`：-1 只可下車、1 只可上車、0 或空可上下車）：凡是要「從某站上車、到某站下車」的查詢都必須遵守
+    （`fare/pair`、`fare/from`、`od/plan`，判斷用 `appBusCanBoard`、`appBusCanAlight`）；不能搭的組合回 40020，不給價格。新增這類 API 時一併加進 `query_check.mjs` 第 10 節
   - 起迄：站序矩陣直接查，對不到再查 `fare_raw`（StopID）；`od_raw` 只看 StopID
   - 共同經營：`fare_matrix.seq_ops` 的起站、迄站業者要和這組起迄所在的變體相符（只有一個變體時不比）
   - 整條路線 `public_bus_fare/from`（路線頁標各站票價，最多一個 request）：上車點用指定的變體與站序（不帶時第一個有上車站的變體、第一次出現），
@@ -119,9 +121,9 @@ TDX /v2/Bus/{API}/{範圍路徑}
 - 班表的 `date` 篩選：星期＋SpecialDays（停駛優先排除、加開加入）；國定假日旗標（TNN）與 ServiceTag（TXG）不篩，`Notes` 會註明
 - 即時 API 網址依 `bus_rt_rules.json` 的 `realtime` 組出（雙北預估到站用 RouteUID）；網址是本站 `/api/basic/v2/Bus/...`
 - 驗收：`TDX_BASE=<本站或本機開發伺服器> [TDX_PAT=<後臺 PAT>] node server/agent/skills/bus-data/scripts/query_check.mjs [--live]`
-  （規格第 11 節的五個範例＋緩衝區、計費站規則；只用路線名搜尋找代碼，不寫死 UID；`--live` 實際打一次基隆 302 的預估到站）
+  （規格第 11 節的五個範例＋緩衝區、計費站、上下車限制規則；只用路線名搜尋找代碼，不寫死 UID；`--live` 實際打一次基隆 302 的預估到站）
 - 本機回歸：`TDX_BASE=http://127.0.0.1:8098 TDX_PAT=<本機後臺 PAT> php server/agent/skills/bus-data/scripts/local_check.php`
-  （要改本機資料才能重現的情境：時刻範圍、票價驗證、緩衝區重疊、環狀路線上車點、過濾同步 partial、舊結構 50320 與自動重建、
+  （要改本機資料才能重現的情境：時刻範圍、票價驗證、緩衝區重疊、環狀路線上車點、上下車限制、過濾同步 partial、舊結構 50320 與自動重建、
   後臺手動重建、換回的結構版本檢查；跑完重建資料庫、放回檔案。只接受本機伺服器）
 - 票價與站牌搜尋回歸：`TDX_BASE=http://127.0.0.1:8098 [TDX_PAT=…] [REF_BASE=<參考伺服器>] node server/agent/skills/bus-data/scripts/regress_check.mjs [--only fare|search|zones|stoptimes|quality|od]`
   （`fare/from` 每一站＝逐站 `pair`；站牌搜尋不同 limit 的結果互相一致，limit 上限調大時等於全部補完再排序的舊算法；

@@ -35,7 +35,7 @@ function actionPublicBusFare()
     appDispatch('public_bus_fare', [
         'pair'  => ['appPublicBusFarePair', '同一子路線兩站間的全票：價格、計費模組、計算依據（段數、緩衝區、使用的計費站）、官方說明原文',
                     ['subroute' => '子路線代碼 SubRouteUID（必填）', 'direction' => '方向 0／1（子路線有兩個方向時必填）',
-                     'from' => '上車站牌 StopUID（必填）', 'to' => '下車站牌 StopUID（必填，站序在上車站之後）'],
+                     'from' => '上車站牌 StopUID（必填，不能是只可下車的站）', 'to' => '下車站牌 StopUID（必填，站序在上車站之後，不能是只可上車的站）'],
                     txapiUrl('public_bus_fare', 'pair', ['subroute' => 'TPE157462', 'direction' => 1, 'from' => 'TPE15300', 'to' => 'TPE15340'])],
         'from'  => ['appPublicBusFareFrom', '從上車站到同一子路線（同一變體）後面每一站的全票，一次回整條路線（路線頁標各站票價用）',
                     ['subroute' => '子路線代碼 SubRouteUID（必填）', 'direction' => '方向 0／1（子路線有兩個方向時必填）',
@@ -116,23 +116,43 @@ function appBusFareVariants($sub, $dir)
     return $out;
 }
 
+/** 站序的上下車限制（StopBoarding：0 可上下車、1 只可上車、-1 只可下車、沒有值當成可上下車）：$x 是 [站序, StopUID, 上下車] */
+function appBusCanBoard(array $x)
+{
+    return (int) ($x[2] ?? 0) !== -1;
+}
+
+function appBusCanAlight(array $x)
+{
+    return (int) ($x[2] ?? 0) !== 1;
+}
+
 /**
  * 起迄在站序上的位置：先找同一個變體（同一站出現多次時取距離最短的一組：下車站之前最近的上車點），再找跨變體（共同經營，站序號一致）。
- * 回傳 ['from' => [變體, 站序], 'to' => [變體, 站序]] 或 null
+ * 上車點不取只可下車的站位、下車點不取只可上車的站位；同一個變體有這組起迄但都因上下車限制不能搭時回 null，不改用跨變體湊。
+ * 回傳 ['from' => [變體, 站序], 'to' => [變體, 站序]] 或 null。$limit＝false 時不看上下車限制（用來分辨找不到的原因）
  */
-function appBusFareLocate(array $variants, $from, $to)
+function appBusFareLocate(array $variants, $from, $to, $limit = true)
 {
-    $pos = [];
+    $board = [];
+    $alight = [];
     foreach ($variants as $vi => $v) {
+        $board[$vi] = [];
+        $alight[$vi] = [];
         foreach ($v['seq'] as $x) {
-            $pos[$vi][$x[1]][] = $x[0];
+            if ($x[1] === $from && (!$limit || appBusCanBoard($x))) {
+                $board[$vi][] = $x[0];
+            }
+            if ($x[1] === $to && (!$limit || appBusCanAlight($x))) {
+                $alight[$vi][] = $x[0];
+            }
         }
     }
     // 同一站出現多次（環狀路線）時，取下車站之前最近的上車點（坐最短的一段）
     $best = null;
-    foreach ($pos as $vi => $p) {
-        foreach ($p[$from] ?? [] as $a) {
-            foreach ($p[$to] ?? [] as $b) {
+    foreach ($board as $vi => $list) {
+        foreach ($list as $a) {
+            foreach ($alight[$vi] as $b) {
                 if ($b > $a && ($best === null || $b - $a < $best[2])) {
                     $best = [$vi, $a, $b - $a, $b];
                 }
@@ -142,10 +162,16 @@ function appBusFareLocate(array $variants, $from, $to)
             return ['from' => [$best[0], $best[1]], 'to' => [$best[0], $best[3]]];
         }
     }
-    foreach ($pos as $va => $pa) {
-        foreach ($pos as $vb => $pb) {
-            foreach ($pa[$from] ?? [] as $a) {
-                foreach ($pb[$to] ?? [] as $b) {
+    if ($limit) {
+        $any = appBusFareLocate($variants, $from, $to, false);
+        if ($any !== null && $any['from'][0] === $any['to'][0]) {
+            return null;
+        }
+    }
+    foreach ($board as $va => $la) {
+        foreach ($alight as $vb => $lb) {
+            foreach ($la as $a) {
+                foreach ($lb as $b) {
                     if ($b > $a) {
                         return ['from' => [$va, $a], 'to' => [$vb, $b]];
                     }
@@ -154,6 +180,32 @@ function appBusFareLocate(array $variants, $from, $to)
         }
     }
     return null;
+}
+
+/** appBusFareLegCalc 回 null 時的原因：[參數, 說明] */
+function appBusFareLocateReason(array $variants, $from, $to, $dir)
+{
+    if (appBusFareLocate($variants, $from, $to) !== null) {
+        return ['subroute', '離線資料裡沒有這個子路線所屬的路線'];
+    }
+    if (appBusFareLocate($variants, $from, $to, false) === null) {
+        return ['from／to', '兩站要都在這個子路線（方向 ' . $dir . '）上，且下車站在上車站之後'];
+    }
+    $canBoard = false;
+    $canAlight = false;
+    foreach ($variants as $v) {
+        foreach ($v['seq'] as $x) {
+            $canBoard = $canBoard || ($x[1] === $from && appBusCanBoard($x));
+            $canAlight = $canAlight || ($x[1] === $to && appBusCanAlight($x));
+        }
+    }
+    if (!$canBoard) {
+        return ['from', '上車站在這個子路線只可下車'];
+    }
+    if (!$canAlight) {
+        return ['to', '下車站在這個子路線只可上車'];
+    }
+    return ['from／to', '這兩站之間受上下車限制，沒有可以搭的一段'];
 }
 
 /** 段數：$zones 是 [[起站序, 迄站序], …]（依起站序）；回傳 [段數, 上車段, 下車段] */
@@ -454,7 +506,8 @@ function appPublicBusFarePair()
     $to = strtoupper(appParamRequired('to', '下車站牌 StopUID'));
     $r = appBusFareLegCalc($routeUid, $sub, $dir, $from, $to);
     if ($r === null) {
-        appFail(40020, ['param' => 'from／to', 'detail' => '兩站要都在這個子路線（方向 ' . $dir . '）上，且下車站在上車站之後']);
+        [$param, $detail] = appBusFareLocateReason(appBusFareVariants($sub, $dir), $from, $to, $dir);
+        appFail(40020, ['param' => $param, 'detail' => $detail]);
     }
     ['loc' => $loc, 'stops' => $stops, 'text' => $text, 'fares' => $fares, 'calcs' => $calcs, 'price' => $price, 'status' => $status] = $r;
     $end = function ($uid, $l) use ($stops) {
@@ -480,7 +533,7 @@ function appPublicBusFarePair()
 
 /**
  * 同一子路線兩站間的全票（public_bus_fare/pair 與 public_bus_od/plan 共用）。
- * 兩站不在這個子路線（方向）上、或下車站不在上車站之後回 null；
+ * 兩站不在這個子路線（方向）上、下車站不在上車站之後、或受上下車限制不能搭時回 null（原因用 appBusFareLocateReason）；
  * 否則回 ['loc', 'stops', 'text', 'fares' => [[OperatorID, FareName, Price, Module]…], 'calcs', 'price' => 整數|陣列|null, 'status']
  */
 function appBusFareLegCalc($routeUid, $sub, $dir, $from, $to)
@@ -672,7 +725,7 @@ function appPublicBusFareFrom()
         }
         foreach ($v['seq'] as $i => $x) {
             if ($x[1] === $from && ($seqParam === null || (int) $x[0] === (int) $seqParam)) {
-                if ((int) ($x[2] ?? 0) === -1) {
+                if (!appBusCanBoard($x)) {
                     $alightOnly = true;
                     continue;
                 }
@@ -701,7 +754,7 @@ function appPublicBusFareFrom()
     $firstNotOk = null;
     foreach ($later as $x) {
         $toSeq = (int) $x[0];
-        if ($toSeq <= $fromSeq || (int) ($x[2] ?? 0) === 1) {
+        if ($toSeq <= $fromSeq || !appBusCanAlight($x)) {
             continue; // 只可上車的站不能在這裡下車，不列價格
         }
         $c = ['sub' => $sub, 'dir' => $dir, 'scope' => $route['scope'], 'text' => $text, 'variants' => $variants, 'names' => $names,
