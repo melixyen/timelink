@@ -7,12 +7,15 @@
  * 路線 ↔ 站牌無限互點都是 router.push，上一頁逐層退回；首頁用 v-show 保留，回來時輸入與結果都還在。
  * 三種畫面是同一個路由紀錄，換頁的捲動由這裡處理：往前（push）回到頂端，上一頁／下一頁還原離開時的位置
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, watch } from 'vue'
 import { onBeforeRouteUpdate, useRoute } from 'vue-router'
 import BusHome from '@/views/bus/BusHome.vue'
-import BusRouteView from '@/views/bus/BusRouteView.vue'
-import BusStopView from '@/views/bus/BusStopView.vue'
+import { loadBusRouteView, loadBusStopView } from '@/views/bus/busPages'
 import { useBusStore } from '@/stores/bus'
+
+// 路線頁、站牌頁各自一個 chunk：router 換頁前已等它載完（busPages.js），這裡只是取用。KeepAlive 依載入後的元件名稱比對
+const BusRouteView = defineAsyncComponent(loadBusRouteView)
+const BusStopView = defineAsyncComponent(loadBusStopView)
 
 const route = useRoute()
 const bus = useBusStore()

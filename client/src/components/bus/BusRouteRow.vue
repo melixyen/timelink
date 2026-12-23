@@ -13,7 +13,8 @@ const props = defineProps({
   scope: { type: String, default: '' },
   sub: { type: String, default: '' },
   note: { type: String, default: '' },
-  to: { type: [String, Object], required: true },
+  // 沒給 to（起訖選站清單外層已是按鈕）時不是連結
+  to: { type: [String, Object], default: null },
   current: { type: Boolean, default: false },
   // 路線名下方的小字第二名稱（非中文介面的路線搜尋結果放中文名，日文介面放英文名）；altMark：要在 alt 裡標亮的字（搜尋字串）
   alt: { type: String, default: '' },
@@ -34,7 +35,7 @@ const altParts = computed(() => {
 </script>
 
 <template>
-  <RouterLink :to="to" class="bus-row" :class="{ 'is-current': current }" :aria-current="current ? 'true' : undefined">
+  <component :is="to ? RouterLink : 'span'" :to="to || undefined" class="bus-row" :class="{ 'is-current': current }" :aria-current="current ? 'true' : undefined">
     <span class="bus-row__name" :class="{ 'is-long': name.length > 5 }">
       {{ name }}
       <span v-if="alt" class="bus-row__alt">{{ altParts[0] }}<mark v-if="altParts[1]">{{ altParts[1] }}</mark>{{ altParts[2] }}</span>
@@ -48,5 +49,5 @@ const altParts = computed(() => {
     </span>
     <span v-if="rt" class="bus-row__rt" :class="rtClass">{{ rt }}</span>
     <V3Icon name="chevr" :size="16" class="bus-row__go" />
-  </RouterLink>
+  </component>
 </template>

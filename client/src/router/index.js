@@ -2,12 +2,18 @@ import { createRouter, createWebHashHistory } from 'vue-router'
 import { watch } from 'vue'
 import { i18n, t } from '@/i18n'
 import { config } from '@/config'
-import SearchView from '@/views/SearchView.vue'
+import { busPageLoader } from '@/views/bus/busPages'
 import { hasTransport } from '@/stores/transports'
+import { lazyPage } from '@/utils/lazyPage'
+import { isTrainLoadingCanceled } from '@/train_ui_frame/loading'
+
+const SearchView = lazyPage(() => import('@/views/SearchView.vue'))
 
 // 首頁就是時刻檢索：/search 帶 alias '/'，一進網站就能查詢（網址保持乾淨，按「尋找」後才換成 #/search?…，可分享）。
 // 同一個路由紀錄：從 / 查詢後換到 /search 不會重新載入頁面，導覽列的「時刻檢索」在 / 也標成目前頁面。
-// 首頁直接打包進主程式（少一次載入），其他頁面延後載入
+// 每個頁面（含首頁）各自一個 chunk，進到該頁才下載：只進軌道或只進公車時不用下載另一邊。
+// 換頁時 router 會等新頁面的 chunk 載完才切換，下載期間停在原本的頁面並顯示載入遮罩（utils/lazyPage.js）；
+// 載不到或使用者取消等待就不換頁（見下方 onError）
 const routes = [
   {
     path: '/search',
@@ -22,39 +28,39 @@ const routes = [
     // meta.transport：運具沒開放（不在 public_info/init 的 transports）時擋下、導回首頁
     path: '/bus/:kind(route|stop)?/:id?',
     name: 'bus',
-    component: () => import('@/views/BusView.vue'),
+    component: lazyPage(() => import('@/views/BusView.vue')),
     meta: { titleKey: 'nav.bus', transport: 'bus' },
   },
   {
     path: '/about',
     name: 'about',
-    component: () => import('@/views/AboutView.vue'),
+    component: lazyPage(() => import('@/views/AboutView.vue')),
     meta: { titleKey: 'nav.home' },
   },
   {
     // 偏好設定（localStorage，stores/userPreference.js）：?c=<分類>
     path: '/preference',
     name: 'preference',
-    component: () => import('@/views/PreferenceView.vue'),
+    component: lazyPage(() => import('@/views/PreferenceView.vue')),
     meta: { titleKey: 'nav.pref' },
   },
   {
     path: '/stations',
     name: 'stations',
-    component: () => import('@/views/StationsView.vue'),
+    component: lazyPage(() => import('@/views/StationsView.vue')),
     meta: { titleKey: 'nav.stations' },
   },
   {
     path: '/lines',
     name: 'lines',
-    component: () => import('@/views/LinesView.vue'),
+    component: lazyPage(() => import('@/views/LinesView.vue')),
     meta: { titleKey: 'nav.lines' },
   },
   {
     // 車站路線表與日式車站時刻表：#/station?s=<StationUID>[&w=星期][&l=<LineUID>&d=<方向>][&t=<RunCode>]
     path: '/station',
     name: 'station',
-    component: () => import('@/views/StationView.vue'),
+    component: lazyPage(() => import('@/views/StationView.vue')),
     meta: { titleKey: 'sta.title' },
   },
   { path: '/:pathMatch(.*)*', redirect: '/' },
@@ -86,6 +92,39 @@ router.beforeEach((to) => {
   const t = to.matched.find((r) => r.meta?.transport)?.meta.transport
   if (t && !hasTransport(t)) return { path: '/', replace: true }
   return true
+})
+
+/**
+ * 預先下載某個網址要用的頁面 chunk（路由元件與公車二層頁）。main.js 啟動時用它讓第一頁的 chunk 與取得運具同時下載
+ * @returns {Promise<void>} 都載完才 resolve；任一個載不到就 reject
+ */
+export function preloadRoute(to) {
+  const jobs = []
+  for (const rec of to?.matched || []) {
+    const c = rec.components?.default
+    if (typeof c === 'function') jobs.push(c.raw ? c.raw() : c())
+  }
+  const sub = busPageLoader(to)
+  if (sub) jobs.push(sub.raw())
+  return Promise.all(jobs).then(() => {})
+}
+
+// 公車路線頁、站牌頁是同一個路由紀錄裡的非同步元件：換頁前先等它的 chunk 載完；載不到就取消這次換頁，留在原本的頁面
+router.beforeResolve(async (to) => {
+  const sub = busPageLoader(to)
+  if (!sub) return true
+  try {
+    await sub()
+    return true
+  } catch (e) {
+    if (!isTrainLoadingCanceled(e)) console.error('router: page chunk', e)
+    return false
+  }
+})
+
+// 頁面 chunk 載不到（網路斷線等）或使用者在載入遮罩上取消等待：這次換頁取消、留在原本的頁面（網址也還原），錯誤只記在主控台
+router.onError((e) => {
+  if (!isTrainLoadingCanceled(e)) console.error('router: navigation', e)
 })
 
 router.afterEach((to) => applyTitle(to))

@@ -14,6 +14,7 @@
  */
 
 require_once __DIR__ . '/busfare.php';
+require_once __DIR__ . '/busod.php';
 
 // ================================================================
 // 共同
@@ -560,9 +561,10 @@ function appPublicBusRouteTimetable()
         $out[$k] = ['SubRouteUID' => $s['subroute_uid'], 'Direction' => (int) $s['direction'], 'Variant' => (int) $s['variant'],
                     'SubRouteName' => appBusName($s['name_zh'], $s['name_en'])]
                  + ($stopUid !== null ? ['StopSequence' => $stopSeq[$k] ?? null] : [])
-                 + ['Trips' => [], 'Frequencies' => []];
+                 + ['HasStopTimes' => false, 'Trips' => [], 'Frequencies' => []];
     }
     $usedOff = [];
+    $anyStopTimes = false;
     foreach ($trips as $t) {
         $k = $t['subroute_uid'] . '|' . $t['direction'] . '|' . $t['variant'];
         if (!isset($out[$k]) || !$on($t['service_id'])) {
@@ -575,6 +577,11 @@ function appPublicBusRouteTimetable()
                 'FirstStopSequence' => $t['first_seq'] === null ? null : (int) $t['first_seq'], 'OffsetID' => $t['offset_id']];
         if ($t['offset_id'] !== null) {
             $usedOff[$t['offset_id']] = true;
+            // 有站間時間（各站時刻推算得出來）：前端據此決定班表要不要給「本站」時刻切換
+            if (!empty($offsets[$t['offset_id']])) {
+                $out[$k]['HasStopTimes'] = true;
+                $anyStopTimes = true;
+            }
         }
         if ($stopUid !== null) {
             $row['StopTime'] = null;
@@ -612,11 +619,12 @@ function appPublicBusRouteTimetable()
     foreach (array_keys($usedOff) as $id) {
         $pat[$id] = $offsets[$id] ?? null;
     }
-    $notes = ['Trips 依發車時間排序（DepartureMinute 是 0～1439）。OffsetPatterns：[[站序, 相對起站的分鐘], …] 或 [站序, 到站分鐘, 離站分鐘]；沒有 OffsetID 的班次只有起站時間，不推算'];
+    $notes = ['Trips 依發車時間排序（DepartureMinute 是 0～1439）。OffsetPatterns：[[站序, 相對起站的分鐘], …] 或 [站序, 到站分鐘, 離站分鐘]；沒有 OffsetID 的班次只有起站時間，不推算',
+              'HasStopTimes：這個子路線（變體）至少一班有站間時間，推算得出各站時刻（最上層的 HasStopTimes＝任一子路線有）；某一站有沒有時刻還要看 OffsetPatterns 有沒有那個站序'];
     if ($week !== null && $unjudged) {
         $notes[] = '有服務日帶國定假日旗標（NationalHolidays）或 ServiceTag：本站沒有公車的國定假日資料，篩選時未依國定假日或 ServiceTag 判斷，只依星期' . ($date !== null ? '與 SpecialDays' : '');
     }
-    appSend(['SubRoutes' => array_values($out), 'Services' => $services, 'OffsetPatterns' => (object) $pat, 'Notes' => $notes],
+    appSend(['HasStopTimes' => $anyStopTimes, 'SubRoutes' => array_values($out), 'Services' => $services, 'OffsetPatterns' => (object) $pat, 'Notes' => $notes],
             ['week' => $week, 'date' => $date, 'stop' => $stopUid]);
 }
 
@@ -673,12 +681,28 @@ function appPublicBusStopSearch()
     }
     // 先依站位（範圍＋StationID）分組再取 limit；站位的相符程度取旗下站牌最好的
     // 站位的 StopUIDs、名稱、座標用旗下全部站牌（不只名稱符合的那幾個）
-    $groups = [];
+    // 加速：排序先看相符程度、再看範圍順序，這兩項不用補站牌就知道。依（相符程度, 範圍）分桶、桶依序排，
+    // 只把排得進前 limit 名的桶補成旗下全部站牌、算名稱再排（桶內順序要看補完的名稱與站牌數），結果和全部補完再排相同
+    $buckets = [];
+    $total = 0;
     foreach (appBusStationsOf($rows) as $g) {
         $g['rank'] = min(array_map(function ($s) use ($rank) {
             return $rank[$s['stop_uid']];
         }, $g['stops']));
-        $groups[] = $g;
+        $buckets[$g['rank'] . '|' . appBusScopeOrder($g['scope'])][] = $g;
+        $total++;
+    }
+    uksort($buckets, function ($a, $b) {
+        [$ra, $oa] = explode('|', $a);
+        [$rb, $ob] = explode('|', $b);
+        return (int) $ra <=> (int) $rb ?: (int) $oa <=> (int) $ob;
+    });
+    $groups = [];
+    foreach ($buckets as $list) {
+        if (count($groups) >= $limit) {
+            break;
+        }
+        array_push($groups, ...$list);
     }
     $groups = appBusExpandStations($groups);
     foreach ($groups as &$g) {
@@ -696,7 +720,7 @@ function appPublicBusStopSearch()
     foreach (array_slice($groups, 0, $limit) as $g) {
         $out[] = $g['basic'] + ['Match' => ['exact', 'prefix', 'contains'][$g['rank']]];
     }
-    appSend(['Total' => count($groups), 'Groups' => $out], ['q' => $q, 'scope' => $scopes, 'limit' => $limit]);
+    appSend(['Total' => $total, 'Groups' => $out], ['q' => $q, 'scope' => $scopes, 'limit' => $limit]);
 }
 
 /**

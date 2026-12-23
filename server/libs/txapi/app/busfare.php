@@ -37,9 +37,26 @@ function actionPublicBusFare()
                     ['subroute' => '子路線代碼 SubRouteUID（必填）', 'direction' => '方向 0／1（子路線有兩個方向時必填）',
                      'from' => '上車站牌 StopUID（必填）', 'to' => '下車站牌 StopUID（必填，站序在上車站之後）'],
                     txapiUrl('public_bus_fare', 'pair', ['subroute' => 'TPE157462', 'direction' => 1, 'from' => 'TPE15300', 'to' => 'TPE15340'])],
+        'from'  => ['appPublicBusFareFrom', '從上車站到同一子路線（同一變體）後面每一站的全票，一次回整條路線（路線頁標各站票價用）',
+                    ['subroute' => '子路線代碼 SubRouteUID（必填）', 'direction' => '方向 0／1（子路線有兩個方向時必填）',
+                     'from' => '上車站牌 StopUID（必填）', 'variant' => '變體（共同經營時的站序組，見 public_bus_route/detail 的 Variant；不帶時用第一個有上車站的變體）',
+                     'seq' => '上車站的站序 StopSequence（環狀路線同一站出現多次時指定是哪一次；不帶時用第一次出現的）'],
+                    txapiUrl('public_bus_fare', 'from', ['subroute' => 'TPE157462', 'direction' => 1, 'from' => 'TPE15300'])],
         'route' => ['appPublicBusFareRoute', '路線各子路線的計費方式：模組、參數、緩衝區或分段點、計費站、官方說明原文與依據',
                     ['route' => '路線代碼 RouteUID（必填）'], txapiUrl('public_bus_fare', 'route', ['route' => 'TPE16111'])],
+        'zones' => ['appPublicBusFareZones', '路線各子路線（方向）的段次緩衝區站序區間（只回有資料的；路線頁標緩衝區用，不算票價）',
+                    ['route' => '路線代碼 RouteUID（必填）'], txapiUrl('public_bus_fare', 'zones', ['route' => 'TPE10142'])],
     ]);
+}
+
+/** 同一個 request 內重複用到的查詢結果（public_bus_fare/from 逐站算時，緩衝區、站序矩陣只讀一次） */
+function appBusFareMemo($key, callable $fn)
+{
+    static $memo = [];
+    if (!array_key_exists($key, $memo)) {
+        $memo[$key] = $fn();
+    }
+    return $memo[$key];
 }
 
 /** 存的價格 → 回傳值：整數、陣列（多個全票）或 null */
@@ -188,6 +205,13 @@ function appBusFareSeqNames(array $variants)
 
 /** tdx 段次的緩衝區：[[起站序, 迄站序, 起站名, 迄站名], …]；有對不到站序的回 null */
 function appBusFareTdxZones($sub, $dir, $op, array $names)
+{
+    return appBusFareMemo('zones|' . $sub . '|' . $dir . '|' . $op, function () use ($sub, $dir, $op, $names) {
+        return appBusFareTdxZonesLoad($sub, $dir, $op, $names);
+    });
+}
+
+function appBusFareTdxZonesLoad($sub, $dir, $op, array $names)
 {
     $rows = appBusDb()->all("SELECT DISTINCT section_seq, origin_seq, dest_seq, origin_stop_id, dest_stop_id, stop_name FROM fare_section
                              WHERE subroute_uid = ? AND direction = ? AND kind = 'buffer' AND (operator_id = ? OR ? IS NULL) ORDER BY origin_seq, section_seq",
@@ -346,9 +370,11 @@ function appBusFareMatrix(array $fr, array $c, $stage)
 {
     [$fromVar, $fromSeq] = $c['loc']['from'];
     [$toVar, $toSeq] = $c['loc']['to'];
-    $rows = appBusDb()->all('SELECT seq_ops, fare_name, origin_seq, cp FROM fare_matrix WHERE subroute_uid = ? AND direction = ? AND (operator_id = ? OR ? IS NULL)
-                             ORDER BY seq_ops, fare_name, origin_seq',
-                            [$c['sub'], $c['dir'], $fr['operator_id'], $fr['operator_id']]);
+    $rows = appBusFareMemo('matrix|' . $c['sub'] . '|' . $c['dir'] . '|' . $fr['operator_id'], function () use ($c, $fr) {
+        return appBusDb()->all('SELECT seq_ops, fare_name, origin_seq, cp FROM fare_matrix WHERE subroute_uid = ? AND direction = ? AND (operator_id = ? OR ? IS NULL)
+                                ORDER BY seq_ops, fare_name, origin_seq',
+                               [$c['sub'], $c['dir'], $fr['operator_id'], $fr['operator_id']]);
+    });
     $multi = count($c['variants']) > 1;
     $groups = [];
     foreach ($rows as $r) {
@@ -369,7 +395,7 @@ function appBusFareMatrix(array $fr, array $c, $stage)
         $seqB = appBusFareSeqNumbers($c['variants'], $g['opB'], $toVar);
         $price = null;
         if (isset($g['rows'][$fromSeq])) {
-            $dests = busFareExpandChangePoints(json_decode($g['rows'][$fromSeq], true), $seqB);
+            $dests = appBusFareExpand($g['rows'][$fromSeq], $seqB);
             $price = $dests[$toSeq] ?? null;
         }
         if ($price !== null) {
@@ -387,7 +413,7 @@ function appBusFareMatrix(array $fr, array $c, $stage)
             continue;
         }
         $o = max($origins);
-        $dests = busFareExpandChangePoints(json_decode($g['rows'][$o], true), $seqB);
+        $dests = appBusFareExpand($g['rows'][$o], $seqB);
         $d = null;
         foreach ($dests as $seq => $v) {
             if ($seq >= $toSeq && $v !== null && ($d === null || $seq < $d)) {
@@ -413,17 +439,61 @@ function appBusFareMatrix(array $fr, array $c, $stage)
             'basis' => $nearest ? ['Rule' => 'nearest_fare_stop', 'FareStops' => $basis] : ['Rule' => 'exact']];
 }
 
+/** 站序矩陣一列（cp）展開成 [迄站序 => 價格]；同一列在同一個 request 只展開一次 */
+function appBusFareExpand($cp, array $seqB)
+{
+    return appBusFareMemo('cp|' . md5($cp . '|' . implode(',', $seqB)), function () use ($cp, $seqB) {
+        return busFareExpandChangePoints(json_decode($cp, true), $seqB);
+    });
+}
+
 function appPublicBusFarePair()
 {
     [$sub, $dir, $routeUid] = appBusSubRouteParam();
     $from = strtoupper(appParamRequired('from', '上車站牌 StopUID'));
     $to = strtoupper(appParamRequired('to', '下車站牌 StopUID'));
+    $r = appBusFareLegCalc($routeUid, $sub, $dir, $from, $to);
+    if ($r === null) {
+        appFail(40020, ['param' => 'from／to', 'detail' => '兩站要都在這個子路線（方向 ' . $dir . '）上，且下車站在上車站之後']);
+    }
+    ['loc' => $loc, 'stops' => $stops, 'text' => $text, 'fares' => $fares, 'calcs' => $calcs, 'price' => $price, 'status' => $status] = $r;
+    $end = function ($uid, $l) use ($stops) {
+        $s = $stops[$uid] ?? null;
+        return ['StopUID' => $uid, 'StopSequence' => $l[1], 'Variant' => $l[0], 'StopName' => $s ? appBusName($s['name_zh'], $s['name_en']) : null];
+    };
+    appSend([
+        'RouteUID'      => $routeUid,
+        'SubRouteUID'   => $sub,
+        'Direction'     => $dir,
+        'From'          => $end($from, $loc['from']),
+        'To'            => $end($to, $loc['to']),
+        'Price'         => $price,
+        'FareStatus'    => $status,
+        'FareStatusMsg' => APP_BUS_FARE_STATUS[$status] ?? null,
+        'Fares'         => $fares,
+        'Calculations'  => $calcs,
+        'Fare'          => appBusFareText($text),
+        'Note'          => '只有全票。Price 合併所有業者、票種的價格（一個回整數，多個回陣列），各票種見 Fares；-1＝不提供售票。'
+                         . 'Basis.Rule＝nearest_fare_stop 表示起或迄不是計費站，依「上車往前、下車往後找最近的計費站」計算',
+    ]);
+}
+
+/**
+ * 同一子路線兩站間的全票（public_bus_fare/pair 與 public_bus_od/plan 共用）。
+ * 兩站不在這個子路線（方向）上、或下車站不在上車站之後回 null；
+ * 否則回 ['loc', 'stops', 'text', 'fares' => [[OperatorID, FareName, Price, Module]…], 'calcs', 'price' => 整數|陣列|null, 'status']
+ */
+function appBusFareLegCalc($routeUid, $sub, $dir, $from, $to)
+{
     $db = appBusDb();
     $route = $db->row('SELECT * FROM route WHERE route_uid = ?', [$routeUid]);
+    if (!$route) {
+        return null;
+    }
     $variants = appBusFareVariants($sub, $dir);
     $loc = appBusFareLocate($variants, $from, $to);
     if ($loc === null) {
-        appFail(40020, ['param' => 'from／to', 'detail' => '兩站要都在這個子路線（方向 ' . $dir . '）上，且下車站在上車站之後']);
+        return null;
     }
     $stops = appBusStops([$from, $to]);
     $names = appBusFareSeqNames($variants);
@@ -446,25 +516,7 @@ function appPublicBusFarePair()
     // 查不到價格時，取第一個不是 ok 的業者狀態（各業者的狀態另外在 Calc 裡）
     $notOk = array_values(array_diff($statuses, ['ok']));
     $status = $price !== null ? 'ok' : ($notOk[0] ?? 'no_data');
-    $end = function ($uid, $l) use ($stops) {
-        $s = $stops[$uid] ?? null;
-        return ['StopUID' => $uid, 'StopSequence' => $l[1], 'Variant' => $l[0], 'StopName' => $s ? appBusName($s['name_zh'], $s['name_en']) : null];
-    };
-    appSend([
-        'RouteUID'      => $routeUid,
-        'SubRouteUID'   => $sub,
-        'Direction'     => $dir,
-        'From'          => $end($from, $loc['from']),
-        'To'            => $end($to, $loc['to']),
-        'Price'         => $price,
-        'FareStatus'    => $status,
-        'FareStatusMsg' => APP_BUS_FARE_STATUS[$status] ?? null,
-        'Fares'         => $fares,
-        'Calculations'  => $calcs,
-        'Fare'          => appBusFareText($text),
-        'Note'          => '只有全票。Price 合併所有業者、票種的價格（一個回整數，多個回陣列），各票種見 Fares；-1＝不提供售票。'
-                         . 'Basis.Rule＝nearest_fare_stop 表示起或迄不是計費站，依「上車往前、下車往後找最近的計費站」計算',
-    ]);
+    return ['loc' => $loc, 'stops' => $stops, 'text' => $text, 'fares' => $fares, 'calcs' => $calcs, 'price' => $price, 'status' => $status];
 }
 
 function appPublicBusFareRoute()
@@ -484,15 +536,8 @@ function appPublicBusFareRoute()
             $item = ['OperatorID' => $fr['operator_id'], 'Module' => $fr['module'], 'ModuleTitle' => BUS_FARE_MODULES[$fr['module']]['title'] ?? null,
                      'Params' => $params, 'Ref' => $fr['ref']];
             if ($fr['module'] === 'section') {
-                if (array_key_exists('per', (array) $params)) {
-                    $z = appBusFareTdxZones($sub, $dir, $fr['operator_id'], $names);
-                    $item['BufferZones'] = $z === null ? null : appBusFareZonesOut($z);
-                } elseif (($params['points'] ?? null) !== null && $variants) {
-                    $v0 = array_key_first($variants);
-                    $item['BufferZones'] = appBusFareZonesOut(appBusFareConfigZones($params, $variants[$v0]['seq'], $names[$v0] ?? []));
-                } else {
-                    $item['BufferZones'] = null;
-                }
+                $z = appBusFareSectionZones($fr, $params, $sub, $dir, $variants, $names);
+                $item['BufferZones'] = $z === null ? null : appBusFareZonesOut($z);
             } elseif (in_array($fr['module'], ['od', 'stage'], true)) {
                 $rows = $db->all('SELECT seq_ops, fare_name, origin_seq, cp FROM fare_matrix WHERE subroute_uid = ? AND direction = ?
                                   AND (operator_id = ? OR ? IS NULL) ORDER BY origin_seq', [$sub, $dir, $fr['operator_id'], $fr['operator_id']]);
@@ -533,5 +578,157 @@ function appPublicBusFareRoute()
         'SubRoutes' => $out,
         'Note'      => '段次：在緩衝區上車比照下一段、在緩衝區下車比照前一段，同一個緩衝區內上下車只收一段。'
                      . '計費站區間：起或迄不是計費站時，上車往前、下車往後找最近的計費站。兩站間的價格用 ' . txapiUrl('public_bus_fare', 'pair'),
+    ]);
+}
+
+/**
+ * 段次模組的緩衝區（同 public_bus_fare/route）：tdx 段次讀 fare_section，config 段次由分段點、緩衝區站名推出；
+ * 回傳 [[起站序, 迄站序, 起站名, 迄站名], …]，沒有資料（或對不到站序）回 null
+ */
+function appBusFareSectionZones(array $fr, $params, $sub, $dir, array $variants, array $names)
+{
+    if (array_key_exists('per', (array) $params)) {
+        return appBusFareTdxZones($sub, $dir, $fr['operator_id'], $names);
+    }
+    if (($params['points'] ?? null) !== null && $variants) {
+        $v0 = array_key_first($variants);
+        return appBusFareConfigZones($params, $variants[$v0]['seq'], $names[$v0] ?? []);
+    }
+    return null;
+}
+
+/**
+ * 路線各子路線（方向）的段次緩衝區（路線頁站牌清單標緩衝區用）：只回有緩衝區資料的子路線，
+ * 多個業者的緩衝區合併去重。不算票價矩陣，比 public_bus_fare/route 輕
+ */
+function appPublicBusFareZones()
+{
+    $r = appBusRouteParam();
+    $db = appBusDb();
+    $out = [];
+    foreach ($db->all('SELECT DISTINCT subroute_uid, direction FROM subroute WHERE route_uid = ? ORDER BY direction, subroute_uid', [$r['route_uid']]) as $s) {
+        $sub = $s['subroute_uid'];
+        $dir = (int) $s['direction'];
+        $frs = array_values(array_filter(appBusFareRoutes($r['scope'], $r['route_uid'], $sub), function ($fr) {
+            return $fr['module'] === 'section';
+        }));
+        if (!$frs) {
+            continue;
+        }
+        $variants = appBusFareVariants($sub, $dir);
+        $names = appBusFareSeqNames($variants);
+        $zones = [];
+        foreach ($frs as $fr) {
+            $params = $fr['params'] === null ? null : json_decode($fr['params'], true);
+            foreach (appBusFareSectionZones($fr, $params, $sub, $dir, $variants, $names) ?? [] as $z) {
+                $zones[$z[0] . '|' . $z[1]] = $z;
+            }
+        }
+        if (!$zones) {
+            continue;
+        }
+        $zones = array_values($zones);
+        usort($zones, function ($x, $y) {
+            return [$x[0], $x[1]] <=> [$y[0], $y[1]];
+        });
+        $out[] = ['SubRouteUID' => $sub, 'Direction' => $dir, 'BufferZones' => appBusFareZonesOut($zones)];
+    }
+    appSend([
+        'Route'     => appBusRouteBasic($r),
+        'SubRoutes' => $out,
+        'Note'      => '只列有段次緩衝區資料的子路線（方向）；站序同 public_bus_route/detail 的 StopSequence。'
+                     . '在緩衝區上車比照下一段、在緩衝區下車比照前一段，計費方式見 ' . txapiUrl('public_bus_fare', 'route'),
+    ]);
+}
+
+/**
+ * 從上車站到後面每一站的全票（一次回整條路線）：路線頁站牌清單從上車站標出到後續各站的票價。
+ * 逐站套用和 public_bus_fare/pair 相同的計算（appBusFareCalc）；後面的站限同一個變體（路線頁顯示的那一組站序）。
+ */
+function appPublicBusFareFrom()
+{
+    [$sub, $dir, $routeUid] = appBusSubRouteParam();
+    $from = strtoupper(appParamRequired('from', '上車站牌 StopUID'));
+    $db = appBusDb();
+    $route = $db->row('SELECT * FROM route WHERE route_uid = ?', [$routeUid]);
+    $variants = appBusFareVariants($sub, $dir);
+    $vParam = appParam('variant');
+    $seqParam = appParam('seq');
+    if ($vParam !== null && (!preg_match('/^\d+$/', $vParam) || !isset($variants[(int) $vParam]))) {
+        appFail(40020, ['param' => 'variant', 'detail' => '這個子路線（方向 ' . $dir . '）的變體只有 ' . implode('、', array_keys($variants))]);
+    }
+    if ($seqParam !== null && !preg_match('/^\d+$/', $seqParam)) {
+        appFail(40020, ['param' => 'seq', 'detail' => '站序要是正整數']);
+    }
+    // 上車點：指定變體（沒指定時第一個有上車站的變體），指定站序（沒指定時第一次出現）
+    $board = null;
+    foreach ($variants as $vi => $v) {
+        if ($vParam !== null && $vi !== (int) $vParam) {
+            continue;
+        }
+        foreach ($v['seq'] as $i => $x) {
+            if ($x[1] === $from && ($seqParam === null || (int) $x[0] === (int) $seqParam)) {
+                $board = [$vi, $i];
+                break 2;
+            }
+        }
+    }
+    if ($board === null) {
+        appFail(40020, ['param' => 'from', 'detail' => '上車站要在這個子路線（方向 ' . $dir . ($vParam !== null ? '、變體 ' . $vParam : '')
+                                                        . '）上' . ($seqParam !== null ? '，且站序是 ' . $seqParam : '')]);
+    }
+    [$vi, $idx] = $board;
+    $seqList = $variants[$vi]['seq'];
+    $fromSeq = (int) $seqList[$idx][0];
+    $later = array_slice($seqList, $idx + 1);
+    $stops = appBusStops(array_merge([$from], array_column($later, 1)));
+    $names = appBusFareSeqNames($variants);
+    $text = $db->row('SELECT * FROM fare_text WHERE route_uid = ?', [$routeUid]);
+    $frs = appBusFareRoutes($route['scope'], $routeUid, $sub);
+    $out = [];
+    $anyOk = false;
+    $firstNotOk = null;
+    foreach ($later as $x) {
+        $toSeq = (int) $x[0];
+        if ($toSeq <= $fromSeq) {
+            continue;
+        }
+        $c = ['sub' => $sub, 'dir' => $dir, 'scope' => $route['scope'], 'text' => $text, 'variants' => $variants, 'names' => $names,
+              'loc' => ['from' => [$vi, $fromSeq], 'to' => [$vi, $toSeq]], 'fromStop' => $stops[$from] ?? ['stop_id' => null],
+              'toStop' => $stops[$x[1]] ?? ['stop_id' => null]];
+        $prices = [];
+        $statuses = [];
+        foreach ($frs as $fr) {
+            $r = appBusFareCalc($fr, $c);
+            $statuses[] = $r['status'];
+            foreach ($r['fares'] as $f) {
+                $prices[] = $f[1];
+            }
+        }
+        $price = appBusFareMerge($prices);
+        $notOk = array_values(array_diff($statuses, ['ok']));
+        $status = $price !== null ? 'ok' : ($notOk[0] ?? 'no_data');
+        if ($status === 'ok') {
+            $anyOk = true;
+        } elseif ($firstNotOk === null) {
+            $firstNotOk = $status;
+        }
+        $out[] = ['StopUID' => $x[1], 'StopSequence' => $toSeq, 'Price' => $price, 'FareStatus' => $status];
+    }
+    $status = $anyOk ? 'ok' : ($firstNotOk ?? 'no_data');
+    $fs = $stops[$from] ?? null;
+    appSend([
+        'RouteUID'      => $routeUid,
+        'SubRouteUID'   => $sub,
+        'Direction'     => $dir,
+        'Variant'       => $vi,
+        'From'          => ['StopUID' => $from, 'StopSequence' => $fromSeq, 'StopName' => $fs ? appBusName($fs['name_zh'], $fs['name_en']) : null],
+        'FareStatus'    => $status,
+        'FareStatusMsg' => APP_BUS_FARE_STATUS[$status] ?? null,
+        'Stops'         => $out,
+        'Fare'          => appBusFareText($text),
+        'Note'          => '只有全票。Stops 是上車站之後（同一變體）每一站的價格：Price 合併所有業者、票種（一個回整數，多個回陣列），'
+                         . '-1＝不提供售票，null＝查不到（原因在各站的 FareStatus）。FareStatus＝ok 表示至少一站有價格。'
+                         . '計算方式同 ' . txapiUrl('public_bus_fare', 'pair') . '（各站的計算依據用 pair 查）',
     ]);
 }

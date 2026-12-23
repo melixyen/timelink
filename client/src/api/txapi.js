@@ -149,6 +149,11 @@ export const api = {
   busStopNearby: (lat, lon, radius, limit = 100) => request('/txapi/public_bus_stop/nearby', { lat, lon, radius, limit }),
   busFareRoute: (route) => request('/txapi/public_bus_fare/route', { route }),
   busFarePair: (params) => request('/txapi/public_bus_fare/pair', params),
+  // 從上車站到後面每一站的全票（路線頁標各站票價，一個 request）：subroute、direction、from、variant、seq
+  busFareFrom: (params) => request('/txapi/public_bus_fare/from', params),
+  busFareZones: (route) => request('/txapi/public_bus_fare/zones', { route }),
+  // 起訖查詢：直達與一次轉乘（起訖用 from_station／from_stop／from_lat＋from_lon＋from_r，終點同樣用 to_，見 utils/busOd.js）
+  busOdPlan: (params) => request('/txapi/public_bus_od/plan', params),
 }
 
 export default api

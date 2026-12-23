@@ -5,6 +5,8 @@
  * - 輸入即查（250ms），網址同步成 #/bus?q=284（找站牌加 m=stop），重新整理或分享都能還原
  * - 結果在前端重排：完全相符絕對最前 → 開頭相符 → 包含；同級依地理序（stores/bus.js 的 GEO_ORDER），再依路線名
  * - 路線模式有數字／符號鍵盤：手機黏在底部導覽上面（可收起），桌機放左欄；輸入框預設不叫出手機鍵盤，按「手機鍵盤」才用系統鍵盤
+ * - 第三個分頁「起訖」（Melix 2026-12-23）：#/bus?m=od&from=&to=，上車、下車各用站名、路線站牌或地圖選，
+ *   查 public_bus_od/plan（直達與一次轉乘）；狀態在 composables/useBusOd.js，表單 BusOdForm、結果 BusOdResults
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -18,6 +20,10 @@ import { hasMapsKey } from '@/utils/googleMaps'
 import { closeMapQuery } from '@/utils/busMapRoute'
 import { busAltName, busName, naturalCmp, sortRoutes, sortStopGroups, useBusStore } from '@/stores/bus'
 import { apiErrorText } from '@/utils/apiError'
+import BusSavedList from '@/components/bus/BusSavedList.vue'
+import BusOdForm from '@/components/bus/BusOdForm.vue'
+import BusOdResults from '@/components/bus/BusOdResults.vue'
+import { useBusOd } from '@/composables/useBusOd'
 import { useLayout } from '@/utils/media'
 import '@/assets/bus.css'
 
@@ -31,7 +37,10 @@ const layout = useLayout()
 const isMobile = computed(() => layout.value === 'mobile')
 
 const LIMIT = 100
-const mode = ref(route.query.m === 'stop' ? 'stop' : 'route')
+const MODES = ['route', 'stop', 'od']
+const modeOf = (m) => (m === 'stop' || m === 'od' ? m : 'route')
+const mode = ref(modeOf(route.query.m))
+const od = useBusOd()
 const text = ref(String(route.query.q || bus.home.q || ''))
 const sysKb = ref(false) // 路線模式用手機的系統鍵盤
 const padOpen = ref(true)
@@ -152,6 +161,7 @@ function schedule(immediate = false) {
   clearTimeout(timer)
   const q = qNorm.value
   const m = mode.value
+  if (m === 'od') return
   if (immediate) run(q, m)
   else timer = setTimeout(() => run(q, m), 250)
 }
@@ -167,9 +177,15 @@ function syncUrl() {
     const q = text.value.trim()
     if (q) query.q = q
     else delete query.q
-    if (mode.value === 'stop') query.m = 'stop'
-    else delete query.m
-    if ((route.query.q || '') === (query.q || '') && (route.query.m || '') === (query.m || '')) return
+    if (mode.value === 'route') delete query.m
+    else query.m = mode.value
+    // 起訖分頁的起訖點只在起訖分頁時留在網址
+    for (const k of ['from', 'to']) {
+      const v = mode.value === 'od' ? od[k].value : ''
+      if (v) query[k] = v
+      else delete query[k]
+    }
+    if (['q', 'm', 'from', 'to'].every((k) => (route.query[k] || '') === (query[k] || ''))) return
     router.replace({ path: '/bus', query })
   }, 400)
 }
@@ -190,7 +206,7 @@ watch(
   ([q, m, id]) => {
     if (id) return
     const nq = String(q || '')
-    const nm = m === 'stop' ? 'stop' : 'route'
+    const nm = modeOf(m)
     if (nm !== mode.value) mode.value = nm
     if (nq !== text.value.trim()) text.value = nq
   },
@@ -271,7 +287,7 @@ function routeSub(r) {
       <h1 class="bus-home__title">{{ t('nav.bus') }}</h1>
       <div class="v3-seg bus-home__tabs" role="radiogroup" :aria-label="t('bus.mode')">
         <button
-          v-for="m in ['route', 'stop']"
+          v-for="m in MODES"
           :key="m"
           type="button"
           role="radio"
@@ -283,7 +299,8 @@ function routeSub(r) {
         </button>
       </div>
 
-      <div class="bus-search">
+      <BusOdForm v-if="mode === 'od'" :od="od" :active="active" />
+      <div v-else class="bus-search">
         <V3Icon name="search" :size="18" class="bus-search__ic" />
         <input
           ref="inputEl"
@@ -322,9 +339,16 @@ function routeSub(r) {
     </section>
 
     <section class="bus-home__result" aria-live="polite">
-      <train-spinner v-if="loading" block :text="t('common.loading')" />
-      <p v-else-if="error" class="bus-msg is-error">{{ error }}</p>
-      <p v-else-if="!searched" class="bus-msg">{{ t(`bus.hint.${mode}`) }}</p>
+      <BusOdResults v-if="mode === 'od'" :od="od" />
+      <train-spinner v-else-if="loading" block :text="t('common.loading')" />
+      <p v-else-if="error" class="bus-msg is-error">
+        {{ error }}
+        <button type="button" class="bus-retry" @click="run(searched, mode)">{{ t('bus.retry') }}</button>
+      </p>
+      <template v-else-if="!searched">
+        <p class="bus-msg">{{ t(`bus.hint.${mode}`) }}</p>
+        <BusSavedList :kind="mode" />
+      </template>
       <p v-else-if="!items.length" class="bus-msg">{{ t('bus.noResult', { q: searched }) }}</p>
       <template v-else>
         <p class="bus-count">

@@ -9,6 +9,10 @@
  * - 每列經過路線右邊顯示預估到站，30 秒 polling（stores/busRealtime.js loadStationEta）：站牌依主管機關分組，
  *   每個機關打一個 EstimatedTimeOfArrival（$filter StopUID 一次查這組全部站牌），站位跨幾個機關就打幾個；
  *   分頁隱藏時不打，回到分頁立刻補一次；某機關失敗保留它上一份，超過 1 分鐘沒更新成功的機關清掉；429 暫停並倒數
+ * - 收藏與最近看過（composables/useBusSaved.js，以站位為單位）：標題列右邊星號切換收藏，載入成功時記入最近看過；
+ *   站牌找不到（資料更新後消失）且收藏或最近看過有它時，在「找不到」訊息旁提供移除
+ * - 地圖：有地圖金鑰時用內嵌地圖 BusStopMap（只畫這個站位自己的站牌），開著時網址帶 map=1：打開是 push、關掉是上一頁，
+ *   重新整理或上一頁回到 map=1 的網址時地圖還在；沒有金鑰時維持外連清單 BusMapPopup（不記網址）
  */
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
@@ -18,10 +22,14 @@ import BusIcon from '@/components/bus/BusIcon.vue'
 import BusRouteRow from '@/components/bus/BusRouteRow.vue'
 import BusQrPopup from '@/components/bus/BusQrPopup.vue'
 import BusMapPopup from '@/components/bus/BusMapPopup.vue'
+import BusStopMap from '@/components/bus/BusStopMap.vue'
 import { busAltName, busName, geoIndex, naturalCmp, scopeOf, useBusStore } from '@/stores/bus'
 import { loadStationEta, pickRouteEta } from '@/stores/busRealtime'
 import { apiErrorText } from '@/utils/apiError'
 import { toTai } from '@/utils/tai'
+import { busStationKey, useBusSaved } from '@/composables/useBusSaved'
+import { hasMapsKey } from '@/utils/googleMaps'
+import { closeMapQuery } from '@/utils/busMapRoute'
 import '@/assets/bus.css'
 
 const props = defineProps({ stopUid: { type: String, required: true } })
@@ -34,6 +42,7 @@ const bus = useBusStore()
 const data = ref(bus.peekStation(props.stopUid) || null)
 const loading = ref(!data.value)
 const error = ref('')
+const notFound = ref(false) // 找不到站牌時不給重試
 
 async function load() {
   if (!data.value) {
@@ -42,6 +51,7 @@ async function load() {
     try {
       data.value = await bus.getStation(props.stopUid)
     } catch (e) {
+      notFound.value = e?.payload?.errorCode === 40420
       error.value = e?.payload?.errorCode === 40420 ? t('bus.notFound.stop', { id: props.stopUid }) : apiErrorText(e)
     } finally {
       loading.value = false
@@ -69,6 +79,30 @@ const nameZh = computed(() => {
   const p = poles.value.find((x) => busName(x.StopName) === title.value) || poles.value[0]
   return p?.StopName?.Zh_tw || ''
 })
+// 收藏與最近看過（站位）
+const saved = useBusSaved()
+const savedItem = computed(() => {
+  if (!data.value || !poles.value.length) return null
+  const p = poles.value.find((x) => busName(x.StopName) === title.value) || poles.value[0]
+  return {
+    id: busStationKey(scope.value, data.value.StationID, props.stopUid),
+    stop: props.stopUid,
+    scope: scope.value,
+    name: p?.StopName || null,
+    n: poles.value.length,
+  }
+})
+const isFav = computed(() => !!savedItem.value && saved.isFav('stop', savedItem.value.id))
+watch(
+  savedItem,
+  (item) => {
+    if (item) saved.addRecent('stop', item)
+  },
+  { immediate: true },
+)
+const matchThisStop = (x) => x.stop === props.stopUid
+const canRemoveSaved = computed(() => notFound.value && saved.has('stop', matchThisStop))
+
 const cities = computed(() => [...new Set(poles.value.map((p) => p.City).filter((c) => c && c !== scope.value))])
 
 /**
@@ -267,7 +301,21 @@ async function loadSameName() {
 }
 
 const qrOpen = ref(false)
-const mapOpen = ref(false)
+const mapOpen = ref(false) // 沒有金鑰時的外連清單（不記網址）
+// 有金鑰時的內嵌地圖：網址帶 map=1（同路線頁）
+const useGmap = hasMapsKey()
+const gmapOpen = computed(() => useGmap && route.query.map === '1')
+function openMap() {
+  if (!useGmap) {
+    mapOpen.value = true
+    return
+  }
+  if (route.query.map !== '1') router.push({ path: route.path, query: { ...route.query, map: '1' } })
+}
+function closeMap() {
+  closeMapQuery(router, route, ['map'])
+}
+const mapViewKey = computed(() => `${scope.value}|${data.value?.StationID || props.stopUid}`)
 const mapPoints = computed(() =>
   poles.value.map((p, i) => ({
     key: p.StopUID,
@@ -300,14 +348,32 @@ function goBack() {
           <span v-if="names.length > 1">{{ t('bus.alsoNamed', { names: names.slice(1).join('、') }) }}</span>
         </div>
       </div>
+      <button
+        v-if="savedItem"
+        type="button"
+        class="bus-hd__star"
+        :class="{ 'is-on': isFav }"
+        :aria-pressed="isFav ? 'true' : 'false'"
+        :aria-label="t(isFav ? 'bus.saved.unstar' : 'bus.saved.star')"
+        :title="t(isFav ? 'bus.saved.unstar' : 'bus.saved.star')"
+        @click="saved.toggleFav('stop', savedItem)"
+      >
+        <V3Icon :name="isFav ? 'starf' : 'star'" :size="22" />
+      </button>
     </header>
 
     <train-spinner v-if="loading" block :text="t('common.loading')" />
-    <p v-else-if="error" class="bus-msg is-error">{{ error }}</p>
+    <p v-else-if="error" class="bus-msg is-error">
+      {{ error }}
+      <button v-if="!notFound" type="button" class="bus-retry" @click="load">{{ t('bus.retry') }}</button>
+      <button v-if="canRemoveSaved" type="button" class="bus-retry" @click="saved.remove('stop', matchThisStop)">
+        {{ t('bus.saved.remove') }}
+      </button>
+    </p>
     <template v-else-if="data">
       <div class="bus-tools">
         <button type="button" class="bus-tool" @click="qrOpen = true"><BusIcon name="qr" :size="16" />{{ t('bus.tool.qr') }}</button>
-        <button type="button" class="bus-tool" @click="mapOpen = true"><BusIcon name="map" :size="16" />{{ t('bus.tool.map') }}</button>
+        <button type="button" class="bus-tool" @click="openMap"><BusIcon name="map" :size="16" />{{ t('bus.tool.map') }}</button>
       </div>
 
       <h2 class="bus-sec">{{ t('bus.passing', { n: routes.length }) }}</h2>
@@ -352,7 +418,17 @@ function goBack() {
         {{ t('bus.rt.rateLimited', { n: etaLock }) }}
       </div>
       <BusQrPopup v-model="qrOpen" :title="title" />
-      <BusMapPopup v-model="mapOpen" :title="t('bus.map.stopTitle', { name: title })" :points="mapPoints" />
+      <BusStopMap
+        v-if="useGmap"
+        :alive="gmapOpen"
+        :title="t('bus.map.stopTitle', { name: title })"
+        :poles="poles"
+        :current="stopUid"
+        :scope="scope"
+        :view-key="mapViewKey"
+        @close="closeMap"
+      />
+      <BusMapPopup v-else v-model="mapOpen" :title="t('bus.map.stopTitle', { name: title })" :points="mapPoints" />
     </template>
   </div>
 </template>

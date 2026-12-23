@@ -6,7 +6,7 @@
  */
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { SUPPORTED_LOCALES, setLocale } from '@/i18n'
+import { SUPPORTED_LOCALES, localeResetKey, setLocale } from '@/i18n'
 
 const props = defineProps({
   iconColor: { type: String, default: '' },
@@ -26,6 +26,6 @@ const style = computed(() => (props.iconColor ? { '--locale-icon-color': props.i
 <template>
   <label class="locale-switch" :style="style">
     <train-icon name="globe" :size="20" class="locale-icon" />
-    <train-select v-model="current" :options="options" size="small" :aria-label="t('app.lang')" />
+    <train-select :key="localeResetKey" v-model="current" :options="options" size="small" :aria-label="t('app.lang')" />
   </label>
 </template>

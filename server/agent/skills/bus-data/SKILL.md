@@ -97,10 +97,16 @@ TDX /v2/Bus/{API}/{範圍路徑}
   - 同一站在站序出現多次（環狀路線）：取距離最短的一組（下車站之前最近的上車點）
   - 起迄：站序矩陣直接查，對不到再查 `fare_raw`（StopID）；`od_raw` 只看 StopID
   - 共同經營：`fare_matrix.seq_ops` 的起站、迄站業者要和這組起迄所在的變體相符（只有一個變體時不比）
+  - 整條路線 `public_bus_fare/from`（路線頁標各站票價，最多一個 request）：上車點用指定的變體與站序（不帶時第一個有上車站的變體、第一次出現），
+    後面的站限同一變體，逐站呼叫同一個 `appBusFareCalc`；緩衝區、站序矩陣與展開結果在同一個 request 內只讀一次（`appBusFareMemo`）
+  - 路線頁標段次緩衝區 `public_bus_fare/zones`：只算段次模組的緩衝區（`appBusFareSectionZones`，同 `fare/route`），多個業者合併去重，
+    只回有資料的子路線（方向）；不展開票價矩陣
+  - 班表 `public_bus_route/timetable` 的 `HasStopTimes`：子路線（變體）至少一班有站間時間（`trip_offset` 非空），最上層＝任一子路線有；
+    前端從站牌頁進路線頁（`hl`）時，這個方向有旗標且站間時間有那個站序，班表才出現「起站發車｜本站」切換
 
-## 查詢 API（`app/bus.php`、`app/busfare.php`）
+## 查詢 API（`app/bus.php`、`app/busfare.php`、`app/busod.php`）
 
-`/txapi/public_bus_route`、`public_bus_stop`、`public_bus_fare`，說明在網站的 `/txapi/readme`（「公車 `public_bus_` API」一節）。
+`/txapi/public_bus_route`、`public_bus_stop`、`public_bus_fare`、`public_bus_od`，說明在網站的 `/txapi/readme`（「公車 `public_bus_` API」一節）。
 
 - 運具開關：`transportOpen('bus')` 讀 `custom/libs/txapi/transports.json`（`{"bus": {"open": true, …}, "history": […]}`），
   只由 `/txapi/admin_transport/enable`、`disable`（後臺「離線資料」頁的按鈕）寫入，不要手改：開放前要過 `busOpenCheck()`
@@ -117,6 +123,19 @@ TDX /v2/Bus/{API}/{範圍路徑}
 - 本機回歸：`TDX_BASE=http://127.0.0.1:8098 TDX_PAT=<本機後臺 PAT> php server/agent/skills/bus-data/scripts/local_check.php`
   （要改本機資料才能重現的情境：時刻範圍、票價驗證、緩衝區重疊、環狀路線上車點、過濾同步 partial、舊結構 50320 與自動重建、
   後臺手動重建、換回的結構版本檢查；跑完重建資料庫、放回檔案。只接受本機伺服器）
+- 票價與站牌搜尋回歸：`TDX_BASE=http://127.0.0.1:8098 [TDX_PAT=…] [REF_BASE=<參考伺服器>] node server/agent/skills/bus-data/scripts/regress_check.mjs [--only fare|search|zones|stoptimes|quality|od]`
+  （`fare/from` 每一站＝逐站 `pair`；站牌搜尋不同 limit 的結果互相一致，limit 上限調大時等於全部補完再排序的舊算法；
+  `fare/zones`＝`fare/route` 的緩衝區且站序對得上路線；班表 `HasStopTimes` 和站間時間一致；
+  後臺品質摘要 `admin_download_to_sqlite/quality` 的計數和資料庫對得上（要 `TDX_PAT`）；起訖查詢的順序、轉乘點、票價與排序；不打 TDX）
+- 起訖查詢 `public_bus_od/plan`（`busod.php`，規劃與實測 `/mnt/project-files/bus_od/plan-od-direct-transfer.md`，Melix 2026-12-23 定案）：
+  Melix 原話「StationID 一樣就是同一套比對，要合併，這跟縣市無關」。離線資料跨範圍同號只有兩種：17 組範圍對（雙北 2,652、公路客運與各縣市…）
+  同號必同地（300 m 內），其他同號必相距 1 km 以上，所以不同範圍同號加 500 m 確認。同一處常有好幾個 StationID（馬路兩側、公路客運與市區公車各自編號），
+  起訖展開與轉乘點都另外算「同名 100 m 內」。兩支 SQL（起點之後、終點之前的所有站）＋記憶體比對；篩選（轉乘站離起訖 300 m 內、繞路 2 倍、
+  慢於最佳 1.5 倍＋15 分）與卡片合併規則寫在檔頭。票價每段用 `appBusFareLegCalc`（和 `fare/pair` 同一個函式）。
+  回歸：`regress_check.mjs --only od`
+- 資料品質摘要（唯讀）：後臺「離線資料」頁公車分頁，或 `/txapi/admin_download_to_sqlite/quality?transport=bus`（`busquality.php`）。
+  只給人看，資料一律來自 TDX 自動更新，不在這裡手動修正
+- 前端公車測試：`cd client && npm test`（Node 內建 `node:test`，不裝套件；`client/tests/bus/`：班表、本站時刻、緩衝區、動態、站牌頁地圖分組、收藏、選上車站）
 - 本機開發伺服器：`php -S 127.0.0.1:8098 -t server server/index.php`；公車未開放時帶本機後臺 PAT
 
 ## mirror 與 FTP 上傳

@@ -1,8 +1,8 @@
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import App from './App.vue'
-import router from './router'
-import i18n from './i18n'
+import router, { preloadRoute } from './router'
+import i18n, { loadInitialLocale } from './i18n'
 import { config } from './config'
 import TrainUI from './train_ui_frame'
 import { loadNameRules } from './i18n/nameRules'
@@ -63,6 +63,11 @@ function hideBootMask() {
 async function boot() {
   const pinia = createPinia()
   const transports = useTransportStore(pinia)
+  // 語系包、首頁的頁面 chunk 與取得運具同時下載（見 i18n/index.js、router 的 preloadRoute）
+  const locReady = loadInitialLocale()
+  const pageReady = preloadRoute(router.resolve(window.location.hash.slice(1) || '/'))
+  locReady.catch(() => {})
+  pageReady.catch(() => {})
   try {
     const first = await transports.load(config.initTimeout)
     if (!first.ok) {
@@ -76,14 +81,16 @@ async function boot() {
   }
 
   try {
+    await locReady
     const app = createApp(App)
     app.use(pinia)
     app.use(TrainUI)
     app.use(i18n)
     app.use(router)
+    await router.isReady()   // 第一頁的 chunk 載完才掛載，不會先出現空白頁
     app.mount('#app')
   } catch (e) {
-    console.error('boot: mount', e)
+    console.error('boot: mount', e)   // 也包含語系包或第一頁 chunk 載不到
     showBootError()
     return
   }

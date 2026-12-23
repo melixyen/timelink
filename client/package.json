@@ -9,7 +9,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "demo": "vite --config vite.demo.config.js",
-    "build:demo": "vite build --config vite.demo.config.js"
+    "build:demo": "vite build --config vite.demo.config.js",
+    "test": "node --import ./tests/bus/_setup/register.mjs --test \"tests/bus/*.test.js\" \"tests/ui/*.test.js\""
   },
   "dependencies": {
     "pinia": "^3.0.3",

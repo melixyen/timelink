@@ -12,7 +12,7 @@ import { useI18n } from 'vue-i18n'
 import V3Icon from '@/components/V3Icon.vue'
 import V3Sheet from '@/components/V3Sheet.vue'
 import { config } from '@/config'
-import { SUPPORTED_LOCALES, setLocale } from '@/i18n'
+import { SUPPORTED_LOCALES, localeResetKey, setLocale } from '@/i18n'
 import { usePublicInfoStore } from '@/stores/publicInfo'
 import { usePublicStationStore } from '@/stores/publicStation'
 import { usePublicLineStore } from '@/stores/publicLine'
@@ -103,7 +103,7 @@ const isSearch = computed(() => route.name === 'search')
       <label class="hd3__lang">
         <V3Icon name="globe" :size="15" />
         <span>{{ localeShort }}</span>
-        <select v-model="localeValue" :aria-label="t('app.lang')">
+        <select :key="localeResetKey" v-model="localeValue" :aria-label="t('app.lang')">
           <option v-for="o in localeOptions" :key="o.value" :value="o.value">{{ o.label }}</option>
         </select>
       </label>
@@ -128,7 +128,7 @@ const isSearch = computed(() => route.name === 'search')
         </nav>
         <label class="dh3__lang">
           <V3Icon name="globe" :size="18" />
-          <select v-model="localeValue" :aria-label="t('app.lang')">
+          <select :key="localeResetKey" v-model="localeValue" :aria-label="t('app.lang')">
             <option v-for="o in localeOptions" :key="o.value" :value="o.value">{{ o.label }}</option>
           </select>
           <V3Icon name="chev" :size="12" class="dh3__caret" />
@@ -208,5 +208,14 @@ const isSearch = computed(() => route.name === 'search')
         </p>
       </div>
     </V3Sheet>
+
+    <!-- 載入遮罩（下載頁面 chunk、語言包時；train_ui_frame/loading.js 的 trainLoading 控制），整個網站只有這一個 -->
+    <train-loading-mask
+      :text="t('common.loading')"
+      :question="t('common.loadCancelAsk')"
+      :ok-label="t('common.confirm')"
+      :cancel-label="t('common.cancel')"
+      :notice="t('common.loadNetworkHint')"
+    />
   </div>
 </template>

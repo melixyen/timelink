@@ -28,6 +28,7 @@ require_once __DIR__ . '/bus/busjson.php';    // 公車：串流讀大型 JSON�
 require_once __DIR__ . '/bus/busfare.php';    // 公車：票價模組（格式化、還原）
 require_once __DIR__ . '/bus/busextract.php'; // 公車：原始檔 → 中間檔
 require_once __DIR__ . '/bus/busdb.php';      // 公車：離線資料庫 bus.sqlite 的建檔、檢查、狀態
+require_once __DIR__ . '/bus/busquality.php'; // 公車：離線資料品質摘要（後臺唯讀）
 require_once __DIR__ . '/bus/busdownload.php'; // 公車：DataVersion 檢查、內容指紋、清單檔、mirror 附加檔
 require_once __DIR__ . '/finder.php';         // finder
 require_once __DIR__ . '/sqlitebrowse.php';   // admin_sqlite（唯讀瀏覽）
@@ -58,6 +59,7 @@ const APP_ACTIONS = [
     'public_bus_route' => 'actionPublicBusRoute', // 公車：範圍、路線清單與搜尋、單一路線（子路線、站序、即時 API 網址）、班表與班距
     'public_bus_stop'  => 'actionPublicBusStop',  // 公車：站名搜尋、站牌經過的路線、附近站牌
     'public_bus_fare'  => 'actionPublicBusFare',  // 公車：兩站間全票、各子路線計費方式
+    'public_bus_od'    => 'actionPublicBusOd',    // 公車：起訖查詢（直達與一次轉乘）
 
     // 後臺：admin_ 開頭的 action 都要後臺身分（後臺登入或 Authorization: Bearer <PAT>）
     'admin_auth'               => 'actionAdminAuth',             // 登入、登出、目前身分、自己的密碼與 PAT

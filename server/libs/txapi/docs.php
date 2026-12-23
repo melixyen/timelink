@@ -309,7 +309,11 @@ GET https://{$host}/txapi/transfer/stations?q=台北                            
 GET  https://{$host}/txapi/admin_download_to_sqlite/status?transport=rail     狀態與備份（讀取權限）
 POST https://{$host}/txapi/admin_download_to_sqlite/build?transport=rail      重建（寫入權限）
 POST https://{$host}/txapi/admin_download_to_sqlite/rollback?transport=rail   換回上一版（寫入權限）
+GET  https://{$host}/txapi/admin_download_to_sqlite/quality?transport=bus[&limit=50]   公車資料品質摘要（讀取權限，唯讀，只有公車）
 ```
+
+`quality`：統計現用的 `bus.sqlite`（資料一律來自 TDX 自動更新，這裡不提供修正）：建檔時記下的品質旗標（各旗標筆數、各範圍分布、前 `limit` 筆對象），
+以及由站牌表即時算的檢查：同一站位的站牌兩兩相距超過 300 公尺、一個站位多個中文站名、缺英文站名、沒有 StationID、沒有座標（各範圍筆數與前 `limit` 筆，`limit` 最多 500）。
 
 `transport` 必帶（{$transportValues}；`rollback` 一次只能一個運具，不接受 `all`）。帶一個運具時回應格式同以往，`all` 時 `status`、`rebuilt` 依運具分開。
 把 download 的最新內容整份轉成該運具的 SQLite（先寫暫存檔，完成後一次取代舊檔，查詢中的請求不受影響）。
@@ -413,6 +417,9 @@ GET https://{$host}/txapi/public_bus_stop/station?stop=TPE15325                 
 GET https://{$host}/txapi/public_bus_stop/nearby?lat=25.0478&lon=121.5170&radius={$busRadiusDef}       附近站位（由近到遠）
 GET https://{$host}/txapi/public_bus_fare/pair?subroute=TPE157462&direction=1&from=TPE15294&to=TPE15325   兩站間全票
 GET https://{$host}/txapi/public_bus_fare/route?route=TPE16111                          各子路線的計費方式
+GET https://{$host}/txapi/public_bus_fare/from?subroute=TPE157462&direction=1&from=TPE15300   從上車站到後面每一站的全票（一次回整條路線）
+GET https://{$host}/txapi/public_bus_fare/zones?route=TPE10142                          段次緩衝區的站序區間（只回有資料的子路線）
+GET https://{$host}/txapi/public_bus_od/plan?from_station=TPE:2219&to_station=TPE:1000548   起訖查詢：直達與一次轉乘（起訖也可用 _stop 或 _lat／_lon／_r）
 ```
 
 - 代碼：路線 `RouteUID`、子路線 `SubRouteUID`、站牌 `StopUID` 都是 TDX 的 UID（範圍代碼開頭）。`RouteUID` 不能從 `SubRouteUID` 推出，用 `detail` 的回應對照
@@ -434,6 +441,16 @@ GET https://{$host}/txapi/public_bus_fare/route?route=TPE16111                  
   計費方式依範圍與路線：段次（`section`）、起迄（`od`）、計費站區間（`stage`）、起迄原樣（`od_raw`）、固定、免費、無資料。
   段次的緩衝區：在緩衝區上車比照下一段、在緩衝區下車比照前一段，同一個緩衝區內上下車只收一段。
   計費站區間：起或迄不是計費站時，上車往前、下車往後找最近的計費站（`Basis.Rule: nearest_fare_stop`），找不到回 `null`。計算依據在 `Calculations[].Basis`
+- 整條路線票價 `fare/from`：一次回上車站之後（同一個 `Variant` 的站序）每一站的全票，每站的 `Price`、`FareStatus` 和 `fare/pair` 算法相同（計算依據不附，要看用 `pair` 查）。
+  `variant` 不帶時用第一個有上車站的變體；環狀路線同一站出現多次時用 `seq` 指定上車的是第幾站（不帶時用第一次出現的）
+- 起訖查詢 `od/plan`：起點、終點各用一種寫法：`from_station`（站位鍵 `Scope:StationID`，可多個）、`from_stop`（StopUID，可多個）、
+  `from_lat`＋`from_lon`（`from_r` 半徑，預設 {$busRadiusDef}、上限 {$busRadiusMax} 公尺），終點同樣用 `to_`。
+  同 `StationID` 不分範圍合併（不同範圍要在 500 m 內，碰巧同號的不併）；用站位或站牌指定時，同名 100 m 內的對向站位一起比對。
+  直達＝起點之後的站序裡有終點；一次轉乘＝起點之後與終點之前有同一站位（同站牌、同 `StationID`，或同名 100 m 內，換到不同站牌時中間是步行段）。
+  不看時刻：依站間距離估計時間（`EstMinutes`、`DataTier: estimate`）排序，每段附營運時段 `Service`（不到 4 小時 `Limited`，排在後面）。
+  回應比照軌道方案：`Journeys[]` 的 `Kind`（direct｜transfer）、`Tags`（Fastest、FewestStops、Cheapest）、`Legs`（ride｜walk）、
+  `Fare.Segments`（每段全票，同 `fare/pair`，各段相加、不算轉乘優惠）；轉乘的同一段可以搭的其他路線在 `Alternatives`。
+  轉乘方案依轉乘站與路線合併，`limit` 1～30（預設 10），直達全列；最快的要 2 小時以上且兩端都靠近軌道車站時 `SuggestRail` 並附 `Rail` 的起訖車站
 
 ### `app_` API（時刻）
 
@@ -536,7 +553,7 @@ TRA-0950.TRA.local.TRA-1000.TRA.express.TRA-3300                                
 | `admin_settings` | `view`、`checklist`；`save`（POST changes）、`download`（POST，整包 custom/） | 設定管理：檢視、初始化檢查清單（新主機上線的步驟與下一步）、項目編輯器、整包下載（不提供上傳，請用 FTP） |
 | `admin_cache` | `summary`、`purge` | 見上方 |
 | `admin_download` | `status`、`sync`、`prune`、`refresh`、`mirror`（都要帶 `service=tdx`、`transport`） | 見 `/txapi/download` 說明。讀取權限即可的：`status`（後臺「離線資料」頁：檔案、資料庫、開放狀態、TDX 額度；公車另有各範圍的 DataVersion、上次檢查時間、待抓的 API 與更新紀錄，`log=` 筆數）、`mirror`（主機上已存檔的清單與檔案，給本機新環境同步離線資料）、`sync` 帶 `dry_run=1`（只列要做的事）、`prune` 不帶 `confirm` |
-| `admin_download_to_sqlite` | `status`、`build`、`rollback`（都要帶 `transport`） | 見上方 |
+| `admin_download_to_sqlite` | `status`、`build`、`rollback`、`quality`（都要帶 `transport`；`quality` 只有 `bus`） | 見上方 |
 | `admin_transport` | `status`；`enable`、`disable`（POST，帶 `transport`） | 見上方：運具對外開放與關閉 |
 | `admin_transfer` | `build_groups`、`history`、`restore` | 轉乘群組產生、產生檔舊版與換回。`transfer_seed.json` 改過（雜湊與上次重建不同）、或下載／同步了新的離線資料時，第一次查詢會自動重建轉乘群組與里程（不必手動 `build_groups`） |
 | `admin_finder` | `status`；其餘同 `/txapi/finder` 的查詢 | 面板「查詢功能」（`admin_finder`）、「查詢測試」（`admin_finder_try`） |

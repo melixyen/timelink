@@ -12,6 +12,7 @@
 import './train_ui.css'
 
 export * from './utils'
+export * from './loading'
 
 const modules = import.meta.glob('./components/train_*.vue', { eager: true })
 

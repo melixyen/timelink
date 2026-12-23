@@ -1,7 +1,9 @@
 /* 離線資料（admin_download 讀取）：依運具分頁（#/data?transport=bus），清單由 /txapi/admin_download/status?transport=all 的運具產生。
    各分頁：開放狀態與開關（admin_transport）、資料庫狀態與備份、重建與換回（admin_download_to_sqlite 寫入）、
    先檢查（sync dry_run，讀取）、指定範圍與類別同步（admin_download 寫入；自動接著呼叫，顯示進度與 next_in 倒數、可停止）、
-   公車各範圍的 DataVersion 與上次檢查時間、更新紀錄、檔案清單。沒有寫入權限的按鈕不顯示。 */
+   公車各範圍的 DataVersion 與上次檢查時間、更新紀錄、檔案清單。沒有寫入權限的按鈕不顯示。
+   公車另有「資料品質摘要」（admin_download_to_sqlite/quality，讀取）：唯讀檢視，資料一律來自 TDX 自動更新，這裡不提供修正；
+   有 admin_sqlite 讀取權限時，各筆可連到資料庫頁看原始列。 */
 import { auth, can, api, bytes } from '../../panel/ui/index.js';
 
 const RESULT_KEEP = 200;   // 同步結果在畫面上保留幾筆
@@ -12,7 +14,8 @@ export default {
     auth, st: null, err: '', loading: false, ts: null, tstErr: '',
     filter: { group: '', category: '', force: false }, skipDiff: false,
     dry: null, sync: null, results: [], running: false, stopReq: false, wait: 0,
-    busy: '', msg: '', msgTone: '', problems: [], openGroups: {}, showLog: 20
+    busy: '', msg: '', msgTone: '', problems: [], openGroups: {}, showLog: 20,
+    qual: null, qualErr: '', qualLoading: false, qualOpen: {}
   }),
   style: `
 .dt-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -44,6 +47,9 @@ export default {
 .dt-grp:first-of-type { border-top: 0; }
 .dt-grp button.link { background: none; border: 0; padding: 0; min-height: 0; color: var(--accent); font-size: 14px; cursor: pointer; text-align: left; }
 .dt-grp .cnt { color: var(--muted); font-size: 12.5px; margin-left: 6px; }
+.dt-q-note { margin: 0 0 8px; font-size: 12.5px; color: var(--muted); }
+.dt-q-tot { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.dt-q-sub { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .dt-prog { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; font-size: 13px; }
 `,
   computed: {
@@ -52,6 +58,20 @@ export default {
     canBuild() { return can('admin_download_to_sqlite', 'write'); },
     canTransportRead() { return can('admin_transport', 'read'); },
     canTransport() { return can('admin_transport', 'write'); },
+    canQuality() { return can('admin_download_to_sqlite', 'read'); },
+    canBrowse() { return can('admin_sqlite', 'read'); },
+    qualChecks() {
+      const q = this.qual;
+      if (!q || !q.exists) return [];
+      const c = q.checks, tot = q.totals;
+      return [
+        { k: 'spread', title: '同站位的站牌相距超過 ' + q.spread_m + ' 公尺', total: tot.spread, items: c.spread },
+        { k: 'multi_name', title: '一個站位有多個站名', total: tot.multi_name, items: c.multi_name },
+        { k: 'no_en', title: '缺英文站名的站牌', total: tot.no_en, items: c.no_en },
+        { k: 'no_station', title: '沒有 StationID 的站牌（各自算一個站位）', total: tot.no_station, items: c.no_station },
+        { k: 'no_pos', title: '沒有座標的站牌', total: tot.no_pos, items: c.no_pos }
+      ].filter(x => x.total > 0);
+    },
     list() { return this.st ? Object.values(this.st.status) : []; },
     t() {
       const q = this.$route.query.transport;
@@ -86,7 +106,7 @@ export default {
   },
   watch: {
     'auth.checked': { immediate: true, handler(v) { if (v && this.canRead) this.load(); } },
-    t() { this.dry = null; this.sync = null; this.results = []; this.msg = ''; this.problems = []; this.filter = { group: '', category: '', force: false }; }
+    t() { this.dry = null; this.sync = null; this.results = []; this.msg = ''; this.problems = []; this.filter = { group: '', category: '', force: false }; this.loadQuality(); }
   },
   beforeUnmount() { this.stopReq = true; },
   methods: {
@@ -104,6 +124,31 @@ export default {
         try { this.ts = await api('admin_transport', 'status'); this.tstErr = ''; } catch (e) { this.tstErr = e.message; }
       }
       this.loading = false;
+      this.loadQuality();
+    },
+    // 公車資料品質摘要（唯讀）：切到公車分頁或重新整理時取一次
+    async loadQuality() {
+      if (this.t !== 'bus' || !this.canQuality || this.qualLoading) return;
+      this.qualLoading = true;
+      try {
+        this.qual = await api('admin_download_to_sqlite', 'quality', undefined, { transport: 'bus' });
+        this.qualErr = '';
+      } catch (e) { this.qualErr = e.message; }
+      this.qualLoading = false;
+    },
+    qualToggle(k) { this.qualOpen = { ...this.qualOpen, [k]: !this.qualOpen[k] }; },
+    scopeText(m) { return Object.entries(m || {}).map(([k, n]) => k + ' ' + n).join('、'); },
+    /** 資料庫頁的連結（唯讀瀏覽 bus.sqlite），沒有 admin_sqlite 讀取權限時回 null */
+    browse(t, f) { return this.canBrowse ? { path: '/sqlite', query: { db: 'bus', t, f } } : null; },
+    checkLink(k, x) {
+      if (k === 'spread' || k === 'multi_name') return this.browse('stop', ['scope:eq:' + x.scope, 'station_id:eq:' + x.station_id]);
+      return this.browse('stop', ['stop_uid:eq:' + x.stop_uid]);
+    },
+    checkText(k, x) {
+      if (k === 'spread') return x.scope + ' 站位 ' + x.station_id + '（' + x.stops + ' 個站牌）最遠 ' + x.max_m + ' 公尺：'
+        + x.pair.map(p => p.name + ' ' + p.stop_uid).join(' ↔ ');
+      if (k === 'multi_name') return x.scope + ' 站位 ' + x.station_id + '（' + x.stops + ' 個站牌）：' + x.names.map(n => n.name + '×' + n.stops).join('、');
+      return x.scope + ' ' + x.stop_uid + ' ' + (x.name || '') + (x.station_id ? '（站位 ' + x.station_id + '）' : '');
     },
     async setOpen(on) {
       const title = this.cur.title;
@@ -331,6 +376,59 @@ export default {
         </tr></tbody>
       </table>
     </div>
+  </Card>
+
+  <Card v-if="t === 'bus' && canQuality" title="資料品質摘要">
+    <template #side>唯讀{{ qual && qual.built_at ? ' · 資料庫 ' + qual.built_at : '' }}</template>
+    <p class="dt-q-note">資料一律來自 TDX 自動更新，這裡只統計現用的 bus.sqlite 供檢視，不在這裡修正；下次同步、重建時依新資料重算。</p>
+    <div v-if="qualErr" class="dt-msg bad">{{ qualErr }}</div>
+    <div v-else-if="!qual" class="empty">{{ qualLoading ? '統計中⋯' : '—' }}</div>
+    <div v-else-if="!qual.exists" class="empty">資料庫尚未建立</div>
+    <template v-else>
+      <div class="dt-q-tot">
+        <Chip>站牌 {{ num(qual.totals.stops) }}</Chip>
+        <Chip>站位 {{ num(qual.totals.stations) }}</Chip>
+        <Chip :tone="qual.totals.flags ? 'warn' : 'ok'">品質旗標 {{ num(qual.totals.flags) }}</Chip>
+      </div>
+      <div class="dt-scroll">
+        <table class="dt-tbl">
+          <thead><tr><th>範圍</th><th style="text-align:right">站牌</th><th style="text-align:right">站位</th><th style="text-align:right">旗標</th>
+            <th style="text-align:right">相距過遠</th><th style="text-align:right">多站名</th><th style="text-align:right">缺英文名</th>
+            <th style="text-align:right">沒有 StationID</th><th v-if="qual.totals.no_pos" style="text-align:right">沒有座標</th></tr></thead>
+          <tbody><tr v-for="s in qual.scopes" :key="s.scope">
+            <td><span class="mono">{{ s.scope }}</span> {{ s.name }}</td>
+            <td class="n">{{ num(s.stops) }}</td><td class="n">{{ num(s.stations) }}</td><td class="n">{{ s.flags || '' }}</td>
+            <td class="n">{{ s.spread || '' }}</td><td class="n">{{ s.multi_name || '' }}</td><td class="n">{{ s.no_en || '' }}</td>
+            <td class="n">{{ s.no_station || '' }}</td><td v-if="qual.totals.no_pos" class="n">{{ s.no_pos || '' }}</td>
+          </tr></tbody>
+        </table>
+      </div>
+      <h3 class="small" style="margin:12px 0 0">品質旗標（建檔時記下）</h3>
+      <div v-if="!qual.flags.length" class="empty">沒有旗標</div>
+      <div v-for="f in qual.flags" :key="f.flag" class="dt-grp">
+        <button type="button" class="link" @click="qualToggle('f:' + f.flag)">{{ qualOpen['f:' + f.flag] ? '▾' : '▸' }} {{ f.title }}</button>
+        <span class="cnt"><span class="mono">{{ f.flag }}</span> · {{ num(f.total) }}</span>
+        <div class="dt-q-sub">{{ f.desc }}{{ f.desc ? '｜' : '' }}{{ scopeText(f.scopes) }}</div>
+        <ul v-if="qualOpen['f:' + f.flag]" class="dt-list">
+          <li v-for="(x, i) in f.items" :key="i"><span class="mono">{{ x.scope }} {{ x.target }}</span><span v-if="x.detail" class="t"> · {{ x.detail }}</span></li>
+          <li v-if="f.total > f.items.length" class="t">只列前 {{ f.items.length }} 筆{{ canBrowse ? '，其餘看' : '' }}
+            <router-link v-if="canBrowse" :to="browse('quality', ['flag:eq:' + f.flag])">資料庫頁</router-link></li>
+        </ul>
+      </div>
+      <h3 class="small" style="margin:12px 0 0">站牌資料檢查（由站牌表即時統計）</h3>
+      <div v-if="!qualChecks.length" class="empty">沒有發現</div>
+      <div v-for="c in qualChecks" :key="c.k" class="dt-grp">
+        <button type="button" class="link" @click="qualToggle('c:' + c.k)">{{ qualOpen['c:' + c.k] ? '▾' : '▸' }} {{ c.title }}</button>
+        <span class="cnt">{{ num(c.total) }}</span>
+        <ul v-if="qualOpen['c:' + c.k]" class="dt-list">
+          <li v-for="(x, i) in c.items" :key="i">
+            <router-link v-if="checkLink(c.k, x)" :to="checkLink(c.k, x)">{{ checkText(c.k, x) }}</router-link>
+            <span v-else>{{ checkText(c.k, x) }}</span>
+          </li>
+          <li v-if="c.total > c.items.length" class="t">只列前 {{ c.items.length }} 筆</li>
+        </ul>
+      </div>
+    </template>
   </Card>
 
   <Card v-if="bus" title="更新紀錄">

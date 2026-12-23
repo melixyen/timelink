@@ -8,6 +8,9 @@
  * - 點標記：站名、距離、站牌數、經過的路線（打 station，有快取），「看這站經過的路線」進站牌頁
  * 點與半徑寫在網址（#/bus?m=stop&map=near&lat=&lng=&r=，用 replace，不多記瀏覽紀錄），從站牌頁按上一頁回來時照網址還原；
  * 縮放與中心點記在 store（bus.home.nearView），同一個點回來時也還原。上一次的點與半徑也留在 store，再打開時直接顯示
+ *
+ * 起訖查詢的選點（pick＝'from'｜'to'）：網址是 #/bus?m=od&map=od&side=&lat=&lng=&r=，半徑 200／300／500 公尺（預設 300），
+ * 下方「用這個範圍」把圓內全部站位當上車點／下車點（emit pickArea）；點標記的「只用這個站位」只用那一個站位（emit pickStation）
  */
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -22,15 +25,20 @@ const props = defineProps({
   alive: { type: Boolean, default: false },
   /** 顯示中；進站牌頁時 alive 但不 visible，地圖原封不動藏著，回上一頁直接顯示 */
   visible: { type: Boolean, default: false },
+  /** 起訖查詢的選點：'from'｜'to'（空字串＝一般的地圖選站） */
+  pick: { type: String, default: '' },
 })
-const emit = defineEmits(['close', 'stop'])
+const emit = defineEmits(['close', 'stop', 'pickArea', 'pickStation'])
 const { t, locale } = useI18n()
 const bus = useBusStore()
 const route = useRoute()
 const router = useRouter()
 
 
-const RADII = [250, 500, 800]
+const RADII_NEAR = [250, 500, 800]
+const RADII_PICK = [200, 300, 500]
+const RADII = props.pick ? RADII_PICK : RADII_NEAR
+const MAP_KEY = props.pick ? 'od' : 'near'
 const DEFAULT_CENTER = { lat: 25.0478, lng: 121.517 } // 台北車站
 const TAG_ZOOM = 16
 const TAG_MAX = 25 // 站位不多時一律顯示標籤
@@ -43,16 +51,17 @@ const point = ref(null)
 function readState() {
   const q = route.query
   const r = Number(q.r)
-  radius.value = RADII.includes(r) ? r : bus.home.near?.radius || 500
+  const last = props.pick ? bus.home.odNear : bus.home.near
+  radius.value = RADII.includes(r) ? r : RADII.includes(last?.radius) ? last.radius : props.pick ? 300 : 500
   const lat = Number(q.lat)
   const lng = Number(q.lng)
   if (Number.isFinite(lat) && Number.isFinite(lng) && q.lat !== undefined) point.value = { lat, lng }
-  else point.value = bus.home.near ? { lat: bus.home.near.lat, lng: bus.home.near.lng } : null
+  else point.value = last ? { lat: last.lat, lng: last.lng } : null
 }
 const viewKey = () => (point.value ? `${point.value.lat.toFixed(5)},${point.value.lng.toFixed(5)},${radius.value}` : '')
 /** 點、半徑寫回網址（replace，不多一筆瀏覽紀錄） */
 function writeState() {
-  if (!point.value || !props.visible || route.query.map !== 'near') return
+  if (!point.value || !props.visible || route.query.map !== MAP_KEY) return
   const lat = point.value.lat.toFixed(5)
   const lng = point.value.lng.toFixed(5)
   const r = String(radius.value)
@@ -125,9 +134,9 @@ async function openInfo(m) {
   routes.textContent = t('common.loading')
   const btn = document.createElement('button')
   btn.type = 'button'
-  btn.textContent = t('bus.map.stopRoutes')
-  // 直接進站牌頁（push）；地圖這一筆留在瀏覽紀錄裡，上一頁會回到地圖
-  btn.addEventListener('click', () => emit('stop', s.StopUIDs[0]))
+  btn.textContent = props.pick ? t(`bus.od.mapOnly.${props.pick}`) : t('bus.map.stopRoutes')
+  // 直接進站牌頁（push）；地圖這一筆留在瀏覽紀錄裡，上一頁會回到地圖。起訖選點時改成只用這個站位
+  btn.addEventListener('click', () => (props.pick ? emit('pickStation', s) : emit('stop', s.StopUIDs[0])))
   box.append(b, small, routes, btn)
   info.setContent(box)
   info.open({ map, anchor: m })
@@ -160,7 +169,8 @@ function drawPoint(fit = true) {
 async function query(fit = true) {
   if (!point.value) return
   const my = ++seq
-  bus.home.near = { ...point.value, radius: radius.value }
+  if (props.pick) bus.home.odNear = { ...point.value, radius: radius.value }
+  else bus.home.near = { ...point.value, radius: radius.value }
   writeState()
   drawPoint(fit)
   querying.value = true
@@ -247,11 +257,11 @@ async function init() {
     listeners.push(
       map.addListener('idle', () => {
         const c = map.getCenter()
-        if (c && point.value) bus.home.nearView = { key: viewKey(), lat: c.lat(), lng: c.lng(), zoom: map.getZoom() }
+        if (c && point.value) bus.home[props.pick ? 'odNearView' : 'nearView'] = { key: viewKey(), lat: c.lat(), lng: c.lng(), zoom: map.getZoom() }
       }),
     )
     state.value = 'ready'
-    const v = bus.home.nearView
+    const v = bus.home[props.pick ? 'odNearView' : 'nearView']
     if (point.value && v && v.key === viewKey()) {
       map.setCenter({ lat: v.lat, lng: v.lng })
       map.setZoom(v.zoom)
@@ -298,6 +308,11 @@ function setRadius(r) {
   radius.value = r
   if (point.value && map) query()
 }
+/** 起訖選點：圓內全部站位 */
+function confirmArea() {
+  if (!point.value || !result.value?.Total) return
+  emit('pickArea', { lat: point.value.lat, lng: point.value.lng, r: radius.value, count: result.value.Total })
+}
 const offAuth = onAuthFailure(() => {
   failReason.value = 'auth'
   state.value = 'failed'
@@ -309,7 +324,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <BusFullPanel :alive="alive" :visible="visible" :title="t('bus.nearby.title')" @close="emit('close')">
+  <BusFullPanel :alive="alive" :visible="visible" :title="pick ? t(`bus.od.mapTitle.${pick}`) : t('bus.nearby.title')" @close="emit('close')">
     <div class="bus-nb">
       <div class="bus-nb__bar">
         <div class="v3-seg bus-nb__radius" role="radiogroup" :aria-label="t('bus.nearby.radius')">
@@ -330,6 +345,12 @@ onBeforeUnmount(() => {
             <circle cx="12" cy="12" r="4" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
           </svg>
           {{ t('bus.nearby.myLocation') }}
+        </button>
+      </div>
+
+      <div v-if="pick" class="bus-nb__pick">
+        <button type="button" class="bus-nb__use" :disabled="!result || !result.Total || querying" @click="confirmArea">
+          {{ result && result.Total ? t(`bus.od.mapUse.${pick}`, { n: result.Total, r: radius }) : t('bus.od.mapTap') }}
         </button>
       </div>
 
@@ -407,6 +428,30 @@ onBeforeUnmount(() => {
 }
 .bus-nb__status.is-warn {
   background: rgba(138, 90, 0, 0.92);
+}
+.bus-nb__pick {
+  flex: none;
+  padding: 0 12px 8px;
+}
+.bus-nb__use {
+  width: 100%;
+  min-height: 44px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--v3-blue);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.bus-nb__use:disabled {
+  background: var(--v3-line);
+  color: var(--v3-text-2);
+  cursor: default;
+}
+.bus-nb__use:focus-visible {
+  outline: 2.5px solid var(--v3-navy);
+  outline-offset: 2px;
 }
 .bus-nb__why {
   color: var(--v3-text-3);

@@ -180,7 +180,27 @@ train_ui_frame/
 </train-modal>
 ```
 
+### train-loading-mask
+兩階段載入遮罩（下載頁面 chunk、語言包等要等的時候），整個網站只放一個（`src/App.vue`），多放的不會顯示。
+顯示與關閉都由 `trainLoading()` 控制（見下方工具），元件只負責畫面；文字用 props 傳入：
+`text`（轉圈旁的文字）、`question`（確認框問題）、`ok-label`（確定取消等待）、`cancel-label`（繼續等）、
+`notice`（不能取消時點遮罩的提示）。
+第一階段全透明、擋住滑鼠與鍵盤；2 秒後第二階段半透明灰底（`--train-ui-loading-mask-color`）加旋轉圖示，
+點遮罩出現確認框（遮罩上的 DOM，不用系統提示）；層級 `--train-ui-z-index-loading`（在 modal 之上）。
+
+```vue
+<train-loading-mask :text="t('common.loading')" :question="t('common.loadCancelAsk')"
+  :ok-label="t('common.confirm')" :cancel-label="t('common.cancel')" :notice="t('common.loadNetworkHint')" />
+```
+
 ## 工具（`import { … } from '@/train_ui_frame'`）
+
+- `trainLoading((signal) => promise)`：顯示載入遮罩並執行工作，完成（成功或失敗）自動關閉、結果原樣傳回；
+  2 秒內完成就只有透明遮罩。使用者在第二階段確定取消時 `signal` abort（交給 fetch 等讓背景工作停止），
+  回傳的 Promise 以 `TrainLoadingCanceled` reject（用 `isTrainLoadingCanceled(e)` 判斷），呼叫端把狀態留在動作之前。
+  同時有好幾個工作共用同一個遮罩，全部完成才關；取消時全部一起取消。不在 Vue 元件裡也能用（`@/train_ui_frame/loading`）。
+  `trainLoading(task, { cancelable: false })`：沒辦法中途停止的工作（import() 下載頁面、語言包）用，遮罩不能取消，
+  第二階段點遮罩只出現 `notice` 提示（網路有問題，請重新整理頁面）；同時有這種工作時整個遮罩都不能取消
 
 - `trainUid(prefix)`：頁面內唯一 id
 - `trainTextOn(hex, dark = '#1f2a3d')`：依底色回傳文字色，白字與深灰字（判斷基準固定 #3c4a5e）取對比度（WCAG）高的——深底白字、淺底回 dark；`trainLuminance(hex)` 回相對亮度

@@ -10,6 +10,7 @@
  *   /txapi/admin_download_to_sqlite/status?transport=rail     狀態（讀取權限），含備份
  *   /txapi/admin_download_to_sqlite/rollback?transport=rail   換回上一版（寫入權限）：rail_backup 換成現用的；
  *                                                            之後來源檔有變也不自動重建，直到下一次 build
+ *   /txapi/admin_download_to_sqlite/quality?transport=bus     公車資料品質摘要（讀取權限，唯讀；busquality.php），只有公車
  *
  * 其他觸發時機：
  *   - /txapi/finder 每個 func 執行前檢查它用到的資料表是否已是最新，不是就先重建再查詢
@@ -2167,14 +2168,27 @@ function actionAdminDownloadToSqlite()
 {
     header('Cache-Control: no-store');
     $func = strtolower(trim((string) ($_GET['func'] ?? 'status')));
-    $funcs = ['status', 'build', 'rollback'];
+    $funcs = ['status', 'build', 'rollback', 'quality'];
     if ($func === '') {
         $func = 'status';
     }
     if (!in_array($func, $funcs, true)) {
         sendJson(400, ['ok' => false, 'error' => 'Unknown func: ' . $func, 'funcs' => $funcs]);
     }
-    adminRequire('admin_download_to_sqlite', $func === 'status' ? 'read' : 'write');
+    adminRequire('admin_download_to_sqlite', $func === 'status' || $func === 'quality' ? 'read' : 'write');
+    if ($func === 'quality') {
+        // 公車資料品質摘要（唯讀）：資料一律來自 TDX 自動更新，這裡只統計現用的 bus.sqlite，不提供修正
+        if (transportParamRaw() !== 'bus') {
+            sendJson(400, ['ok' => false, 'error' => 'quality is only available for transport=bus', 'transports' => ['bus']]);
+        }
+        transportParam(false);
+        try {
+            $q = busQualitySummary($_GET['limit'] ?? BUS_QUALITY_LIMIT_DEFAULT);
+        } catch (Throwable $e) {
+            sendJson(500, ['ok' => false, 'action' => 'admin_download_to_sqlite', 'func' => 'quality', 'transport' => 'bus', 'error' => $e->getMessage()]);
+        }
+        sendJson(200, ['ok' => true, 'action' => 'admin_download_to_sqlite', 'func' => 'quality', 'transport' => 'bus'] + $q);
+    }
     $transports = transportParam($func !== 'rollback');
     $raw = transportParamRaw();
     $one = $raw !== TRANSPORT_ALL;

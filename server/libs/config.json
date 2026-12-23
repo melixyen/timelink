@@ -234,6 +234,18 @@
             "default": 100,
             "desc": "limit 上限：public_bus_route/search 是路線數，public_bus_stop/search、public_bus_stop/nearby 是站位數（nearby 由近到遠，超過的不回）"
         },
+        "APP_BUS_OD_LIMIT_DEFAULT": {
+            "group": "查詢限制",
+            "level": "public",
+            "default": 10,
+            "desc": "public_bus_od/plan 沒給 limit 時回幾個轉乘方案（直達全列）"
+        },
+        "APP_BUS_OD_LIMIT_MAX": {
+            "group": "查詢限制",
+            "level": "public",
+            "default": 30,
+            "desc": "public_bus_od/plan 的 limit 上限（轉乘方案數）"
+        },
         "APP_BUS_NEARBY_RADIUS_DEFAULT": {
             "group": "查詢限制",
             "level": "public",

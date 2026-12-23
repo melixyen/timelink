@@ -179,7 +179,9 @@ cp .env .env.local   # 本機想覆蓋時另存 .env.local（.env.local 不進�
   泰文、越南文、印尼文、西班牙文沒有對應欄位，一律使用英文名稱。
   後端缺的語言由後端的補充名稱（`server/libs/txapi/data/name_supplements.json`）補上，前端不另外翻譯資料名稱；
   後端只提供單一語言的欄位（例如路徑文字、轉乘教學標題）則保留原文
-- 新增語言：複製一份 `language/*.json`、在 `src/i18n/index.js` 的 `messages` 與 `SUPPORTED_LOCALES`
+- 語言檔各自打包成一個 chunk，啟動時只下載目前語系與備援的英文；切換語言時才下載新語系，
+  下載完放進記憶體才切換（下載期間與失敗時維持原本的語言，下載時顯示不能取消的載入遮罩，見 `src/i18n/index.js` 的 `setLocale`）
+- 新增語言：複製一份 `language/*.json`、在 `src/i18n/index.js` 的 `FILE`（語系代碼 → 檔名）與 `SUPPORTED_LOCALES`
   加一筆即可
 
 ### 新增／修改翻譯的規則
@@ -305,8 +307,27 @@ client/
     路線模式有數字／符號鍵盤（`components/bus/BusKeypad.vue`，手機黏在底部導覽上面可收起，桌機在左欄），輸入框預設不叫出手機鍵盤；
     鍵盤整組換頁（鍵表 `components/bus/busKeys.js`）：數字頁（左欄常用字、右兩欄顏色）→ 常用字 → 字母 → 其他字，手機左右滑、進場從最後一頁 400ms 滑回數字頁、
     右邊半透明露出下一頁，桌機各頁上下排；顏色鍵直接換掉輸入改以該色開頭，其他鍵接在後面；鍵上文字依介面語言顯示，送出一律是中文
+    還沒搜尋時，提示文字下方列出這個分頁（路線或站牌）的收藏與最近看過（`components/bus/BusSavedList.vue`、`composables/useBusSaved.js`：
+    只存在這台裝置的 localStorage，路線與站位分開存，每筆存名稱與起訖或站牌數；收藏每種最多 20、最近看過每種最多 8）；
+    路線頁、站牌頁標題列右邊的星號切換收藏，打開就記入最近看過；找不到（資料更新後消失）時在訊息旁提供移除
+  - `#/bus?m=od&from=<端點>&to=<端點>` 起訖分頁（第三個分頁，Melix 2026-12-23）：上車、下車各選一次，三種方式可以混用：
+    站名（`public_bus_stop/search` 的站位）、路線站牌（搜路線 → 路線頁選站模式 `odpick=from|to`，點站記到 `bus.odPick` 後回上一頁）、
+    地圖（`BusNearbyMap` 的 `pick` 模式，網址 `map=od&side=&lat=&lng=&r=`，半徑 200／300／500 公尺，用整個範圍或只用一個站位），另有「目前位置」（300 公尺）。
+    端點寫法 `s:<Scope>:<StationID>`、`p:<StopUID>`、`g:<lat>,<lon>,<r>`（`utils/busOd.js`），狀態在 `composables/useBusOd.js`。
+    兩端都有就打一次 `public_bus_od/plan`（直達與一次轉乘，轉乘先 10 個、「看更多」30 個）；結果比照軌道：方案清單｜路由圖表兩個頁籤、
+    快速排序（建議、最快、最少站數、最便宜），方案卡（`BusOdCard.vue`）直式列出各段，乘車段是車頭卡（路線、往哪裡、站數、估計分鐘、這段全票、營運時段、限時段），
+    點下去進路線頁（`hl` 上車、`to` 下車），同一段可搭的其他路線列在下面；路由圖表（`BusOdChart.vue`）每方案一欄、縱軸是估計分鐘。
+    最快的要 2 小時以上且兩端靠近軌道車站時提示改搭軌道，連到時刻檢索（`#/search?a=&b=`）
   - `#/bus/route/<RouteUID>?d=<方向>&sub=<SubRouteUID>&v=<變體>&hl=<StopUID>` 路線站牌表：去回程、同方向多個子路線／共同經營變體的切換只改網址參數（replace）；
     沒指定時先顯示子路線名和路線名相同的那組；`hl` 高亮並捲到那一站；每站右邊留動態欄（`stores/busRealtime.js` 空殼）
+    各站票價：`hl` 在目前這組站序上時把它當上車站，打一次 `public_bus_fare/from` 拿後面每一站的全票，上車站標「上車」、後面各站名下方標價格
+    （多種全票顯示範圍如「$230–285」、-1 寫「不售票」、算不出留白；失敗或整條算不出時不顯示）
+    段次緩衝區：`public_bus_fare/zones` 整條路線一次，起迄站序與站名都對得上這組站序才在清單左側畫淺色側邊條（`utils/busFareZones.js`），清單上方一行說明
+    班表（`tt=1`）帶 `hl` 且後端 `HasStopTimes`、站間時間有那站時，出現「起站發車｜本站」切換（`tta=1`＝本站，預設起站發車）：
+    本站時刻依站間時間推算，算不出的班次與班距時段只列在起站發車（`utils/busTimetable.js` `hasStopTimesAt`、`atStopTable`）
+    選上車站（選用的附加功能，查法仍以輸入路線編號為主）：站牌清單上方小按鈕，打開面板用目前位置找這個方向最近的站（超過 1 公里註明距離）
+    或站名篩選（`utils/busBoardPick.js`），選好寫進 `hl`（replace）；`hl` 在這組站序上時改顯示「上車：站名 ✕」。終點站、只下車的站不能選
+    `to`（起訖查詢點進來的下車站）：標「下車」，`hl` 到 `to` 之間的站加底色；`odpick=from|to`：起訖查詢的選站模式，上方提示列、點站不進站牌頁
   - `#/bus/stop/<StopUID>[?r=<RouteUID>]` 站牌頁：`public_bus_stop/station` 以範圍＋StationID 合併站牌，經過路線去重、依地理序＋路線名排序，`r` 標出剛才的路線；
     頁尾列同範圍同名但不同站位的站牌（不自動合併）；站牌實體縣市（City）和所屬機關不同時兩個都標
   - 兩種地圖開著時網址帶 `map=`（路線地圖 `map=1`、`mapAll=1`；地圖選站 `map=near&lat=&lng=&r=`，點與半徑用 replace 更新）：
@@ -318,6 +339,7 @@ client/
     路線頁的地圖（`components/bus/BusRouteMap.vue`，整頁滑出）把這條路線所有站牌用自訂標籤（站序. 站名）畫在 Google 地圖上並連線，可切換去回程都畫，
     縮小到 15 級以下改成小圓點（起訖站與高亮站一律顯示標籤），點標記可進站牌頁；Maps JavaScript API 在打開地圖時才載入（`utils/googleMaps.js`），
     金鑰是 `.env` 的 `VITE_GOOGLE_MAPS_KEY`，留空或載入失敗、金鑰被拒時退回每站「在 Google 地圖開啟」外連；站牌頁的地圖是外連清單
+  - 首頁、路線頁、站牌頁與班表載入失敗時，錯誤訊息旁有「重試」按鈕（找不到路線或站牌時不顯示）
   - 名稱一律「臺」顯示成「台」（`busName()`）；縣市標籤中文用 `public_bus_route/scopes` 的名稱，其他語系用內建英文名
 - `/about` 說明：分節（快速開始、查詢條件、兩種模式、看懂結果、進階功能、資料與服務），
   左側目錄（手機改成橫向捲動）、可用關鍵字篩選並標出符合的字；`?s=<節 id>` 直接跳到那一節，可分享。

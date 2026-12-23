@@ -58,6 +58,8 @@ export default defineConfig(({ mode }) => {
     build: {
       outDir: 'dist',
       emptyOutDir: true,
+      // Vue、Vue Router、Pinia、vue-i18n 另外打包成 vendor（各頁共用；改版時這個檔通常不變，瀏覽器快取可以繼續用）
+      rollupOptions: { output: { manualChunks: (id) => (/node_modules[\\/](@vue|vue|vue-router|pinia|vue-i18n|@intlify)[\\/]/.test(id) ? 'vendor' : undefined) } },
       // src/assets/icons/ 的小圖示一律內嵌成 base64（換圖時檔案變大也不會變成另外一個檔案）；其他資源照 Vite 預設
       assetsInlineLimit: (file) => (/[\\/]src[\\/]assets[\\/]icons[\\/]/.test(file) ? true : undefined),
     },

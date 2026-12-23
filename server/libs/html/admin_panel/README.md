@@ -25,7 +25,7 @@ libs/html/admin_panel/
     ├── finder.js     查詢功能：運具分頁（?transport=）。鐵路：/txapi/finder 可用的 func、資料表是否最新、來源檔；公車：public_bus_* 的 func 與資料庫狀態（admin_finder）
     ├── try.js        查詢測試：運具分頁。鐵路：輸入參數呼叫 finder；公車：選 action、func，參數自由輸入（key=value）；看請求網址、回應時間與結果（admin_finder_try）
     ├── sqlite.js     資料庫：唯讀瀏覽 SQLite（資料表清單、結構、篩選、排序、後端分頁、關聯跳轉、單筆明細；admin_sqlite）
-    ├── data.js       離線資料：運具分頁（?transport=），開放與關閉、下載檔案、資料庫狀態與備份、重建與換回、先檢查與同步（自動接續、倒數、停止）、公車各範圍版本與更新紀錄（admin_download；操作見下）
+    ├── data.js       離線資料：運具分頁（?transport=），開放與關閉、下載檔案、資料庫狀態與備份、重建與換回、先檢查與同步（自動接續、倒數、停止）、公車各範圍版本與更新紀錄、公車資料品質摘要（唯讀）（admin_download；操作見下）
     ├── traffic.js    流量管理：各 IP 請求頻率與總量、封鎖與解鎖（admin_traffic）
     ├── accounts.js   帳號管理：帳號（停權／啟用）、角色與權限、登入紀錄、所有 PAT（admin_accounts）
     ├── settings.js   設定管理：檢視、項目編輯器、整包下載 custom/（admin_settings）
@@ -54,6 +54,9 @@ libs/html/admin_panel/
 - 重建、換回呼叫 `/txapi/admin_download_to_sqlite/build`、`rollback`（`admin_download_to_sqlite` 寫入；公車可勾 `skip_diff`）
 - 開放、關閉呼叫 `/txapi/admin_transport/enable`、`disable`（`admin_transport` 寫入）；開放前檢查沒過時列出原因。核心運具（鐵路）一律開放，不顯示按鈕
 - 沒有對應寫入權限的按鈕不顯示
+- 公車分頁的「資料品質摘要」：`/txapi/admin_download_to_sqlite/quality?transport=bus`（`admin_download_to_sqlite` 讀取），唯讀檢視：
+  各範圍的站牌、站位、品質旗標、站牌相距過遠、多站名、缺英文名、沒有 StationID；資料一律來自 TDX 自動更新，這裡不提供修正。
+  有 `admin_sqlite` 讀取權限時，各筆連到資料庫頁看原始列
 
 ## 網址對應
 

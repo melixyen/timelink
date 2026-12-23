@@ -16,6 +16,7 @@
 }
 .bus-home__tabs {
   margin-bottom: 10px;
+  grid-template-columns: repeat(3, 1fr);
 }
 .bus-home__tabs button {
   font-size: 14.5px;
@@ -168,6 +169,28 @@
 .bus-msg.is-error {
   color: #b3261e;
 }
+/* 載入失敗時錯誤訊息旁的重試按鈕（首頁、路線頁、站牌頁、班表） */
+.bus-retry {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  margin-left: 8px;
+  min-height: 32px;
+  padding: 4px 14px;
+  border: 1px solid var(--v3-line);
+  border-radius: 9px;
+  background: var(--v3-bg);
+  color: var(--v3-blue-dk);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  vertical-align: middle;
+  cursor: pointer;
+}
+.bus-retry:focus-visible {
+  outline: 2.5px solid var(--v3-yellow);
+  outline-offset: 2px;
+}
 .bus-count {
   margin: 0 2px 6px;
   font-size: 12.5px;
@@ -184,6 +207,74 @@
 }
 .bus-list > li + li {
   border-top: 1px solid var(--v3-line-3);
+}
+/* 首頁的收藏與最近看過（components/bus/BusSavedList.vue）：每列右邊一顆星號 */
+.bus-saved {
+  margin-top: 14px;
+  display: grid;
+  gap: 14px;
+}
+.bus-saved__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 2px 6px;
+}
+.bus-saved__head h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--v3-navy);
+}
+.bus-saved__clear {
+  appearance: none;
+  border: 0;
+  background: none;
+  padding: 6px 4px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--v3-blue-dk);
+  cursor: pointer;
+}
+.bus-saved__item {
+  display: flex;
+  align-items: center;
+}
+.bus-saved__item > .bus-row {
+  flex: 1;
+  min-width: 0;
+}
+/* 星號：首頁收藏列、路線頁與站牌頁的標題列共用 */
+.bus-saved__star,
+.bus-hd__star {
+  appearance: none;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--v3-text-3);
+  cursor: pointer;
+}
+.bus-saved__star.is-on,
+.bus-hd__star.is-on {
+  color: #e8a400;
+}
+.bus-saved__star:hover,
+.bus-hd__star:hover {
+  background: var(--v3-bg);
+}
+.bus-saved__star:focus-visible,
+.bus-hd__star:focus-visible {
+  outline: 2.5px solid var(--v3-yellow);
+  outline-offset: -2px;
+}
+.bus-hd__star {
+  width: 40px;
+  height: 40px;
 }
 .bus-row {
   display: flex;
@@ -296,6 +387,11 @@
 .bus-tag.is-warn {
   background: #fde7e4;
   color: #a1281f;
+}
+/* 路線頁各站票價：上車站 */
+.bus-tag.is-board {
+  background: var(--v3-yellow);
+  color: var(--v3-navy);
 }
 
 /* ---------------- 二層頁：標頭、工具列 ---------------- */
@@ -474,6 +570,12 @@
 }
 .bus-rt-note .is-err {
   color: #c0392b;
+}
+/* 路線頁各站票價：說明從哪一站上車（站牌清單上方） */
+.bus-fare-note {
+  margin: 0 2px;
+  font-size: 11.5px;
+  color: var(--v3-text-3);
 }
 /* 限流提示：右下角小訊息，不蓋住畫面（同 busp.html 的鎖定提示，改小） */
 .bus-rt-toast {

@@ -82,6 +82,8 @@
   --train-ui-transition-ease: cubic-bezier(0.4, 0, 0.2, 1);
   --train-ui-z-index-dropdown: 2000;
   --train-ui-z-index-modal: 3000;
+  --train-ui-z-index-loading: 4000;
+  --train-ui-loading-mask-color: rgba(60, 70, 84, 0.42);
 
   /* modal：桌面版離四邊的距離、手機版（≤ 768px）距離、展開動畫時間 */
   --train-ui-modal-inset: 10%;
@@ -1422,4 +1424,88 @@
   .train-modal-leave-to .train-modal__panel {
     clip-path: inset(0 0 0 0 round 0);
   }
+}
+
+/* ───────────── 載入遮罩 train-loading-mask（狀態在 loading.js） ───────────── */
+
+/* 第一階段：全透明，只擋住操作 */
+.train-loading-mask {
+  position: fixed;
+  inset: 0;
+  z-index: var(--train-ui-z-index-loading);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  cursor: progress;
+  touch-action: none;
+}
+
+/* 第二階段：半透明灰底＋旋轉圖示，點一下問要不要取消等待 */
+.train-loading-mask.is-stage-2 {
+  background: var(--train-ui-loading-mask-color);
+  cursor: pointer;
+  animation: train-loading-fade var(--train-ui-transition-duration) var(--train-ui-transition-ease);
+}
+
+.train-loading-mask__spin {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  color: var(--train-ui-color-white);
+  pointer-events: none;
+}
+
+.train-loading-mask__spin .train-icon {
+  color: var(--train-ui-color-white);
+}
+
+.train-loading-mask__text {
+  font-size: var(--train-ui-font-size-base);
+}
+
+/* 不能取消的工作：點遮罩出現的提示（網路有問題，請重新整理頁面） */
+.train-loading-mask__notice {
+  max-width: min(320px, calc(100vw - 32px));
+  margin-top: 8px;
+  padding: 10px 14px;
+  background: var(--train-ui-bg-color);
+  border-radius: var(--train-ui-radius-base);
+  box-shadow: var(--train-ui-shadow);
+  color: var(--train-ui-text-color-primary);
+  font-size: var(--train-ui-font-size-base);
+  line-height: var(--train-ui-line-height);
+  text-align: center;
+}
+
+.train-loading-mask__confirm {
+  box-sizing: border-box;
+  width: min(320px, calc(100vw - 32px));
+  padding: 20px;
+  background: var(--train-ui-bg-color);
+  border-radius: var(--train-ui-radius-large);
+  box-shadow: var(--train-ui-shadow-dark);
+  color: var(--train-ui-text-color-primary);
+  cursor: default;
+}
+
+.train-loading-mask__question {
+  margin: 0 0 16px;
+  font-size: var(--train-ui-font-size-md);
+  line-height: var(--train-ui-line-height);
+}
+
+.train-loading-mask__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--train-ui-gap);
+}
+
+@keyframes train-loading-fade {
+  from { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .train-loading-mask.is-stage-2 { animation: none; }
 }

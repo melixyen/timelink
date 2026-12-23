@@ -4,7 +4,7 @@
    BusTry     選 action 與 func、參數自由輸入（key=value 一行一個），看請求網址、回應時間與 JSON */
 import { auth, can, api, txapiUrl, bytes } from '../../panel/ui/index.js';
 
-export const BUS_ACTIONS = ['public_bus_route', 'public_bus_stop', 'public_bus_fare'];
+export const BUS_ACTIONS = ['public_bus_route', 'public_bus_stop', 'public_bus_fare', 'public_bus_od'];
 
 /** 目前的運具（網址 ?transport=，不在清單裡就用第一個） */
 export function currentTransport(route) {

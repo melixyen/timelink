@@ -159,26 +159,49 @@ export const useBusStore = defineStore('bus', () => {
 
   // 首頁的查詢狀態（離開首頁再回來時保留）
   // near：地圖選站上次的點與半徑 { lat, lng, radius }；nearView、routeView：地圖的中心與縮放（從站牌頁回到地圖時還原）
-  const home = ref({ mode: 'route', q: '', near: null, nearView: null, routeView: null })
+  // stopView：站牌頁地圖的中心與縮放（重新打開同一個站位的地圖時還原）
+  const home = ref({ mode: 'route', q: '', near: null, nearView: null, routeView: null, stopView: null, odNear: null, odNearView: null })
+  // 起訖查詢：odLabels＝端點字串 → 顯示名稱（選站時記下，重新整理後改用查詢結果的站名）；
+  // odPick＝路線頁「選站模式」點好的站 { side: 'from'|'to', spec, label }，首頁起訖分頁接手後清掉
+  const odLabels = ref({})
+  const odPick = ref(null)
 
   const routeSearch = makeCache((q) => api.busRouteSearch(q, 100))
   const stopSearch = makeCache((q) => api.busStopSearch(q, 100))
   const routeDetail = makeCache((uid) => api.busRouteDetail(uid))
+  // 路線班表：不帶日期一次拿整條路線（各子路線、去回程），前端依日期篩選（utils/busTimetable.js）
+  const routeTimetable = makeCache((uid) => api.busRouteTimetable({ route: uid }), 20)
+  // 路線頁各站票價：子路線＋方向＋變體＋上車站（站序）一組
+  const fareFrom = makeCache((params) => api.busFareFrom(params), 40)
+  // 路線頁站牌清單的段次緩衝區（整條路線一次）
+  const fareZones = makeCache((uid) => api.busFareZones(uid), 20)
   const station = makeCache((uid) => api.busStopStation(uid))
   const sameName = makeCache((q, scope) => api.busStopSearch(q, 100, scope))
   const stopDetail = makeCache((uids) => api.busStopDetail(uids))
   const nearby = makeCache((lat, lon, radius) => api.busStopNearby(lat, lon, radius, 100), 20)
+  const odPlan = makeCache((params) => api.busOdPlan(params), 20)
 
   return {
     scopes,
     ensureScopes,
     scopeLabel,
     home,
+    odLabels,
+    odPick,
+    /** 起訖查詢（key 見 utils/busOd.js 的 odKey） */
+    getOdPlan: (key, params) => odPlan.get(key, params),
+    peekOdPlan: (key) => odPlan.peek(key),
     searchRoutes: (q) => routeSearch.get(q, q),
     searchStops: (q) => stopSearch.get(q, q),
     peekSearch: (mode, q) => (mode === 'stop' ? stopSearch : routeSearch).peek(q),
     getRoute: (uid) => routeDetail.get(uid, uid),
     peekRoute: (uid) => routeDetail.peek(uid),
+    getTimetable: (uid) => routeTimetable.get(uid, uid),
+    peekTimetable: (uid) => routeTimetable.peek(uid),
+    getFareFrom: (p) => fareFrom.get(`${p.subroute}|${p.direction}|${p.variant}|${p.from}|${p.seq}`, p),
+    peekFareFrom: (p) => fareFrom.peek(`${p.subroute}|${p.direction}|${p.variant}|${p.from}|${p.seq}`),
+    getFareZones: (uid) => fareZones.get(uid, uid),
+    peekFareZones: (uid) => fareZones.peek(uid),
     getStation: (uid) => station.get(uid, uid),
     peekStation: (uid) => station.peek(uid),
     getSameName: (q, scope) => sameName.get(`${scope}|${q}`, q, scope),
