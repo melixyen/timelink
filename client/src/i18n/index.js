@@ -1,6 +1,6 @@
 import { ref } from 'vue'
 import { createI18n } from 'vue-i18n'
-import { trainLoading } from '@/train_ui_frame/loading'
+import { trainLoading, trainLoadingReportFail } from '@/train_ui_frame/loading'
 
 export const SUPPORTED_LOCALES = [
   { code: 'zh-TW', labelKey: 'app.lang.zh-TW' },
@@ -141,7 +141,10 @@ export async function setLocale(locale) {
     }
   } catch (e) {
     console.error('i18n: locale', locale, e)
-    if (seq === switchSeq) localeResetKey.value++
+    if (seq === switchSeq) {
+      localeResetKey.value++
+      trainLoadingReportFail(() => setLocale(locale))
+    }
     return i18n.global.locale.value
   }
   if (seq !== switchSeq) return i18n.global.locale.value

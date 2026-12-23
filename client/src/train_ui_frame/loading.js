@@ -16,6 +16,8 @@
 import { reactive } from 'vue'
 
 export const TRAIN_LOADING_STAGE2_MS = 2000
+/** 不能取消的工作最多等多久（毫秒）：逾時 reject TrainLoadingTimeout、關遮罩，免得下載卡住時整個網站不能操作 */
+export const TRAIN_LOADING_TIMEOUT_MS = 30000
 
 /**
  * 遮罩狀態（元件讀取用）：stage 0＝沒有遮罩、1＝透明擋操作、2＝灰底轉圈；confirm＝確認框開著；
@@ -33,12 +35,43 @@ export class TrainLoadingCanceled extends Error {
 /** 是不是使用者取消等待造成的 reject */
 export const isTrainLoadingCanceled = (e) => e?.name === 'TrainLoadingCanceled'
 
+export class TrainLoadingTimeout extends Error {
+  constructor() {
+    super('Loading timed out')
+    this.name = 'TrainLoadingTimeout'
+  }
+}
+
+/**
+ * 下載失敗的提示（遮罩元件顯示在畫面下方，有「重試」與「關閉」）：show＝開著、retry＝重試要做的事（沒有就不顯示重試）。
+ * 頁面 chunk、語言包載不到時由呼叫端 trainLoadingReportFail(retry) 打開
+ */
+export const trainLoadingFail = reactive({ show: false, retry: null })
+
+export function trainLoadingReportFail(retry = null) {
+  trainLoadingFail.show = true
+  trainLoadingFail.retry = retry
+}
+
+export function trainLoadingDismissFail() {
+  trainLoadingFail.show = false
+  trainLoadingFail.retry = null
+}
+
+/** 提示上的「重試」：先關提示再重做 */
+export function trainLoadingRetry() {
+  const fn = trainLoadingFail.retry
+  trainLoadingDismissFail()
+  if (fn) fn()
+}
+
 const jobs = new Set()
 let timer = null
 
 /** 進行中的工作都能取消才能取消；有不能取消的工作加入時，已開著的確認框改成提示 */
 function syncCancelable() {
   trainLoadingState.cancelable = [...jobs].every((j) => j.cancelable)
+  if (trainLoadingState.cancelable) trainLoadingState.notice = false
   if (!trainLoadingState.cancelable && trainLoadingState.confirm) {
     trainLoadingState.confirm = false
     trainLoadingState.notice = true
@@ -46,6 +79,7 @@ function syncCancelable() {
 }
 
 function open() {
+  trainLoadingDismissFail()
   if (trainLoadingState.stage) return
   trainLoadingState.stage = 1
   trainLoadingState.confirm = false
@@ -79,23 +113,31 @@ function finish(job) {
  * 顯示遮罩並執行 task(signal)；task 完成（成功或失敗）遮罩自動關閉，結果原樣傳回。
  * 使用者在第二階段確定取消時 reject TrainLoadingCanceled，並 abort signal。
  * cancelable: false＝工作沒辦法中途停止（例如 import()）：遮罩不能取消，第二階段點遮罩只出現提示
+ * timeout：超過幾毫秒就放棄等待（reject TrainLoadingTimeout、abort signal）；0＝不逾時。
+ * 不能取消的工作預設 TRAIN_LOADING_TIMEOUT_MS（使用者沒辦法自己關遮罩），能取消的預設不逾時
  * @template T
  * @param {(signal: AbortSignal) => (T | Promise<T>)} task
- * @param {{ cancelable?: boolean }} [options]
+ * @param {{ cancelable?: boolean, timeout?: number }} [options]
  * @returns {Promise<T>}
  */
-export function trainLoading(task, { cancelable = true } = {}) {
+export function trainLoading(task, { cancelable = true, timeout = cancelable ? 0 : TRAIN_LOADING_TIMEOUT_MS } = {}) {
   const controller = new AbortController()
   return new Promise((resolve, reject) => {
     const job = { controller, reject, done: false, cancelable }
     jobs.add(job)
     open()
     syncCancelable()
+    const limit = timeout > 0 ? setTimeout(() => {
+      if (!finish(job)) return
+      controller.abort()
+      reject(new TrainLoadingTimeout())
+    }, timeout) : null
+    const stop = () => limit && clearTimeout(limit)
     Promise.resolve()
       .then(() => task(controller.signal))
       .then(
-        (value) => finish(job) && resolve(value),
-        (err) => finish(job) && reject(err),
+        (value) => (stop(), finish(job) && resolve(value)),
+        (err) => (stop(), finish(job) && reject(err)),
       )
   })
 }

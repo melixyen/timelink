@@ -437,6 +437,7 @@
   "common.cancel": "Batal",
   "common.loadNetworkHint": "Ada masalah jaringan. Jika terus terjadi, muat ulang halaman.",
   "common.loadFailed": "Gagal memuat: {msg}",
+  "common.chunkFailed": "Gagal mengunduh halaman atau bahasa. Periksa koneksi lalu coba lagi.",
   "common.notFound": "Data tidak ditemukan",
   "station.allLines": "Semua jalur",
   "station.backToAll": "← Semua stasiun",

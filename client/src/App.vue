@@ -216,6 +216,9 @@ const isSearch = computed(() => route.name === 'search')
       :ok-label="t('common.confirm')"
       :cancel-label="t('common.cancel')"
       :notice="t('common.loadNetworkHint')"
+      :fail-text="t('common.chunkFailed')"
+      :retry-label="t('bus.retry')"
+      :close-label="t('common.close')"
     />
   </div>
 </template>

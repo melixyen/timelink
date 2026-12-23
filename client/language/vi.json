@@ -437,6 +437,7 @@
   "common.cancel": "Hủy",
   "common.loadNetworkHint": "Có sự cố mạng. Nếu tiếp tục xảy ra, vui lòng tải lại trang.",
   "common.loadFailed": "Tải thất bại: {msg}",
+  "common.chunkFailed": "Không tải được trang hoặc ngôn ngữ. Hãy kiểm tra kết nối và thử lại.",
   "common.notFound": "Không tìm thấy dữ liệu",
   "station.allLines": "Tất cả tuyến",
   "station.backToAll": "← Tất cả các ga",

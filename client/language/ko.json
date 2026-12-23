@@ -437,6 +437,7 @@
   "common.cancel": "취소",
   "common.loadNetworkHint": "네트워크에 문제가 있습니다. 계속되면 페이지를 새로 고침하세요.",
   "common.loadFailed": "불러오지 못했습니다: {msg}",
+  "common.chunkFailed": "페이지 또는 언어 데이터를 불러오지 못했습니다. 연결을 확인하고 다시 시도하세요.",
   "common.notFound": "데이터를 찾을 수 없습니다",
   "station.allLines": "모든 노선",
   "station.backToAll": "← 전체 역",

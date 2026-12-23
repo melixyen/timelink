@@ -5,7 +5,7 @@ import { config } from '@/config'
 import { busPageLoader } from '@/views/bus/busPages'
 import { hasTransport } from '@/stores/transports'
 import { lazyPage } from '@/utils/lazyPage'
-import { isTrainLoadingCanceled } from '@/train_ui_frame/loading'
+import { isTrainLoadingCanceled, trainLoadingReportFail } from '@/train_ui_frame/loading'
 
 const SearchView = lazyPage(() => import('@/views/SearchView.vue'))
 
@@ -89,8 +89,8 @@ const router = createRouter({
 
 // 運具守衛：路由標了 meta.transport 而該運具不可用時導回首頁（可用的運具在 main.js 啟動時載入）
 router.beforeEach((to) => {
-  const t = to.matched.find((r) => r.meta?.transport)?.meta.transport
-  if (t && !hasTransport(t)) return { path: '/', replace: true }
+  const need = to.matched.find((r) => r.meta?.transport)?.meta.transport
+  if (need && !hasTransport(need)) return { path: '/', replace: true }
   return true
 })
 
@@ -117,14 +117,20 @@ router.beforeResolve(async (to) => {
     await sub()
     return true
   } catch (e) {
-    if (!isTrainLoadingCanceled(e)) console.error('router: page chunk', e)
+    if (!isTrainLoadingCanceled(e)) {
+      console.error('router: page chunk', e)
+      trainLoadingReportFail(() => router.push(to.fullPath))
+    }
     return false
   }
 })
 
-// 頁面 chunk 載不到（網路斷線等）或使用者在載入遮罩上取消等待：這次換頁取消、留在原本的頁面（網址也還原），錯誤只記在主控台
-router.onError((e) => {
-  if (!isTrainLoadingCanceled(e)) console.error('router: navigation', e)
+// 頁面 chunk 載不到（網路斷線、下載逾時等）或使用者在載入遮罩上取消等待：這次換頁取消、留在原本的頁面（網址也還原）；
+// 載不到時畫面下方出現提示，可以重試同一個網址
+router.onError((e, to) => {
+  if (isTrainLoadingCanceled(e)) return
+  console.error('router: navigation', e)
+  trainLoadingReportFail(to ? () => router.push(to.fullPath) : null)
 })
 
 router.afterEach((to) => applyTitle(to))

@@ -126,7 +126,7 @@ TDX /v2/Bus/{API}/{範圍路徑}
 - 票價與站牌搜尋回歸：`TDX_BASE=http://127.0.0.1:8098 [TDX_PAT=…] [REF_BASE=<參考伺服器>] node server/agent/skills/bus-data/scripts/regress_check.mjs [--only fare|search|zones|stoptimes|quality|od]`
   （`fare/from` 每一站＝逐站 `pair`；站牌搜尋不同 limit 的結果互相一致，limit 上限調大時等於全部補完再排序的舊算法；
   `fare/zones`＝`fare/route` 的緩衝區且站序對得上路線；班表 `HasStopTimes` 和站間時間一致；
-  後臺品質摘要 `admin_download_to_sqlite/quality` 的計數和資料庫對得上（要 `TDX_PAT`）；起訖查詢的順序、轉乘點、票價與排序；不打 TDX）
+  後臺品質摘要 `admin_download_to_sqlite/quality` 的計數和資料庫對得上（要 `TDX_PAT`；和資料庫對帳另外要 `admin_sqlite` 讀取權限，沒有就略過對帳）；起訖查詢的順序、轉乘點、票價與排序；不打 TDX）
 - 起訖查詢 `public_bus_od/plan`（`busod.php`，規劃與實測 `/mnt/project-files/bus_od/plan-od-direct-transfer.md`，Melix 2026-12-23 定案）：
   Melix 原話「StationID 一樣就是同一套比對，要合併，這跟縣市無關」。離線資料跨範圍同號只有兩種：17 組範圍對（雙北 2,652、公路客運與各縣市…）
   同號必同地（300 m 內），其他同號必相距 1 km 以上，所以不同範圍同號加 500 m 確認。同一處常有好幾個 StationID（馬路兩側、公路客運與市區公車各自編號），

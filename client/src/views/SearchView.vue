@@ -438,10 +438,16 @@ watch(
  * 把網址 query 套用到表單並查詢（初次進入與之後手改網址列共用）：
  * 條件相同時沿用既有結果，不重複查詢
  */
+// 上次套用過的網址語言參數：初次進入由 i18n 初始化處理，所以從目前網址開始記
+let appliedLang = route.query.lang ? String(route.query.lang) : ''
 async function applyQuery() {
   const q = route.query
-  // 語言參數：網址列改了就跟著切（初次進入由 i18n 初始化處理，這裡只是沒動過時不動）
-  if (q.lang && q.lang !== i18n.global.locale.value) setLocale(String(q.lang))
+  // 語言參數：只有網址列的 lang 本身改了才跟著切；網址沒變時不動，免得蓋掉使用者在頁首手動選的語言
+  const lang = q.lang ? String(q.lang) : ''
+  if (lang !== appliedLang) {
+    appliedLang = lang
+    if (lang && lang !== i18n.global.locale.value) setLocale(lang)
+  }
   // 舊網址只有 startTime／endTime（時段）：當研究模式開
   const mode = q.m === 'research' || (!q.time && (q.startTime || q.endTime)) ? 'research' : 'traveler'
   const from = q.a ? String(q.a) : ''

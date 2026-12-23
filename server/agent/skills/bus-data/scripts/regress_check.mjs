@@ -72,7 +72,9 @@ async function call(root, path, params = {}) {
     requests++;
     const res = await fetch(url, { headers: pat ? { Authorization: 'Bearer ' + pat } : {} });
     const j = await res.json().catch(() => ({}));
-    if (res.status === 429 && attempt < 3) {
+    if (res.status === 429) {
+      // 重試幾次仍是 429：額度用完了，後面的比對都會假失敗，直接中止（沒帶 TDX_PAT 時受公開 API 的次數上限）
+      if (attempt >= 3) throw new Error(`${path} 持續回 429（查詢次數上限）${pat ? '' : '；帶 TDX_PAT 不受公開 API 次數限制'}`);
       const wait = Math.min(parseInt(res.headers.get('retry-after'), 10) || 30, 60);
       console.log(`  （${path} 回 429，等 ${wait} 秒）`);
       await new Promise((r) => setTimeout(r, wait * 1000));
@@ -118,6 +120,7 @@ async function checkFare() {
       for (const bi of [...new Set([0, Math.floor(stops.length / 3)])]) {
         if (bi >= stops.length - 1) continue;
         const b = stops[bi];
+        if (b.StopBoarding === -1) continue; // 只可下車的站不能當上車站（fare/from 回 40020）
         const params = { subroute: sub.SubRouteUID, direction: sub.Direction, from: b.StopUID, variant: sub.Variant, seq: b.StopSequence };
         const from = await api('public_bus_fare/from', params);
         const label = `${scope} ${r.RouteName?.Zh_tw || r.RouteUID} ${sub.SubRouteUID}/${sub.Direction}/${sub.Variant} 從第 ${b.StopSequence} 站`;
@@ -127,8 +130,8 @@ async function checkFare() {
           continue;
         }
         boards++;
-        const want = stops.slice(bi + 1).filter((s) => s.StopSequence > b.StopSequence).map((s) => s.StopUID);
-        ok(same(from.Stops.map((s) => s.StopUID), want), `${label}：fare/from 的站和路線站序（同一變體、上車站之後）不同`);
+        const want = stops.slice(bi + 1).filter((s) => s.StopSequence > b.StopSequence && s.StopBoarding !== 1).map((s) => s.StopUID);
+        ok(same(from.Stops.map((s) => s.StopUID), want), `${label}：fare/from 的站和路線站序（同一變體、上車站之後、可下車）不同`);
         for (const s of from.Stops) {
           const p = await api('public_bus_fare/pair', { subroute: sub.SubRouteUID, direction: sub.Direction, from: b.StopUID, to: s.StopUID });
           // 環狀路線同一站出現好幾次時，pair 取「下車站之前最近的上車點」（坐最短的一段），可能和 from 指定的站序不同：
@@ -367,17 +370,26 @@ async function checkQuality() {
     ok(Object.values(f.scopes).reduce((a, n) => a + n, 0) === f.total, `${f.flag}：各範圍加總不等於 total`);
     ok(f.items.length === Math.min(f.total, q.limit), `${f.flag}：列出 ${f.items.length} 筆`);
   }
+  // 和資料庫對帳要 admin_sqlite 讀取權限（和 admin_download 分開給）：沒有就略過對帳，不算不同
+  const probe = await admin('admin_sqlite/tables', { db: 'bus' });
+  if (probe.__error) {
+    console.log(`  PAT 沒有 admin_sqlite 讀取權限（${probe.__error}），略過和資料庫的對帳`);
+  }
+  const canSql = !probe.__error;
+  if (canSql) {
   ok((await sqlCount('stop')) === q.totals.stops, '站牌數和 admin_sqlite 不同');
   ok((await sqlCount('quality')) === q.totals.flags, '旗標數和 admin_sqlite 不同');
   ok((await sqlCount('stop', ['name_en:empty:'])) === q.totals.no_en, '缺英文名和 admin_sqlite 不同');
   const noSt = (await sqlCount('stop', ['station_id:empty:'])) + (await sqlCount('stop', ['station_id:eq:0']));
   ok(noSt === q.totals.no_station, `沒有 StationID ${q.totals.no_station}，admin_sqlite ${noSt}`);
+  }
   const sp = q.checks.spread;
   ok(sp.length === Math.min(q.totals.spread, q.limit), '相距過遠列出筆數');
   for (let i = 0; i < sp.length; i++) {
     const x = sp[i];
     ok(x.max_m > q.spread_m, `${x.scope} ${x.station_id}：${x.max_m} 公尺沒超過門檻`);
     if (i) ok(sp[i - 1].max_m >= x.max_m, '相距過遠沒有依距離排序');
+    if (!canSql) continue;
     const pos = [];
     for (const p of x.pair) {
       const r = await admin('admin_sqlite/rows', { db: 'bus', table: 'stop', per: 10, 'f[]': ['stop_uid:eq:' + p.stop_uid] });
@@ -397,6 +409,8 @@ async function checkQuality() {
 
 // ---------------------------------------------------------------- 6. od
 /** 起訖查詢的固定案例：[名稱, 參數, 必須出現的直達路線名（可空）] */
+/** 起訖案例都明確帶轉乘方案數（站上可改預設值 APP_BUS_OD_LIMIT_DEFAULT，不依賴它） */
+const OD_LIMIT = 10;
 const OD_CASES = [
   ['公館→捷運景美站（站位鍵）', { from_station: 'TPE:2219', to_station: 'TPE:1000548' }, ['通勤13']],
   ['公館（路線站牌）→捷運景美站', { from_stop: 'TPE16924', to_station: 'TPE:2445' }, []],
@@ -436,7 +450,7 @@ async function checkOd() {
   let journeys = 0;
   let fares = 0;
   for (const [name, params, mustDirect] of OD_CASES) {
-    const d = await call(base, 'public_bus_od/plan', params);
+    const d = await call(base, 'public_bus_od/plan', { ...params, limit: OD_LIMIT });
     if (!ok(!d.__error, name + '：' + (d.__error || '') + ' ' + (d.detail || ''))) continue;
     const oStops = new Set(d.Origin.Stations.flatMap((s) => s.StopUIDs));
     const dStops = new Set(d.Destination.Stations.flatMap((s) => s.StopUIDs));
@@ -444,7 +458,7 @@ async function checkOd() {
     for (const m of mustDirect) {
       ok(d.Journeys.some((j) => j.Kind === 'direct' && j.Legs.some((l) => l.Type === 'ride' && l.RouteName.Zh_tw === m)), `${name}：沒有直達 ${m}`);
     }
-    ok(d.Journeys.filter((j) => j.Kind === 'transfer').length <= 10, `${name}：轉乘方案超過預設 10 個`);
+    ok(d.Journeys.filter((j) => j.Kind === 'transfer').length <= OD_LIMIT, `${name}：轉乘方案超過 limit=${OD_LIMIT}`);
     for (const j of d.Journeys) {
       journeys++;
       const rides = j.Legs.filter((l) => l.Type === 'ride');

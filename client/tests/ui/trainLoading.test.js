@@ -6,11 +6,16 @@ import { test, mock, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   TRAIN_LOADING_STAGE2_MS,
+  TRAIN_LOADING_TIMEOUT_MS,
   isTrainLoadingCanceled,
   trainLoading,
   trainLoadingAskCancel,
   trainLoadingCancel,
   trainLoadingClaimHost,
+  trainLoadingDismissFail,
+  trainLoadingFail as fail,
+  trainLoadingReportFail,
+  trainLoadingRetry,
   trainLoadingKeepWaiting,
   trainLoadingReleaseHost,
   trainLoadingState as state,
@@ -184,4 +189,53 @@ test('lazyPage：第一次下載有不能取消的遮罩，載過的不再顯示
   assert.equal(state.stage, 0)
   assert.deepEqual(await load.raw(), { default: 'Page' })
   assert.equal(calls, 2)
+})
+
+test('不能取消的工作逾時：reject TrainLoadingTimeout、abort、關遮罩；之後完成也不影響', async () => {
+  const d = deferred()
+  let signal
+  const p = trainLoading((s) => ((signal = s), d.promise), { cancelable: false })
+  await tick()
+  mock.timers.tick(TRAIN_LOADING_TIMEOUT_MS - 1)
+  assert.equal(state.stage, 2)
+  mock.timers.tick(1)
+  await assert.rejects(p, (e) => e.name === 'TrainLoadingTimeout')
+  assert.equal(signal.aborted, true)
+  assert.equal(state.stage, 0)
+  d.resolve('late')
+  await tick()
+  assert.equal(state.stage, 0)
+})
+
+test('能取消的工作預設不逾時；完成時清掉逾時計時器', async () => {
+  const d = deferred()
+  const p = trainLoading(() => d.promise)
+  mock.timers.tick(TRAIN_LOADING_TIMEOUT_MS * 2)
+  assert.equal(state.stage, 2)
+  d.resolve(1)
+  assert.equal(await p, 1)
+  const e = deferred()
+  const q = trainLoading(() => e.promise, { cancelable: false })
+  e.resolve(2)
+  assert.equal(await q, 2)
+  mock.timers.tick(TRAIN_LOADING_TIMEOUT_MS)
+  assert.equal(state.stage, 0)
+})
+
+test('下載失敗提示：重試先關提示再執行；開始新的載入時自動關掉', async () => {
+  let n = 0
+  trainLoadingReportFail(() => n++)
+  assert.equal(fail.show, true)
+  trainLoadingRetry()
+  assert.equal(fail.show, false)
+  assert.equal(n, 1)
+  trainLoadingReportFail(null)
+  const d = deferred()
+  const p = trainLoading(() => d.promise)
+  assert.equal(fail.show, false)
+  d.resolve(0)
+  await p
+  trainLoadingReportFail()
+  trainLoadingDismissFail()
+  assert.equal(fail.show, false)
 })

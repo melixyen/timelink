@@ -437,6 +437,7 @@
   "common.cancel": "取消",
   "common.loadNetworkHint": "网络有问题，如果持续发生请刷新页面",
   "common.loadFailed": "加载失败：{msg}",
+  "common.chunkFailed": "页面或语言包下载失败，请检查网络后重试",
   "common.notFound": "找不到资料",
   "station.allLines": "全部线路",
   "station.backToAll": "← 全部车站",

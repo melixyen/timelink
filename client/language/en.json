@@ -437,6 +437,7 @@
   "common.cancel": "Cancel",
   "common.loadNetworkHint": "Network problem. If this keeps happening, please refresh the page.",
   "common.loadFailed": "Failed to load: {msg}",
+  "common.chunkFailed": "Could not download this page or language. Check your connection and try again.",
   "common.notFound": "No data found",
   "station.allLines": "All lines",
   "station.backToAll": "← All stations",

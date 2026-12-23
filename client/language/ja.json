@@ -437,6 +437,7 @@
   "common.cancel": "キャンセル",
   "common.loadNetworkHint": "ネットワークに問題があります。続く場合はページを再読み込みしてください。",
   "common.loadFailed": "読み込みに失敗しました：{msg}",
+  "common.chunkFailed": "ページまたは言語データを読み込めませんでした。接続を確認して再試行してください。",
   "common.notFound": "データが見つかりません",
   "station.allLines": "すべての路線",
   "station.backToAll": "← すべての駅",

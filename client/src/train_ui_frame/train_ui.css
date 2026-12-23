@@ -1502,6 +1502,33 @@
   gap: var(--train-ui-gap);
 }
 
+/* 下載失敗提示：畫面下方置中，不擋其他操作 */
+.train-loading-fail {
+  position: fixed;
+  left: 50%;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: var(--train-ui-z-index-loading);
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--train-ui-gap);
+  padding: 12px 16px;
+  background: var(--train-ui-bg-color);
+  border-radius: var(--train-ui-radius-large);
+  box-shadow: var(--train-ui-shadow-dark);
+  color: var(--train-ui-text-color-primary);
+  font-size: var(--train-ui-font-size-md);
+  line-height: var(--train-ui-line-height);
+}
+
+.train-loading-fail__text {
+  flex: 1 1 12em;
+}
+
 @keyframes train-loading-fade {
   from { opacity: 0; }
 }

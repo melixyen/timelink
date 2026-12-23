@@ -437,6 +437,7 @@
   "common.cancel": "Cancelar",
   "common.loadNetworkHint": "Hay un problema de red. Si sigue ocurriendo, recarga la página.",
   "common.loadFailed": "No se ha podido cargar: {msg}",
+  "common.chunkFailed": "No se pudo descargar la página o el idioma. Revisa tu conexión e inténtalo de nuevo.",
   "common.notFound": "No se han encontrado datos",
   "station.allLines": "Todas las líneas",
   "station.backToAll": "← Todas las estaciones",

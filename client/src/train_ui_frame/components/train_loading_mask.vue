@@ -5,7 +5,7 @@
  * 第一階段全透明、擋住操作；第二階段半透明灰底＋旋轉圖示，點一下出現確認框（遮罩上的 DOM）；
  * 不能取消的工作（trainLoading 的 cancelable: false）點一下只出現提示，遮罩不能關。
  * 文字由 props 傳入（元件庫不依賴 i18n）：text＝轉圈旁的文字、question＝確認框問題、okLabel＝確定取消等待、cancelLabel＝繼續等、
- * notice＝不能取消時的提示
+ * notice＝不能取消時的提示、failText／retryLabel／closeLabel＝下載失敗提示（trainLoadingReportFail 打開，畫面下方，不擋操作）
  */
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import TrainIcon from './train_icon.vue'
@@ -14,8 +14,11 @@ import {
   trainLoadingAskCancel,
   trainLoadingCancel,
   trainLoadingClaimHost,
+  trainLoadingDismissFail,
+  trainLoadingFail as fail,
   trainLoadingKeepWaiting,
   trainLoadingReleaseHost,
+  trainLoadingRetry,
   trainLoadingState as state,
 } from '../loading'
 import { trainUid } from '../utils'
@@ -26,6 +29,9 @@ defineProps({
   okLabel: { type: String, default: 'OK' },
   cancelLabel: { type: String, default: 'Cancel' },
   notice: { type: String, default: 'Network problem. If this keeps happening, please refresh the page.' },
+  failText: { type: String, default: 'Could not load. Check your connection and try again.' },
+  retryLabel: { type: String, default: 'Retry' },
+  closeLabel: { type: String, default: 'Close' },
 })
 
 const owner = ref(false)
@@ -101,6 +107,11 @@ onBeforeUnmount(() => {
           <TrainButton ref="okBtn" type="primary" @click="trainLoadingCancel">{{ okLabel }}</TrainButton>
         </div>
       </div>
+    </div>
+    <div v-if="fail.show && !state.stage" class="train-loading-fail" role="alert">
+      <span class="train-loading-fail__text">{{ failText }}</span>
+      <TrainButton v-if="fail.retry" type="primary" size="small" @click="trainLoadingRetry">{{ retryLabel }}</TrainButton>
+      <TrainButton size="small" @click="trainLoadingDismissFail">{{ closeLabel }}</TrainButton>
     </div>
   </Teleport>
 </template>

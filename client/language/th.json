@@ -437,6 +437,7 @@
   "common.cancel": "ยกเลิก",
   "common.loadNetworkHint": "มีปัญหาเครือข่าย หากยังเกิดขึ้นอยู่ โปรดรีเฟรชหน้า",
   "common.loadFailed": "โหลดไม่สำเร็จ: {msg}",
+  "common.chunkFailed": "ดาวน์โหลดหน้าหรือภาษาไม่สำเร็จ โปรดตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง",
   "common.notFound": "ไม่พบข้อมูล",
   "station.allLines": "ทุกเส้นทาง",
   "station.backToAll": "← ทุกสถานี",
