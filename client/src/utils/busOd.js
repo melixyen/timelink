@@ -90,11 +90,11 @@ export function odRouteText(j, name = (o) => o?.Zh_tw || '') {
 }
 
 /** 全票合計的顯示：{ text: '$30'|'$230 起'|'', missing: 有段查不到 } */
-export function odFareTotal(j) {
+export function odFareTotal(j, fmt = (n) => `$${n}`) {
   const f = j?.Fare
   if (!f?.Segments?.length) return { text: '', missing: false }
   if (typeof f.Total !== 'number') return { text: '', missing: true }
-  return { text: `$${f.Total}${f.TotalVaries ? '+' : ''}`, missing: false, varies: !!f.TotalVaries, value: f.Total }
+  return { text: `${fmt(f.Total)}${f.TotalVaries ? '+' : ''}`, missing: false, varies: !!f.TotalVaries, value: f.Total }
 }
 
 /** 單段票價：{ price: 數字|null, prices: [..]|null, noSale } */

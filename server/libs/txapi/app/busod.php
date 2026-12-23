@@ -567,6 +567,9 @@ function appBusOdPlan(array $O, array $D, $limit)
                     continue;
                 }
                 $walkX = $r1['stop_uid'] === $r2['stop_uid'] ? 0 : appBusOdDist($r1, $r2);
+                if (!is_finite($walkX)) {
+                    continue; // 轉乘點缺座標，算不出步行距離
+                }
                 $ow = $O['stops'][$L1['end']]['walk'];
                 $dw = $D['stops'][$L2['end']]['walk'];
                 $m1 = $rideMin($s1['cum'], $s1['n'], $rt1['scope']);

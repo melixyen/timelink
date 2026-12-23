@@ -51,18 +51,25 @@ const days = computed(() =>
 
 const isToday = computed(() => props.date === props.today)
 const rows = computed(() => (props.table ? hourRows(props.table.trips, props.table.start) : []))
-/** 今天的下一班（營運日順序裡，現在之後的第一班） */
-const nextKey = computed(() => {
-  if (!isToday.value || props.nowMinute === null || !props.table) return ''
+/**
+ * 現在在營運日順序裡的分鐘。營運日起點之前（dayMin 會 +1440）若已沒有前一營運日的末班車，
+ * 就是今天首班之前：改用起點，下一班是第一班、目前小時停在表頭
+ */
+const nowDay = computed(() => {
+  if (!isToday.value || props.nowMinute === null || !props.table) return null
   const start = props.table.start
   const now = dayMin(props.nowMinute, start)
-  const hit = props.table.trips.find((x) => dayMin(shownMinute(x), start) >= now)
+  if (now < 1440) return now
+  return props.table.trips.some((x) => dayMin(shownMinute(x), start) >= now) ? now : start
+})
+/** 今天的下一班（營運日順序裡，現在之後的第一班） */
+const nextKey = computed(() => {
+  const now = nowDay.value
+  if (now === null) return ''
+  const hit = props.table.trips.find((x) => dayMin(shownMinute(x), props.table.start) >= now)
   return hit ? tripKey(hit) : ''
 })
-const nowRow = computed(() => {
-  if (!isToday.value || props.nowMinute === null || !props.table) return null
-  return Math.floor(dayMin(props.nowMinute, props.table.start) / 60)
-})
+const nowRow = computed(() => (nowDay.value === null ? null : Math.floor(nowDay.value / 60)))
 
 function headway(f) {
   const a = f.MinHeadwayMins

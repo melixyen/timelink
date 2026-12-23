@@ -12,6 +12,7 @@ import { RouterLink } from 'vue-router'
 import V3Icon from '@/components/V3Icon.vue'
 import { busName, useBusStore } from '@/stores/bus'
 import { odFareTotal, odLegFare, odLegRoute, odServiceText } from '@/utils/busOd'
+import { formatFare } from '@/utils/format'
 
 const props = defineProps({
   journey: { type: Object, required: true },
@@ -21,7 +22,7 @@ const props = defineProps({
 const { t } = useI18n()
 const bus = useBusStore()
 
-const total = computed(() => odFareTotal(props.journey))
+const total = computed(() => odFareTotal(props.journey, formatFare))
 const kindText = computed(() => (props.journey.Kind === 'direct' ? t('bus.od.direct') : t('bus.od.transferN', { n: props.journey.Transfers || 1 })))
 
 /** 卡片的列：stop（站）、ride（乘車段）、walk（步行）；換車的站只出現一次 */
@@ -46,7 +47,7 @@ function fareText(leg) {
   const f = odLegFare(props.journey, leg)
   if (f.noSale) return t('bus.fare.noSale')
   if (f.price === null) return t('bus.fare.none')
-  return f.prices ? f.prices.map((p) => `$${p}`).join('／') : `$${f.price}`
+  return f.prices ? f.prices.map((p) => formatFare(p)).join('／') : formatFare(f.price)
 }
 function altList(leg) {
   return leg.Alternatives || []

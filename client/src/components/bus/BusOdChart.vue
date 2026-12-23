@@ -8,6 +8,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { busName } from '@/stores/bus'
 import { odChartBlocks, odFareTotal } from '@/utils/busOd'
+import { formatFare } from '@/utils/format'
 
 const props = defineProps({
   journeys: { type: Array, default: () => [] },
@@ -24,7 +25,7 @@ const cols = computed(() => {
   const scale = MAX_H / maxMin
   return list.map((c) => ({
     ...c,
-    fare: odFareTotal(c.j),
+    fare: odFareTotal(c.j, (n) => formatFare(n, { narrow: true })),
     blocks: c.blocks.map((b) => ({ ...b, h: Math.max(MIN_BLOCK, Math.round(b.minutes * scale)) })),
   }))
 })

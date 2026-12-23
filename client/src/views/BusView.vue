@@ -13,7 +13,8 @@ import BusHome from '@/views/bus/BusHome.vue'
 import { loadBusRouteView, loadBusStopView } from '@/views/bus/busPages'
 import { useBusStore } from '@/stores/bus'
 
-// 路線頁、站牌頁各自一個 chunk：router 換頁前已等它載完（busPages.js），這裡只是取用。KeepAlive 依載入後的元件名稱比對
+// 路線頁、站牌頁各自一個 chunk：router 換頁前已等它載完（busPages.js），這裡只是取用。
+// KeepAlive 不用 include：非同步元件第一次 render 時還沒解析出名稱，include 比對不到會直接卸載；裡面只放路線頁，用 :key 區分
 const BusRouteView = defineAsyncComponent(loadBusRouteView)
 const BusStopView = defineAsyncComponent(loadBusStopView)
 
@@ -67,7 +68,7 @@ watch(
   <div class="bus-shell">
     <BusHome v-show="!kind" :active="!kind" />
     <!-- 路線頁用 KeepAlive 保留（每條路線一份，最多 5 條）：進站牌頁時暫停，回上一頁是同一頁、同一張地圖 -->
-    <KeepAlive :max="5" include="BusRouteView">
+    <KeepAlive :max="5">
       <BusRouteView v-if="kind === 'route'" :key="id" :route-uid="id" />
     </KeepAlive>
     <BusStopView v-if="kind === 'stop'" :key="id" :stop-uid="id" />

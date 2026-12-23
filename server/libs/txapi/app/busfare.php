@@ -651,6 +651,9 @@ function appPublicBusFareFrom()
     $from = strtoupper(appParamRequired('from', '上車站牌 StopUID'));
     $db = appBusDb();
     $route = $db->row('SELECT * FROM route WHERE route_uid = ?', [$routeUid]);
+    if (!$route) {
+        appFail(40020, ['param' => 'subroute', 'detail' => '離線資料裡沒有這個子路線所屬的路線']);
+    }
     $variants = appBusFareVariants($sub, $dir);
     $vParam = appParam('variant');
     $seqParam = appParam('seq');
@@ -660,18 +663,26 @@ function appPublicBusFareFrom()
     if ($seqParam !== null && !preg_match('/^\d+$/', $seqParam)) {
         appFail(40020, ['param' => 'seq', 'detail' => '站序要是正整數']);
     }
-    // 上車點：指定變體（沒指定時第一個有上車站的變體），指定站序（沒指定時第一次出現）
+    // 上車點：指定變體（沒指定時第一個含有這個站、且可上車的變體），指定站序（沒指定時第一次出現）；只可下車（-1）的站位不能當上車點
     $board = null;
+    $alightOnly = false;
     foreach ($variants as $vi => $v) {
         if ($vParam !== null && $vi !== (int) $vParam) {
             continue;
         }
         foreach ($v['seq'] as $i => $x) {
             if ($x[1] === $from && ($seqParam === null || (int) $x[0] === (int) $seqParam)) {
+                if ((int) ($x[2] ?? 0) === -1) {
+                    $alightOnly = true;
+                    continue;
+                }
                 $board = [$vi, $i];
                 break 2;
             }
         }
+    }
+    if ($board === null && $alightOnly) {
+        appFail(40020, ['param' => 'from', 'detail' => '上車站在這個子路線只可下車']);
     }
     if ($board === null) {
         appFail(40020, ['param' => 'from', 'detail' => '上車站要在這個子路線（方向 ' . $dir . ($vParam !== null ? '、變體 ' . $vParam : '')
@@ -690,8 +701,8 @@ function appPublicBusFareFrom()
     $firstNotOk = null;
     foreach ($later as $x) {
         $toSeq = (int) $x[0];
-        if ($toSeq <= $fromSeq) {
-            continue;
+        if ($toSeq <= $fromSeq || (int) ($x[2] ?? 0) === 1) {
+            continue; // 只可上車的站不能在這裡下車，不列價格
         }
         $c = ['sub' => $sub, 'dir' => $dir, 'scope' => $route['scope'], 'text' => $text, 'variants' => $variants, 'names' => $names,
               'loc' => ['from' => [$vi, $fromSeq], 'to' => [$vi, $toSeq]], 'fromStop' => $stops[$from] ?? ['stop_id' => null],

@@ -245,6 +245,7 @@ const stops = computed(() => cur.value?.Stops || [])
 const fareIdx = computed(() => (hl.value ? stops.value.findIndex((s) => s.StopUID === hl.value) : -1))
 const fareParams = computed(() => {
   if (!cur.value || fareIdx.value < 0 || fareIdx.value >= stops.value.length - 1) return null
+  if (stops.value[fareIdx.value].StopBoarding === -1) return null // 只可下車的站不能當上車站
   return {
     subroute: cur.value.SubRouteUID,
     direction: cur.value.Direction,
