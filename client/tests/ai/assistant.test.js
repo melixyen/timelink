@@ -4,10 +4,14 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { normalizeSteps } from '@/ai/steps'
+import { readdirSync, readFileSync } from 'node:fs'
+import { METHODS, normalizeSteps, savedStep } from '@/ai/steps'
 import { createSseParser, sseFetch } from '@/ai/sse'
 import { backToDraft, takeBatch } from '@/ai/queue'
+import { waitTurn } from '@/ai/wait'
 import { createAiClient } from '@/ai/client'
+import { api } from '@/api/txapi'
+import { config } from '@/config'
 import { planHref, planStep, railValues } from '@/ai/plan'
 import { positionInText } from '@/ai/resolve'
 import { buildState, dateOf, resultRows } from '@/ai/state'
@@ -93,14 +97,15 @@ test('軌道：研究模式的時段上限、跨午夜', () => {
   assert.deepEqual([n.start, n.end], ['23:00', '01:00'])
 })
 
-test('軌道：缺一端只填表單，不拿預設站去查；填好等用戶按也一樣', async () => {
-  for (const params of [{ to: '台中', submit: true }, { from: '台北', to: '台中', submit: false }]) {
+test('軌道：說只要填表單、或只說了起點時，填好等用戶按', async () => {
+  for (const params of [{ to: '台中', submit: false }, { from: '台北', to: '台中', submit: false }]) {
     const p = await planStep(step('rail_search', params), env())
     assert.deepEqual(route(p).query, {})
     assert.equal(p.effects[0].type, 'railForm')
     assert.equal(p.effects[0].values.to, 'TRA-3300')
     assert.ok(p.effects.some((e) => e.type === 'highlight'))
   }
+  assert.equal((await planStep(step('rail_search', { from: '台中', submit: true }), env())).effects[0].values.from, 'TRA-3300')
 })
 
 test('軌道：接著改條件時沿用畫面上的條件；回程對調', async () => {
@@ -156,6 +161,9 @@ test('公車起訖：同名地點挑兩端最近的；一端找不到仍帶入�
 test('畫面狀態：沒查過不送預設站，查過才送條件與結果', () => {
   const base = { page: 'search', lang: 'ja', browserLang: 'en-US', form: FORM, journeys: [], stationZh: (u) => u, bus: {}, now: NOW }
   assert.deepEqual(buildState({ ...base, searched: false, chosen: false }), { page: '軌道查詢', lang: 'ja', browser_lang: 'en-US' })
+  // 只有到站是用戶說的：起站是預設站，不能送，LLM 會當成要從那裡出發
+  const half = buildState({ ...base, searched: false, chosen: { from: false, to: true } })
+  assert.deepEqual(['rail_from' in half && half.rail_from !== undefined, !!half.rail_to], [false, true])
   const s = buildState({ ...base, searched: true })
   assert.equal(s.rail_date, '2026-12-23')
   assert.equal(s.rail_from, 'TRA-1000')
@@ -272,6 +280,69 @@ test('地標：只填表單、看一段時段時，用查到的下車站，換�
   // 那個時刻沒有班次，還是知道要坐到哪一站
   assert.equal((await ask('rail_search', { from: '台北', place: '佛光山', submit: false }, { Reason: 'noPlan', Goals: [ZUOYING_GOAL] }))[0].effects[0].values.to, 'THSR-1070')
   assert.equal((await ask('rail_search', { from: '台北', place: '洞穴', submit: false }, { Reason: 'placeNotFound', Missing: 'to' }))[0].error.name, '洞穴')
+})
+
+test('沒說起點：先問能不能用目前的位置，不拿表單的預設站去查', async () => {
+  const never = { position: null, tripPlan: async () => assert.fail('不該查') }
+  const wants = async (params, o = {}) => (await planStep(step('rail_search', params), env({ ...never, ...o }))).ask
+  assert.deepEqual(await wants({ to: '台中', time: '09:00', submit: true }), { key: 'locate', step: step('trip_plan', { to: '台中', time: '09:00' }) })
+  assert.equal((await wants({ place: '佛光山' })).step.method, 'trip_plan')
+  // 只填表單、看一段時段：也要先知道從哪裡出發，才挑得出下車的車站
+  const fill = { place: '佛光山', submit: false }
+  assert.deepEqual(await wants(fill), { key: 'locate', step: step('rail_search', fill) })
+  assert.equal((await wants({ place: '佛光山', mode: 'research', time: '08:00', end: '10:00' })).key, 'locate')
+  const data = { Cards: [railCard({ Goal: ZUOYING_GOAL })] }
+  assert.deepEqual((await ask('rail_search', fill, data))[1], [{ from_lat: 25.0136, from_lon: 121.4628, to_place: '佛光山' }])
+  // 起站是用戶在表單選過的就用那一站
+  assert.deepEqual((await ask('rail_search', { place: '佛光山' }, data, { position: null, fromChosen: true }))[1], [{ from: FORM.from, to_place: '佛光山' }])
+  assert.deepEqual((await ask('rail_search', fill, data, { position: null, fromChosen: true }))[1], [{ from: FORM.from, to_place: '佛光山' }])
+  // 只要填表單、目的地是車站：照填，不必有起點
+  assert.equal((await planStep(step('rail_search', { to: '台中', submit: false }), env(never))).ask, undefined)
+})
+
+test('等一下再試：後端說要等而且等得起就等，其他錯誤不自動重試', async () => {
+  const fail = (status, retryAfter) => Object.assign(new Error('x'), { status, payload: { retryAfter } })
+  const run = async (errors, o = {}) => {
+    const slept = []
+    let n = 0
+    const r = await waitTurn(async () => { n += 1; if (errors.length) throw errors.shift(); return 'ok' }, { sleep: async (ms) => slept.push(ms), ...o }).catch((e) => e.status)
+    return [r, n, slept]
+  }
+  assert.deepEqual(await run([fail(429, 3), fail(429, 3)]), ['ok', 3, [3000, 3000]])
+  assert.deepEqual(await run([fail(429, 40)]), [429, 1, []])
+  assert.deepEqual(await run([fail(503, 3)]), [503, 1, []])
+  assert.deepEqual(await run([fail(0)]), [0, 1, []])
+  assert.deepEqual(await run(Array.from({ length: 9 }, () => fail(429, 4))), [429, 4, [4000, 4000, 4000]])
+  assert.deepEqual(await run([fail(429, 3)], { stopped: () => true }), [429, 1, []])
+})
+
+test('方案查詢失敗時不自動重打，其他查詢照舊重試', async () => {
+  const old = globalThis.fetch
+  let n = 0
+  config.apiTimeout = 5000
+  globalThis.fetch = async () => (n++, new Response('{"ok":false,"errorCode":50324,"errorMsg":"x"}', { status: 503 }))
+  try {
+    await assert.rejects(api.tripPlan({ to: 'X1' }), (e) => e.code === 50324)
+    assert.equal(n, 1)
+    n = 0
+    await assert.rejects(api.stations())
+    assert.equal(n, 3)
+  } finally {
+    globalThis.fetch = old
+  }
+})
+
+test('舊版網頁存的位置按鈕：換成現在的指令，看不懂的不留', () => {
+  assert.deepEqual(savedStep({ method: 'old_name', params: { from: '@here', to: '台中', evil: 1 } }), step('trip_plan', { from: '@here', to: '台中' }))
+  assert.deepEqual(savedStep(step('rail_search', { to: '台中' })), step('rail_search', { to: '台中' }))
+  assert.deepEqual([savedStep({ method: 'old_name', params: {} }), savedStep(null), savedStep('x')], [null, null, null])
+})
+
+test('提示文件：沒有舊的 plans 指令，寫到的指令都存在', () => {
+  const dir = new URL('../../../server/libs/txapi/ai/prompt/', import.meta.url)
+  const all = readdirSync(dir).map((f) => readFileSync(new URL(f, dir), 'utf8')).join('\n') + readFileSync(new URL('../../../server/agent/skills/ai-assistant/SKILL.md', import.meta.url), 'utf8')
+  assert.doesNotMatch(all, /\bplans\b/)
+  for (const [, m] of all.matchAll(/"method":\s*"(\w+)"/g)) assert.ok(METHODS.includes(m), m)
 })
 
 test('排隊：放得下的合併成一次，放不下的留到下一次，不會截斷', () => {

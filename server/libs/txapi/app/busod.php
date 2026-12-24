@@ -448,29 +448,25 @@ function appBusOdRuns($sub, $dir, $var, $seq, DateTimeInterface $date)
             $last = $s;
         }
         $lag = (int) round($lag);
+        $trips = $db->all('SELECT variant, service_id, dep a, dep b, offset_id FROM trip WHERE subroute_uid = ? AND direction = ?
+                           UNION ALL SELECT variant, service_id, start_min, end_min, NULL FROM freq WHERE subroute_uid = ? AND direction = ?', array_merge($at, $at));
         $offsets = [];
-        $rows = [];
-        foreach ($db->all('SELECT variant, service_id, dep a, dep b, offset_id FROM trip WHERE subroute_uid = ? AND direction = ?
-                           UNION ALL SELECT variant, service_id, start_min, end_min, NULL FROM freq WHERE subroute_uid = ? AND direction = ?', array_merge($at, $at)) as $t) {
-            $o = $t['offset_id'];
-            if ($o !== null && !array_key_exists($o, $offsets)) {
-                $offsets[$o] = null;
-                foreach ((array) json_decode((string) ($db->row('SELECT stops FROM trip_offset WHERE offset_id = ?', [$o])['stops'] ?? ''), true) as $p) {
-                    if ($p[0] === (int) $seq) {
-                        $offsets[$o] = $p[2] ?? $p[1];
-                        break;
-                    }
+        foreach ($db->allIn('SELECT * FROM trip_offset WHERE offset_id IN ({in})', array_filter(array_column($trips, 'offset_id'), 'strlen')) as $o) {
+            foreach ((array) json_decode($o['stops'], true) as $p) {
+                if ($p[0] === (int) $seq) {
+                    $offsets[$o['offset_id']] = $p[2] ?? $p[1];
+                    break;
                 }
             }
-            $m = $offsets[$o] ?? $lag;
+        }
+        $rows = [];
+        foreach ($trips as $t) {
+            $m = $offsets[$t['offset_id'] ?? ''] ?? $lag;
             $rows[(int) $t['variant']][] = [$t['service_id'], (int) $t['a'] + $m, (int) $t['b'] + $m];
         }
         // 這個變體沒有自己的班表時，用同一條子路線的
         $rows = $rows[(int) $var] ?? array_merge([], ...array_values($rows));
-        $svc = [];
-        foreach (array_unique(array_column($rows, 0)) as $id) {
-            $svc[$id] = $db->row('SELECT * FROM service WHERE service_id = ?', [$id]);
-        }
+        $svc = appBusServices($db, array_column($rows, 0));
         $span = function ($a, $b) use ($info, $lag) {
             $x = appBusClockMin($info[$a] ?? null);
             $y = appBusClockMin($info[$b] ?? null);
@@ -487,7 +483,7 @@ function appBusOdRuns($sub, $dir, $var, $seq, DateTimeInterface $date)
     }
     $out = [];
     foreach ($line['rows'] as $r) {
-        $s = $line['svc'][$r[0]];
+        $s = $line['svc'][$r[0]] ?? null;
         if (!$s || $s['weekmask'] === null && $s['special'] === null || appBusServiceOn($s, $week, $ymd)) {
             $out[] = [$r[1], $r[2]];
         }

@@ -2,12 +2,13 @@ import { computed, nextTick, ref, shallowRef } from 'vue'
 import { defineStore } from 'pinia'
 import { api } from '@/api/txapi'
 import { createAiClient } from '@/ai/client'
-import { normalizeSteps } from '@/ai/steps'
+import { normalizeSteps, savedStep } from '@/ai/steps'
 import { planHref, planStep } from '@/ai/plan'
 import { buildState } from '@/ai/state'
 import { formatPosition, nameOf, positionInText } from '@/ai/resolve'
 import { cardText, cardView, distanceText, onwardText } from '@/ai/cards'
 import { backToDraft, takeBatch } from '@/ai/queue'
+import { waitTurn } from '@/ai/wait'
 import { config } from '@/config'
 import { i18n, setLocale, t } from '@/i18n'
 import router from '@/router'
@@ -35,10 +36,22 @@ const RESULT_TIMEOUT = 30000
 /** 對話裡的座標多久之後就不算「現在的位置」，要再問一次 */
 const POSITION_KEEP = 30 * 60000
 
+/** 重新整理後的對話：進行到一半的定位可以再按；按鈕要做的指令可能是舊版網頁存的，換成現在的寫法，看不懂的就不留按鈕 */
+function restored(m) {
+  const out = { ...m }
+  if (m.ask) {
+    const step = savedStep(m.ask.step)
+    out.ask = step ? { ...m.ask, step, state: m.ask.state === 'busy' ? '' : m.ask.state } : null
+  }
+  if (m.again?.then) out.again = { ...m.again, then: savedStep(m.again.then) }
+  if (m.redo) out.redo = { ...m.redo, steps: normalizeSteps(m.redo.steps) }
+  return out
+}
+
 function loadMessages() {
   try {
     const list = JSON.parse(sessionStorage.getItem(STORAGE_KEY) || '[]')
-    return Array.isArray(list) ? list.filter((m) => m && typeof m.text === 'string' && ['user', 'assistant', 'error'].includes(m.role)).map((m) => (m.ask?.state === 'busy' ? { ...m, ask: { ...m.ask, state: '' } } : m)) : []
+    return Array.isArray(list) ? list.filter((m) => m && typeof m.text === 'string' && ['user', 'assistant', 'error'].includes(m.role)).map(restored) : []
   } catch {
     return []
   }
@@ -147,7 +160,7 @@ export const useAssistantStore = defineStore('assistant', () => {
       browserLang: (navigator.languages?.length ? navigator.languages : [navigator.language]).slice(0, 3).join(', '),
       form: search.form,
       searched: search.searched,
-      chosen: search.form.from !== config.defaultFromStation || search.form.to !== config.defaultToStation,
+      chosen: { from: search.form.from !== config.defaultFromStation, to: search.form.to !== config.defaultToStation },
       journeys: search.visibleJourneys,
       stationZh,
       bus: b,
@@ -171,11 +184,12 @@ export const useAssistantStore = defineStore('assistant', () => {
     })
   }
 
-  const env = (text) => ({
+  const env = (text, now) => ({
     now: new Date(),
     text,
     form: { ...search.form },
     searched: search.searched,
+    fromChosen: search.form.from !== config.defaultFromStation,
     hasBus: hasTransport('bus'),
     maxRange: config.maxRangeMinutes,
     stations: async () => {
@@ -189,7 +203,7 @@ export const useAssistantStore = defineStore('assistant', () => {
     routeUid: router.currentRoute.value.params.kind === 'route' ? String(router.currentRoute.value.params.id || '').toUpperCase() : '',
     position: lastPosition(),
     nearestMax: Number(info.value?.NearestMax) || 10000,
-    tripPlan: async (params) => (await api.tripPlan(params)).data,
+    tripPlan: async (params) => (await waitTurn(() => api.tripPlan(params), { stopped: () => now.stopped })).data,
   })
 
   // ---------------------------------------------------------------- 執行
@@ -272,7 +286,7 @@ export const useAssistantStore = defineStore('assistant', () => {
     const out = { text: reply, done: [], choices: [], href: '', options: [], cards: [], notes: [], ask: null }
     let failed = ''
     for (const step of steps) {
-      const plan = await planStep(step, env(input))
+      const plan = await planStep(step, env(input, now))
       if (now.stopped) break
       if (plan.effects.length) {
         await perform(plan.effects, now)
@@ -350,12 +364,22 @@ export const useAssistantStore = defineStore('assistant', () => {
       // 用戶已經給了位置，LLM 這次卻沒有要查：照剛才那個指令做，不讓用戶白按
       const p = then?.params
       if ((p?.to || p?.place) && !steps.some((s) => ['trip_plan', 'rail_search', 'bus_od'].includes(s.method))) steps = [then]
-      const out = await runSteps(steps, res.reply, text, now)
+      return await act({ steps, reply: res.reply, text }, now)
+    } catch (e) {
+      if (!now.stopped) add({ role: 'error', text: apiErrorText(e), retry: text, again: { auto, then } })
+      return false
+    }
+  }
+
+  /** 做指令、把結果放進聊天室。查詢失敗時 LLM 已經回答過了，重試只重做指令（redo），不必再問它一次 */
+  async function act(redo, now) {
+    try {
+      const out = await runSteps(redo.steps, redo.reply, redo.text, now)
       if (now.stopped) return false
       add({ role: 'assistant', text: out.text || t('ai.empty'), done: out.done, choices: out.choices, options: out.options, cards: out.cards, notes: out.notes, ask: out.ask })
       return true
     } catch (e) {
-      if (!now.stopped) add({ role: 'error', text: apiErrorText(e), retry: text, again: { auto, then } })
+      if (!now.stopped) add({ role: 'error', text: apiErrorText(e), retry: redo.text, redo })
       return false
     }
   }
@@ -386,9 +410,25 @@ export const useAssistantStore = defineStore('assistant', () => {
   function retry(m) {
     if (sending.value) return
     const i = messages.value.findIndex((x) => x.id === m.id)
+    if (m.redo?.steps.length) {
+      messages.value.splice(i, i >= 0 ? 1 : 0)
+      redoSteps(m.redo, messages.value[i - 1]?.id || 0)
+      return
+    }
     const both = m.role === 'error' && messages.value[i - 1]?.role === 'user'
     if (i >= 0) messages.value.splice(both ? i - 1 : i, both ? 2 : 1)
     send(m.retry || m.text, m.again)
+  }
+  async function redoSteps(redo, id) {
+    const now = { stopped: false, id }
+    run = now
+    sending.value = true
+    await act(redo, now)
+    if (now.stopped) return
+    sending.value = false
+    // 重做時用戶又說了別的
+    const one = takeBatch(waiting.value, maxLength.value)
+    if (one) send(one.text, one)
   }
   /** 按了「取得所在位置」：瀏覽器問過用戶、拿到座標後，替用戶把座標送出去 */
   async function shareLocation(m) {

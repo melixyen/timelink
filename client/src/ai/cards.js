@@ -43,6 +43,13 @@ export function onwardText(goal) {
   return t('ai.plan.on.far', { name, place: goal.Place, dist: distanceText(goal.Meters) })
 }
 
+/** 公車的目的地是地標時：在哪個站牌下車（站名裡就有那個地標時不必再說在附近） */
+function alightText(ride, place) {
+  const name = place && busName(ride?.To?.StopName)
+  if (!name) return ''
+  return zhName({ StationName: ride.To.StopName }).includes(place.replace(/臺/g, '台')) ? t('ai.plan.on.at', { name }) : t('ai.plan.on.stop', { name, place })
+}
+
 /** 起點是地標時：怎麼到上車的車站 */
 function beforeText(start) {
   if (!start.Place) return ''
@@ -85,6 +92,7 @@ function railView(c) {
     main: `${at(train.from, train.est.dep)} → ${at(train.to, train.est.arr)}`,
     facts: [duration(train.minutes), money(c.Journey.Fare), train.est.dep ? t('ai.plan.est.both') : train.est.arr ? t('ai.plan.est.arr') : ''].filter(Boolean),
     tags: c.Tags.slice(0, 2).map((x) => t(`journey.tag.${x}`)),
+    unsure: c.Uncertain?.length > 0,
   }
 }
 
@@ -100,11 +108,12 @@ function busView(c) {
     dist: c.mine ? distanceText(walk) : '',
     way: wayText(line, line, rides.slice(0, -1).map((l) => busName(l.To?.StopName))),
     before: '',
-    onward: '',
+    onward: alightText(rides.at(-1), c.toPlace),
     lead: t('ai.plan.est.bus'),
     main: t('bus.od.aboutMin', { n: j.EstMinutes }),
     facts: [money(j.Fare)].filter(Boolean),
     tags: j.Limited ? [t('bus.od.limited')] : [],
+    unsure: c.Uncertain?.length > 0,
   }
 }
 

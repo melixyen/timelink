@@ -8,7 +8,7 @@ import { i18n } from '@/i18n'
  * - 其他沒有代碼的：後端訊息是英文就直接顯示；只有中文的換成 error.unknown
  */
 const WHAT = { 車站: 'station', 路線: 'line' }
-/** 有次數限制的功能（42904 的 feature）要翻譯的 */
+/** 有次數、同時數限制的功能（42904、42905 的 feature）要翻譯的 */
 const FEATURES = ['plan']
 
 export function apiErrorText(e) {

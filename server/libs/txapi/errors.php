@@ -53,6 +53,8 @@ const APP_ERRORS = [
               'msg' => '登入失敗太多次：同一 IP 15 分鐘內最多 {max} 次，請 {retry} 秒後再試'],
     42904 => ['http' => 429, 'name' => 'RATE_LIMIT_MARK',
               'msg' => '{feature}：同一 IP {seconds} 秒內最多執行 {times} 次，請 {retry} 秒後再試'],
+    42905 => ['http' => 429, 'name' => 'RUNNING',
+              'msg' => '{feature}：同一 IP 的前一個查詢還沒算完，請 {retry} 秒後再試'],
     // 403／502／503：AI 助理（app_ai）
     40304 => ['http' => 403, 'name' => 'AI_ORIGIN_NOT_ALLOWED',
               'msg' => 'AI 助理只提供本站的網頁使用'],
@@ -67,6 +69,10 @@ const APP_ERRORS = [
               'msg' => '離線資料還沒準備好：{detail}'],
     50321 => ['http' => 503, 'name' => 'TRANSPORT_NOT_OPEN',
               'msg' => '{title}的查詢服務還沒開放'],
+    50323 => ['http' => 503, 'name' => 'PLAN_FAILED',
+              'msg' => '方案查詢沒有成功（有些資料暫時查不到），請稍後再試'],
+    50324 => ['http' => 503, 'name' => 'PLAN_TIMEOUT',
+              'msg' => '方案查詢超過 {seconds} 秒還沒算完，請稍後再試，或減少條件'],
 ];
 
 /** 依錯誤代碼回應並結束；$vars 代入訊息的 {名稱}，$extra 併入回應 */

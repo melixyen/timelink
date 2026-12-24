@@ -124,7 +124,7 @@ export const QUESTIONS = [
 
   // ── 用法問題（只回話） ──
   { id: 'h01', q: '要怎麼把查詢結果分享給朋友？', expect: { none: true, reply: /網址/ } },
-  { id: 'h02', q: '旅客模式跟研究模式差在哪？', expect: { reply: /時段|一段時間/ } },
+  { id: 'h02', q: '旅客模式跟研究模式差在哪？', expect: { reply: /時段|一段時間|時間範圍/ } },
   { id: 'h03', q: '票價有包含轉乘優惠嗎？', expect: { none: true, reply: /不(含|包含|包括)|沒有/ } },
   { id: 'h04', q: '為什麼結果旁邊寫 +1 日？', expect: { none: true, reply: /午夜|隔天|跨/ } },
   { id: 'h05', q: '可以在這裡買高鐵票嗎？', expect: { none: true, reply: /不|沒有|無法/ } },

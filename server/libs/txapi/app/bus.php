@@ -258,15 +258,18 @@ function appBusSubRouteSeq($sub, $dir = null)
     return $out;
 }
 
+/** 多個服務日：service_id => 列 */
+function appBusServices($db, array $ids)
+{
+    return array_column($db->allIn('SELECT * FROM service WHERE service_id IN ({in})', $ids), null, 'service_id');
+}
+
 /** 多個 StopUID 的站牌列：stop_uid => 列 */
 function appBusStops(array $uids)
 {
     $out = [];
-    foreach (array_chunk(array_values(array_unique($uids)), 500) as $chunk) {
-        $ph = implode(',', array_fill(0, count($chunk), '?'));
-        foreach (appBusDb()->all('SELECT * FROM stop WHERE stop_uid IN (' . $ph . ')', $chunk) as $s) {
-            $out[$s['stop_uid']] = $s;
-        }
+    foreach (appBusDb()->allIn('SELECT * FROM stop WHERE stop_uid IN ({in})', $uids) as $s) {
+        $out[$s['stop_uid']] = $s;
     }
     return $out;
 }
@@ -517,23 +520,14 @@ function appPublicBusRouteTimetable()
     $subs = $db->all('SELECT * FROM subroute WHERE ' . $where . ' ORDER BY direction, subroute_uid, variant', $args);
     $trips = $db->all('SELECT * FROM trip WHERE ' . $where . ' ORDER BY dep', $args);
     $freqs = $db->all('SELECT * FROM freq WHERE ' . $where . ' ORDER BY start_min', $args);
-    $sids = array_unique(array_merge(array_column($trips, 'service_id'), array_column($freqs, 'service_id')));
-    $svcs = [];
-    foreach (array_chunk(array_values($sids), 500) as $chunk) {
-        foreach ($db->all('SELECT * FROM service WHERE service_id IN (' . implode(',', array_fill(0, count($chunk), '?')) . ')', $chunk) as $s) {
-            $svcs[$s['service_id']] = $s;
-        }
-    }
+    $svcs = appBusServices($db, array_merge(array_column($trips, 'service_id'), array_column($freqs, 'service_id')));
     $on = function ($sid) use ($svcs, $week, $date) {
         return $week === null || (isset($svcs[$sid]) && appBusServiceOn($svcs[$sid], $week, $date));
     };
     // 站間偏移
-    $offIds = array_values(array_unique(array_filter(array_column($trips, 'offset_id'), 'strlen')));
     $offsets = [];
-    foreach (array_chunk($offIds, 500) as $chunk) {
-        foreach ($db->all('SELECT * FROM trip_offset WHERE offset_id IN (' . implode(',', array_fill(0, count($chunk), '?')) . ')', $chunk) as $o) {
-            $offsets[$o['offset_id']] = json_decode($o['stops'], true);
-        }
+    foreach ($db->allIn('SELECT * FROM trip_offset WHERE offset_id IN ({in})', array_filter(array_column($trips, 'offset_id'), 'strlen')) as $o) {
+        $offsets[$o['offset_id']] = json_decode($o['stops'], true);
     }
     // 這站在各變體的站序（同一站出現多次時取第一次）
     $stopSeq = [];

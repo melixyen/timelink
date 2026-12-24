@@ -7,6 +7,7 @@
  *   text           用戶的原句
  *   form           軌道表單目前的值（stores/search.js 的 form）
  *   searched       畫面上有沒有軌道查詢結果
+ *   fromChosen     表單的起站是用戶或助理填過的（不是預設站）
  *   hasBus         公車有沒有開放
  *   maxRange       研究模式最長幾分鐘
  *   stations()     全部軌道車站
@@ -190,9 +191,17 @@ export function railQuery(v) {
   return q
 }
 
+/** 不知道起站：沒說、畫面上沒有查過的結果、表單的起站也沒人選過。這時表單上的是預設站，不能拿來查 */
+const noOrigin = (p, env) => !p.from && !env.searched && !env.fromChosen
+
 async function planRail(p, env) {
+  // 只說要去哪裡：和 ask_location 一樣，先問能不能用目前的位置
+  if ((p.to || p.place) && p.submit !== false && p.mode !== 'research' && noOrigin(p, env)) {
+    const { submit: _a, mode: _b, end: _c, ...trip } = p
+    return planAskLocation(trip, env)
+  }
   // 目的地是地標：直接列方案（查詢頁顯示不出下車後的公車）；只要填表單、看一段時段的班次時，用同一支查詢挑出下車的車站再往下做
-  if (p.place && p.submit !== false && p.mode !== 'research' && (p.from || (env.searched && env.form.mode !== 'research'))) return planTrip(p.from ? p : { ...tripOfForm(env), ...p }, env)
+  if (p.place && p.submit !== false && p.mode !== 'research' && (p.from || !env.searched || env.form.mode !== 'research')) return planTrip(p.from ? p : { ...tripOfForm(env), ...p }, env)
   const from = p.from ? await pickStation(p.from, p.from_system, env) : null
   const end = p.place ? await landmarkGoal(p, from, env) : null
   const to = end ? end.station : p.to ? await pickStation(p.to, p.to_system, env) : null
@@ -391,8 +400,9 @@ async function planBusOd(p, env) {
 
 const isHere = (name) => !name || name === HERE
 
-/** 目前表單的條件 → trip_plan 的參數：用戶只說「改去某地標」時沿用起站和時刻 */
-function tripOfForm({ form, now }) {
+/** 目前表單的條件 → trip_plan 的參數：用戶只說「改去某地標」時沿用起站和時刻；只選了起站、還沒查過時只用起站 */
+function tripOfForm({ form, now, searched }) {
+  if (!searched) return { from: form.from }
   return { from: form.from, date: dateOf(form.week, now), time: form.time, by: form.by, no_hsr: !!(form.extra & 2), no_express: !!(form.extra & 1) }
 }
 
@@ -437,14 +447,14 @@ async function planTrip(p, env) {
     note: data.Cards.some((c) => c.Kind === 'rail') ? guessNote(data.Destination) || guessNote(data.Origin) : null,
     partial: data.Incomplete.length > 0,
     // mine：從用戶的位置出發（卡片寫「離你約…」）；fromName、toName：公車起訖頁要顯示的名稱
-    cards: data.Cards.map((c) => ({ ...c, mine, fromName: mine ? null : data.Origin.Name, toName: data.Destination.Name, open: c.Kind === 'rail' ? { path: '/search', query: railQuery(c.Query) } : { path: '/bus', query: { m: 'od', from: odEnd(c.Query, 'from'), to: odEnd(c.Query, 'to') } } })),
+    cards: data.Cards.map((c) => ({ ...c, mine, fromName: mine ? null : data.Origin.Name, toName: data.Destination.Name, toPlace: data.Destination.Kind === 'place' ? data.Destination.Place : '', open: c.Kind === 'rail' ? { path: '/search', query: railQuery(c.Query) } : { path: '/bus', query: { m: 'od', from: odEnd(c.Query, 'from'), to: odEnd(c.Query, 'to') } } })),
   }
 }
 const odEnd = (q, k) => formatOdEnd({ kind: 'geo', lat: q[`${k}_lat`], lon: q[`${k}_lon`], r: q[`${k}_r`] })
 
-/** 地標 → 填表單要用的下車站：方案裡最合適的那一站 */
+/** 地標 → 填表單要用的下車站：方案裡最合適的那一站。不知道起站時從用戶的位置算，沒有位置就先問 */
 async function landmarkGoal(p, from, env) {
-  const { data, said, error } = await askTrip({ ...p, from: (from || { StationUID: env.form.from }).StationUID, from_system: undefined }, env)
+  const { data, said, error } = await askTrip({ ...p, from: from ? from.StationUID : noOrigin(p, env) ? HERE : env.form.from, from_system: undefined }, env)
   const goal = data.Cards.find((c) => c.Kind === 'rail')?.Goal || data.Goals[0]
   if (!goal) throw new PlanError(error?.key || 'noPlan', error?.name || p.place)
   return { station: goal.Station, note: guessNote(data.Destination) || (goal.Place ? { key: 'goal', goal } : null), moved: !!said && said.StationUID !== goal.Station.StationUID }

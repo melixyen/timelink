@@ -46,6 +46,10 @@ onBeforeUnmount(() => watcher?.disconnect())
           <strong>{{ c.main }}</strong>
           <span>{{ c.facts.join('・') }}</span>
           <span class="ai-card__way"><template v-if="c.before">{{ c.before }}<br /></template>{{ c.way }}<template v-if="c.onward"><br />{{ c.onward }}</template></span>
+          <span v-if="c.unsure" class="ai-card__unsure">
+            <svg viewBox="0 0 20 18" width="17" height="15" aria-hidden="true"><path d="M10 1.2 19 16.8H1Z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" /><path d="M10 6.2v5" stroke="#fff" stroke-width="2" stroke-linecap="round" /><circle cx="10" cy="14.2" r="1.15" fill="#fff" /></svg>
+            {{ t('ai.plan.unsure') }}
+          </span>
           <span class="ai-card__foot">
             <span v-if="c.tags.length" class="ai-card__tags"><i v-for="x in c.tags" :key="x">{{ x }}</i></span>
             <span class="ai-card__go">{{ t('ai.plan.open') }}<V3Icon name="chevr" :size="14" /></span>
@@ -145,6 +149,17 @@ onBeforeUnmount(() => watcher?.disconnect())
 }
 .ai-card__way {
   color: var(--v3-text-2);
+}
+.ai-card__unsure {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  color: #c62828;
+  font-size: 13px;
+}
+.ai-card__unsure svg {
+  flex: none;
+  margin-top: 2px;
 }
 .ai-card__foot {
   display: flex;

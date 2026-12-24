@@ -28,6 +28,8 @@ AssistantChat → stores/assistant.js → ai/client.js（CHANG_JSON SDK，網址
 | 同一 IP 一天最多幾句 | `QUERY_AI_CHAT_DAY_TIMES`，時間窗秒數 `QUERY_AI_CHAT_DAY_SECONDS` |
 | 一句話最多幾個字、帶幾則前面的對話 | `AI_CHAT_MESSAGE_MAX`、`AI_CHAT_HISTORY_MAX` |
 | 同一 IP 短時間最多查幾次方案 | `QUERY_PLAN_IP_TIMES`，時間窗秒數 `QUERY_PLAN_IP_SECONDS`（在「查詢限制」群組） |
+| 同一 IP 同時最多算幾個方案、太忙時請對方等幾秒 | `QUERY_PLAN_IP_RUNNING`、`QUERY_PLAN_RETRY_SECONDS` |
+| 方案最多算幾秒，走路速度、找站的距離、列幾張卡片等 | `APP_PLAN_` 開頭的項目（「方案查詢」群組） |
 | 等 LLM 最多幾秒、連線檢查的結果留幾秒 | `AI_CHAT_TIMEOUT`、`AI_CHAT_HELLO_SECONDS` |
 | 暫時關掉助理 | `AI_CHAT_ENABLED` 設成 `false`（不必清掉金鑰） |
 
@@ -78,6 +80,7 @@ AssistantChat → stores/assistant.js → ai/client.js（CHANG_JSON SDK，網址
 
 - 指令：`ask_location`（要位置）、`trip_plan`（整理方案）、`ask_options`（給 2～6 個可以點的回答）。說明在 `commands.md`
 - **座標由前端從對話裡讀**（`positionInText`），LLM 只寫 `@here`，不讓它抄數字。取到小數 4 位、30 分鐘內有效；一律由用戶按按鈕才定位，不會自己跳授權詢問
+- **沒說起點就先問位置**：表單上的起站是用戶選過的（或已經查過）才能沿用；預設站不能拿來查，也不寫進送給 LLM 的畫面狀態（`plan.js` 的 `noOrigin`、`state.js` 的 `chosen`）
 - 用戶給了位置而 LLM 沒有下查詢指令時，前端照要位置時記下的指令做（`stores/assistant.js` 的 `then`）
 - **一次帶參數到位、一次回結果**：`trip_plan` 把用戶說的條件（起訖、日期、時刻、只要哪種車、偏好、最多轉幾次）寫在同一個指令，前端把站名換成站碼後呼叫一次 `GET /txapi/app_trip/plan`，結果直接變成卡片，不再送回 LLM。
   起點、終點是地標，從用戶的位置出發，要比較各種搭法，或限制轉乘次數時用；站到站、沒有這些需求時用 `rail_search` 帶用戶到查詢頁
@@ -93,9 +96,12 @@ AssistantChat → stores/assistant.js → ai/client.js（CHANG_JSON SDK，網址
 - **用戶明說的條件優先，沒說才用預設**（現在出發、最早到目的地的先列）：
   「幾點前要到」→ `by=arr`（下車後還要的時間先扣掉）；最便宜、少轉乘、車程短 → `prefer`；不搭高鐵、只搭區間車 → `no_hsr`、`no_express`；只搭公車、鐵路、指名高鐵 → `only`
 - **沒開的公車不列**（`plan.php` 的 `appPlanCatch`、`busod.php` 的 `appBusOdRuns`）：每班火車到站後，那天還有沒有接駁公車（從地標出發則是往前看）；主要路線沒開、並列的有開就換成那一條，都沒有就當成沒有公車、只寫距離。
-  判斷順序：這個方向有班表只看班表（含停駛日）→ 沒有班表看首末班 → 都沒有就照列（例如 TDX 沒給班表的哈佛快線）。公車分鐘仍是估計，沒有對到下一班的時刻，班次少的路線實際可能要等很久
+  判斷順序：這個方向有班表只看班表（含停駛日）→ 沒有班表看首末班 → 都沒有就照列（例如 TDX 沒給班表的哈佛快線）。卡片上的公車分鐘只有車程；等車的時間照班表算進排序與接駁，沒有發車時刻的多算 `APP_PLAN_BUS_WAIT` 分
+- **接不上的不列**（`appPlanMeet`）：從地標出發時，公車要在火車開車前到站；「幾點前要到」時，下車後的公車要趕得上。首末班車也一樣：地標的末班車是趕得上最後一班接駁公車的那班火車
+- **不確定就標出來**：方案的 `Uncertain` 不是空的（推估的班次時刻、公車、只知道距離、推測的車站）時，卡片用紅字和驚嘆號三角形寫「實際資料可能與預測結果不同」。走路的時間不算
 - 離最近的車站與站牌都超過 `APP_NEAREST_MAX_METERS`（`libs/config.json`，經 `public_info/init` 的 `Ai.NearestMax` 給前端）→「離任何車站都還很遠」；有站但到不了（離島）→「沒有找到方案」
-- 有一部分沒查成功時照列查到的，並說方案可能不完整（回應的 `Incomplete`）；一個都沒有時當成查詢失敗，不說「沒有方案」
+- 有一部分沒查成功時照列查到的，並說方案可能不完整（回應的 `Incomplete`）；一個都沒有時當成查詢失敗（50323），不說「沒有方案」。查詢都成功、只是沒有方案時是正常結果，不重試
+- 算太久回 50324、同一 IP 前一個還沒算完回 42905。前端（`ai/wait.js`）：後端說等幾秒而且等得起就等完再試，否則說明原因，讓用戶按「重試」；重試只重做指令，不再問 LLM
 
 ## 測試
 

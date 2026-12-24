@@ -56,7 +56,7 @@ function trip($dep, $arr, $fare, array $way = [['TRA-1020', 'TRA-WL', 'TRA-1000'
 function busTrip($min, $transfers, $limited = false, $fare = 15)
 {
     return ['EstMinutes' => $min, 'Transfers' => $transfers, 'Limited' => $limited, 'Fare' => ['Total' => $fare],
-            'Legs' => array_fill(0, $transfers + 1, ['Type' => 'ride', 'RouteName' => ['Zh_tw' => 'R' . $min]])];
+            'Legs' => array_fill(0, $transfers + 1, ['Type' => 'ride', 'RouteName' => ['Zh_tw' => 'R' . $min], 'EstMinutes' => intdiv($min, $transfers + 1)])];
 }
 function stop($distance, $lat = 25.0134, $lon = 121.4628)
 {
@@ -150,16 +150,21 @@ same('沒有方案：已經在目的地附近', plan(['from' => at(null, null, [
 // 查詢失敗和「沒有」是兩回事
 $d = plan([], env(['journeys' => $down, 'nearest' => $give([stop(26)]), 'busPlan' => $give([busTrip(50, 0)])]));
 same('失敗：鐵路查詢失敗但公車有就照列，並標出來', [$kinds($d), $d['Incomplete']], [['bus'], ['rail']]);
-$thrown = false;
-try {
-    plan([], env(['journeys' => $down, 'nearest' => $down]));
-} catch (RuntimeException $e) {
-    $thrown = $e->getMessage() === 'down';
-}
-same('失敗：一個方案都沒有時當成失敗', $thrown, true);
-$n = 0;
-$slow = plan([], env(['until' => microtime(true) - 1, 'journeys' => function () use (&$n) { $n++; return [trip('09:04', '09:14', 22)]; }]));
-same('逾時：先回已經查到的', [$n, count($slow['Cards']), $slow['Incomplete']], [1, 1, ['rail']]);
+$thrown = function ($o, $env) {
+    try {
+        plan($o, $env);
+    } catch (AppPlanFailed | AppPlanTimeout $e) {
+        return get_class($e);
+    }
+    return '';
+};
+same('失敗：一個方案都沒有時當成失敗', $thrown([], env(['journeys' => $down, 'nearest' => $down])), 'AppPlanFailed');
+same('沒有方案：查詢都成功時照常回，不是失敗', [plan([], env())['Reason'], plan([], env())['Incomplete']], ['noPlan', []]);
+$late = ['until' => microtime(true) - 1];
+same('逾時：不回算到一半的，也不再查', $thrown([], env($late + ['journeys' => $never, 'nearest' => $never])), 'AppPlanTimeout');
+same('逾時：找地標也算在內', $thrown(['to' => at(null, '佛光山'), 'only' => 'rail'], env($late + ['stops' => $never])), 'AppPlanTimeout');
+$slow = ['until' => microtime(true) + 0.05, 'stops' => function () { usleep(60000); return []; }];
+same('逾時：查到一半超過', $thrown(['to' => at('TRA-1000', '佛光山'), 'only' => 'rail'], env($slow + ['journeys' => $never])), 'AppPlanTimeout');
 
 $d = plan([], env(['journeys' => function ($v) { return $v['from'] === 'TRA-1020' ? [trip('10:20', '10:50', 22)] : [trip('10:10', '10:40', 40, [['TRTC-BL06', 'TRTC-BL', 'TRTC-BL12']])]; }]));
 same('標籤：最早到的先列；標籤跨車站比，大家都一樣的不標', array_map(function ($c) { return [$c['Station']['StationUID'], $c['Tags']]; }, $d['Cards']), [['TRTC-BL06', ['Fastest']], ['TRA-1020', ['Cheapest']]]);
@@ -254,8 +259,8 @@ $runs = function (array $table) { return function ($ride, $date) use ($table) {
 }; };
 $ride = function ($min, array $alt = []) { return ['Type' => 'ride', 'RouteName' => ['Zh_tw' => 'R' . $min], 'EstMinutes' => $min] + ($alt ? ['Alternatives' => array_map(function ($m) { return ['RouteName' => ['Zh_tw' => 'R' . $m], 'EstMinutes' => $m]; }, $alt)] : []); };
 $busOf = function ($min, array $legs) { return ['EstMinutes' => $min, 'Transfers' => count($legs) - 1, 'Limited' => false, 'Fare' => ['Total' => 15], 'Legs' => $legs]; };
-$day = ['day' => new DateTimeImmutable('2026-12-23'), 'failed' => new ArrayObject()];
-$catch = function ($j, $t, $back, array $table) use ($runs, $day) { $x = appPlanCatch($j, $t, $back, false, $day + ['busRuns' => $runs($table)]); return $x === null ? null : [array_column(appPlanRides($x), 'RouteName')[0]['Zh_tw'], $x['EstMinutes'], $x['Fare']['Total']]; };
+$day = ['day' => new DateTimeImmutable('2026-12-23'), 'failed' => new ArrayObject(), 'until' => null];
+$catch = function ($j, $t, $back, array $table) use ($runs, $day) { $x = appPlanCatch($j, $t, $back, false, $day + ['busRuns' => $runs($table)])[0] ?? null; return $x === null ? null : [array_column(appPlanRides($x), 'RouteName')[0]['Zh_tw'], $x['EstMinutes'], $x['Fare']['Total']]; };
 $one = $busOf(40, [$ride(40)]);
 same('公車：收班了就搭不到、還沒收班就搭得到', [$catch($one, 631, false, [40 => ['*' => [[480, 480], [630, 630]]]]), $catch($one, 600, false, [40 => ['*' => [[480, 480], [630, 630]]]])], [null, ['R40', 40, 15]]);
 same('公車：那天沒開（停駛日）', $catch($one, 600, false, [40 => ['2026-12-23' => [], '*' => [[360, 1200]]]]), null);
@@ -265,14 +270,10 @@ same('公車：前一天的深夜班次、過了午夜看隔天', [$catch($one, 
 same('公車：要在幾點前到，看趕得上的那班', [$catch($one, 600, true, [40 => ['*' => [[560, 560]]]]), $catch($one, 600, true, [40 => ['*' => [[561, 700]]]])], [['R40', 40, 15], null]);
 same('公車：主要的路線沒開時換成並列而有開的，票價就不知道', $catch($busOf(40, [$ride(40, [42, 45])]), 600, false, [40 => [], 42 => [], 45 => ['*' => [[600, 700]]]]), ['R45', 45, null]);
 $two = $busOf(70, [$ride(30), ['Type' => 'walk', 'Minutes' => 5], $ride(40)]);
-same('公車：轉乘的第二段也要趕得上', [$catch($two, 600, false, [40 => ['*' => [[635, 635]]]]), $catch($two, 600, false, [40 => ['*' => [[634, 634]]]])], [['R30', 70, 15], null]);
+same('公車：轉乘的第二段也要趕得上', [$catch($two, 600, false, [40 => ['*' => [[645, 645]]]]), $catch($two, 600, false, [40 => ['*' => [[644, 644]]]])], [['R30', 70, 15], null]);
 
 $cards = function ($d) { return array_map(function ($c) { return [$c['Goal']['Station']['StationUID'], $c['Goal']['Bus']['Minutes'] ?? null, $c['Journey']['ArrivalTime']]; }, $d['Cards']); };
 $both = ['busPlan' => function ($a) { return $a[0] === 22.6874 ? [busTrip(50, 0)] : ($a[0] === 22.664 ? [busTrip(60, 0)] : []); }] + $temple;
-foreach (['busPlan'] as $k) {
-    $f = $both[$k];
-    $both[$k] = function ($a, $b) use ($f) { return array_map(function ($j) { return ['Legs' => [['Type' => 'ride', 'RouteName' => ['Zh_tw' => 'R'], 'EstMinutes' => $j['EstMinutes']]]] + $j; }, $f($a, $b)); };
-}
 $late = function ($v) { return [trip('09:20', $v['to'] === 'THSR-1070' ? '10:55' : '12:00', 800), trip('09:40', $v['to'] === 'THSR-1070' ? '12:55' : '14:00', 500, [['TRA-1020', 'TRA-X', 'TRA-1000']])]; };
 $go = function (array $table, array $q = []) use ($both, $late, $runs) { return plan($q + ['to' => at(null, '佛光山'), 'time' => 540, 'only' => 'rail'], env(['journeys' => $late, 'busRuns' => $runs($table)] + $both)); };
 same('接駁：那天沒開的車站不用，也不查班次', array_values(array_unique(array_column($cards($go([50 => []])), 0))), ['TRA-4470']);
@@ -284,6 +285,71 @@ same('公車方案：已經收班的不列', array_column(array_column($d['Cards
 $asked = [];
 plan(['only' => 'bus', 'date' => new DateTimeImmutable('2027-01-06'), 'week' => 3], env(['nearest' => $give([stop(26)]), 'busPlan' => $give([$busOf(30, [$ride(30)])]), 'busRuns' => function ($r, $date) use (&$asked) { $asked[] = $date->format('Y-m-d'); return []; }]));
 same('公車方案：指定日期時看那一天，不是下一個同星期的日子', $asked, ['2027-01-05', '2027-01-06', '2027-01-07']);
+
+// ---------------------------------------------------------------- 接得上才列（起點是地標、要幾點前到）
+
+$wait = function ($j, $t, $back, array $table) use ($runs, $day) { return appPlanCatch($j, $t, $back, false, $day + ['busRuns' => $runs($table)])[1] ?? null; };
+same('等車：有發車時刻照時刻算，只知道一段時間或沒有資料時多算等車', [$wait($one, 600, false, [40 => ['*' => [[625, 625]]]]), $wait($one, 600, false, [40 => ['*' => [[360, 1200]]]]), $wait($one, 600, false, [])], [65, 50, 50]);
+same('等車：要在幾點前到，往前找最晚的那班', [$wait($one, 600, true, [40 => ['*' => [[500, 500], [550, 550]]]]), $wait($one, 600, true, [40 => ['*' => [[360, 1200]]]])], [50, 50]);
+same('等車：轉乘的每一段都照時刻', $wait($two, 600, false, [30 => ['*' => [[610, 610]]], 40 => ['*' => [[640, 640], [700, 700]]]]), 140);
+$from = function (array $table, array $trips, array $q = []) use ($runs, $temple, &$asked) {
+    $asked = [];
+    return plan($q + ['from' => at(null, '佛光山'), 'to' => at('TRA-1000'), 'time' => 540, 'only' => 'rail'], env(['busPlan' => function ($a, $b) { return $b[0] === 22.6874 ? [busTrip(50, 0)] : []; }, 'busRuns' => $runs($table),
+        'journeys' => function ($v) use (&$asked, $trips) { $asked[] = appHM($v['minute']); return $trips; }] + $temple));
+};
+$thsr = [['THSR-1070', 'THSR-HSRL', 'THSR-1000']];
+$d = $from([50 => ['*' => [[600, 600]]]], [trip('10:55', '12:30', 1460, $thsr)]);
+same('起點是地標：公車 10:00 才開，班次從 10:50 到站以後查', [$asked, $d['Cards'][0]['Start']['Minutes'], $d['Cards'][0]['Start']['Bus']['Minutes']], [['10:50'], 110, 50]);
+$d = $from([50 => ['*' => [[600, 600]]]], [trip('10:55', '12:30', 1460, $thsr)], ['time' => 'first']);
+same('首班車：從地標出發時，接得上頭一班公車的才算', [$asked, $d['Cards'][0]['Journey']['DepartureTime']], [['10:50'], '10:55']);
+$d = $from([50 => ['*' => [[600, 600]]]], [trip('10:55', '12:30', 1460, $thsr)], ['by' => 'arr', 'time' => 780]);
+same('要幾點前到：從火車往前找最晚的公車', [$asked, $d['Cards'][0]['Start']['Minutes']], [['13:00'], 55]);
+$d = $from([50 => ['*' => [[700, 700]]]], [trip('10:55', '12:30', 1460, $thsr)], ['by' => 'arr', 'time' => 780]);
+same('要幾點前到：公車趕不上那班火車時不當成接得到', $d['Cards'][0]['Start']['Bus'] ?? null, null);
+$to = function (array $table, array $trips, array $q) use ($runs, $temple, &$asked) {
+    $asked = [];
+    return plan($q + ['to' => at(null, '佛光山'), 'only' => 'hsr', 'by' => 'arr'], env(['busPlan' => function ($a) { return $a[0] === 22.6874 ? [busTrip(50, 0)] : []; }, 'busRuns' => $runs($table),
+        'journeys' => function ($v) use (&$asked, $trips) { $asked[] = appHM($v['minute']); return $trips; }] + $temple));
+};
+$up = [['THSR-1000', 'THSR-HSRL', 'THSR-1070']];
+$d = $to([50 => ['*' => [[660, 660], [840, 840]]]], [trip('09:20', '10:55', 1460, $up)], ['time' => 900]);
+same('要幾點前到地標：扣掉的是趕得上的那班公車（14:00 開），那班火車接 11:00 的公車；卡片帶去查詢頁的條件同這次查的', [$asked[0], $d['Cards'][0]['Goal']['Minutes'], $d['Cards'][0]['Query']['time']], ['14:00', 55, '14:00']);
+$d = $to([50 => ['*' => [[660, 660], [1320, 1320]]]], [trip('20:00', '21:35', 1460, $up)], ['time' => 'last']);
+same('末班車：地標的末班車是趕得上最後一班接駁公車的那班', [$asked[0], $d['Cards'][0]['Goal']['Bus']['Minutes']], ['22:00', 50]);
+
+// ---------------------------------------------------------------- 不確定的地方
+
+$sure = function ($j) { foreach ($j['Legs'] as &$l) { $l += ['DepartureSource' => 'timetable', 'ArrivalSource' => 'timetable']; } return $j; };
+$why = function (array $q, array $o) { return array_column(plan($q + ['from' => at('TRA-1020'), 'only' => 'rail'], env($o))['Cards'], 'Uncertain')[0] ?? null; };
+same('不確定：都照時刻表的沒有', $why([], ['journeys' => $give([$sure(trip('10:20', '10:28', 15))])]), []);
+same('不確定：有推估的班次時刻', $why([], $rail), ['train']);
+same('不確定：要接公車', $why(['to' => at(null, '佛光山'), 'only' => 'hsr'], ['journeys' => $give([$sure(trip('09:20', '10:55', 1460, $up))])] + $temple), ['bus']);
+same('不確定：只知道距離', $why(['to' => at(null, '佛光山')], ['journeys' => $give([$sure(trip('09:20', '13:28', 800))])] + $land), ['distance']);
+same('不確定：車站是推測的', $why(['to' => at('TRA-1000', '神秘洞穴')], ['journeys' => $give([$sure(trip('10:20', '10:28', 15))])]), ['place']);
+same('不確定：公車方案一定有', plan(['only' => 'bus'], env(['nearest' => $give([stop(26)]), 'busPlan' => $give([busTrip(44, 0)])]))['Cards'][0]['Uncertain'], ['bus']);
+
+// ---------------------------------------------------------------- 車站沒有座標
+
+$bare = st('TRA-9990', '無座標', 0, 0);
+$bare['pos'] = $bare['out']['Position'] = null;
+$nopos = ['stations' => stations(array_merge($NEAR, $FAR, [$ZUOYING, $bare])), 'stops' => placeAt('佛光山', TEMPLE), 'nearest' => $never, 'busPlan' => $give([]), 'journeys' => $give([trip('10:20', '10:28', 15)])];
+$ends = function ($d) { return [$d['Reason'], count($d['Cards']), $d['Cards'][0]['Goal']['Station']['StationUID'] ?? null]; };
+same('沒有座標：起訖都是車站時照樣查班次', [$ends(plan(['from' => at('TRA-9990')], env($nopos))), $ends(plan(['from' => at('TRA-1000'), 'to' => at('TRA-9990')], env($nopos)))], [['', 1, 'TRA-1000'], ['', 1, 'TRA-9990']]);
+same('沒有座標：從目前位置、地標到那一站', [$ends(plan(['to' => at('TRA-9990')], env($nopos)))[2], $ends(plan(['from' => at(null, '佛光山'), 'to' => at('TRA-9990')], env($nopos)))[2]], ['TRA-9990', 'TRA-9990']);
+same('沒有座標：地標附帶的車站不能核對，換成最近的', $ends(plan(['to' => at('TRA-9990', '佛光山')], env($nopos))), ['', 1, 'TRA-4470']);
+same('沒有座標：從那一站到地標', $ends(plan(['from' => at('TRA-9990'), 'to' => at(null, '佛光山')], env($nopos)))[2], 'TRA-4470');
+same('沒有座標：沒有任何車站可用時不出錯', plan(['to' => at(null, '佛光山')], env(['stations' => stations([$bare])] + $nopos + ['bus' => false]))['Cards'], []);
+
+// ---------------------------------------------------------------- 同一 IP 同時一個、設定項目
+
+$_SERVER['REMOTE_ADDR'] = '192.0.2.' . getmypid() % 250;
+$a = queryRunSlot('plan_test', 1);
+$b = queryRunSlot('plan_test', 1);
+$_SERVER['REMOTE_ADDR'] = '198.51.100.1';
+$c = queryRunSlot('plan_test', 1);
+same('同時：同一 IP 第二個要等，別的 IP 不受影響，0＝不限制', [is_resource($a), $b, is_resource($c), queryRunSlot('plan_test', 0)], [true, false, true, null]);
+preg_match_all('/\b(?:APP|QUERY)_PLAN_[A-Z_]+/', file_get_contents($root . '/libs/txapi/app/plan.php'), $m);
+same('設定：plan.php 用到的數值都在 config.json', array_values(array_diff(array_unique($m[0]), array_keys(configItems()), ['APP_PLAN_FIRST', 'APP_PLAN_LAST'])), []);
 
 echo $count - $fail, ' 項通過、', $fail, " 項失敗\n";
 exit($fail ? 1 : 0);

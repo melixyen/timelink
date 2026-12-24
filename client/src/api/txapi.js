@@ -80,7 +80,7 @@ async function send(url) {
   return toTaiNames(body)
 }
 
-async function request(path, params = {}) {
+async function request(path, params = {}, { retry = true } = {}) {
   const url = `${API_BASE}${path}${buildQuery(params)}`
   if (inflight.has(url)) return inflight.get(url)
 
@@ -92,7 +92,7 @@ async function request(path, params = {}) {
       } catch (e) {
         lastError = e
         // 連線被斷或伺服器暫時錯誤時重試
-        const retriable = !e.status || e.status >= 500
+        const retriable = retry && (!e.status || e.status >= 500)
         if (!retriable || attempt === 2) break
         await sleep(400 * (attempt + 1))
       }
@@ -132,8 +132,9 @@ export const api = {
 
   // 時刻與轉乘
   journeys: (params) => request('/txapi/app_trip/journeys', params),
-  // 一次帶齊條件的方案查詢：起訖可以是車站、地標、座標，回傳排好序的鐵路與公車方案（AI 助理的方案卡片）
-  tripPlan: (params) => request('/txapi/app_trip/plan', params),
+  // 一次帶齊條件的方案查詢：起訖可以是車站、地標、座標，回傳排好序的鐵路與公車方案（AI 助理的方案卡片）。
+  // 比一般查詢重，失敗時不自動重打；要等多久再試由呼叫端決定（ai/wait.js）
+  tripPlan: (params) => request('/txapi/app_trip/plan', params, { retry: false }),
   routes: (params) => request('/txapi/app_trip/routes', params),
   routeTrains: (params) => request('/txapi/app_trip/route_trains', params),
   direct: (params) => request('/txapi/app_trip/direct', params),

@@ -114,6 +114,18 @@
             "default": 20,
             "desc": "app_trip/plan 同一 IP 在 QUERY_PLAN_IP_SECONDS 秒的時間窗內最多執行幾次。0＝不限制"
         },
+        "QUERY_PLAN_IP_RUNNING": {
+            "group": "查詢限制",
+            "level": "public",
+            "default": 1,
+            "desc": "app_trip/plan 同一 IP 同時最多算幾個；前一個還沒算完就再查時回 HTTP 429（錯誤代碼 42905，附 Retry-After）。0＝不限制；後臺身分不受限"
+        },
+        "QUERY_PLAN_RETRY_SECONDS": {
+            "group": "查詢限制",
+            "level": "public",
+            "default": 3,
+            "desc": "app_trip/plan 回 42905（前一個還沒算完）時，請對方過幾秒再試"
+        },
         "QUERY_MIRROR_IP_SECONDS": {
             "group": "查詢限制",
             "level": "public",
@@ -275,6 +287,150 @@
             "level": "public",
             "default": 10000,
             "desc": "用座標找最近的車站、站牌時，直線距離最遠幾公尺：public_bus_stop/nearest 與 AI 助理的方案（public_info/init 的 Ai.NearestMax）都用這個，超過就當成附近沒有站"
+        },
+        "APP_PLAN_SECONDS": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 12,
+            "desc": "app_trip/plan 最多算幾秒（找地標、接駁公車、班次都算）：超過就停下來，回 HTTP 503（錯誤代碼 50324），不回算到一半的方案。每次查資料前檢查，正在跑的那一個查詢會先跑完。0＝不限制"
+        },
+        "APP_PLAN_WALK_MPM": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 75,
+            "desc": "app_trip/plan：走路的速度（公尺／分）"
+        },
+        "APP_PLAN_ROAD_PERCENT": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 130,
+            "desc": "app_trip/plan：直線距離換成實際走的路，是直線的百分之幾（130＝1.3 倍）"
+        },
+        "APP_PLAN_WALK_MAX": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 1500,
+            "desc": "app_trip/plan：直線距離幾公尺以內當成用走的；再遠就當成搭車或騎車過去"
+        },
+        "APP_PLAN_RIDE_MPM": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 330,
+            "desc": "app_trip/plan：走不到、又沒有公車資料時，搭車或騎車的速度（公尺／分）"
+        },
+        "APP_PLAN_RIDE_WAIT": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 5,
+            "desc": "app_trip/plan：同上，另外加幾分鐘等車"
+        },
+        "APP_PLAN_BUS_WAIT": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 10,
+            "desc": "app_trip/plan：公車只知道一段時間內有車（班距、首末班）或沒有班表時，每搭一次多算幾分鐘等車；班表有發車時刻的照時刻"
+        },
+        "APP_PLAN_TRAIN_MPM": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 4500,
+            "desc": "app_trip/plan：挑車站時還不知道火車幾點到，用這個速度（公尺／分，要比高鐵快）估最早幾點；之後還有公車的車站先留著，查了班次再對時刻"
+        },
+        "APP_PLAN_SAME_PLACE": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 300,
+            "desc": "app_trip/plan：幾公尺內的車站當成同一個地方（台北車站的台鐵、高鐵、捷運）"
+        },
+        "APP_PLAN_TIE": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 200,
+            "desc": "app_trip/plan：離起點差不多遠（最多差幾公尺）的車站依系統順序挑，台鐵、高鐵在捷運前面"
+        },
+        "APP_PLAN_RAIL_PLACES": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 2,
+            "desc": "app_trip/plan：從座標出發時，最近的幾個地方的車站各查一次；都不是台鐵、高鐵時再加一個最近的台鐵或高鐵站"
+        },
+        "APP_PLAN_THSR": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 2,
+            "desc": "app_trip/plan：起點或終點不是車站時，另外考慮幾個最近的高鐵站"
+        },
+        "APP_PLAN_JOURNEYS": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 10,
+            "desc": "app_trip/plan：每一組起訖查幾個班次方案來挑；公車方案也是"
+        },
+        "APP_PLAN_RAIL_CARDS": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 4,
+            "desc": "app_trip/plan：最多列幾個鐵路方案"
+        },
+        "APP_PLAN_BUS_CARDS": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 2,
+            "desc": "app_trip/plan：最多列幾個公車方案"
+        },
+        "APP_PLAN_BUS_HERE": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 500,
+            "desc": "app_trip/plan：站牌在幾公尺內就直接用座標查公車；目的地、車站旁邊的站牌也找這個範圍（公尺）"
+        },
+        "APP_PLAN_BUS_STOP": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 300,
+            "desc": "app_trip/plan：附近沒有站牌時改用最近的站牌，找它周圍幾公尺"
+        },
+        "APP_PLAN_PLACE_MERGE": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 300,
+            "desc": "app_trip/plan：找地標：同名的站位相距幾公尺內算同一個地點"
+        },
+        "APP_PLAN_PLACE_ZONE": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 1000,
+            "desc": "app_trip/plan：找地標：同名的地方有好幾處時，挑周圍幾公尺內站牌最多的那一帶"
+        },
+        "APP_PLAN_SAME_SPOT": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 600,
+            "desc": "app_trip/plan：地標離車站幾公尺內就不另外說明下車後怎麼接"
+        },
+        "APP_PLAN_STOPS": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 100,
+            "desc": "app_trip/plan：找地標：一次最多看幾個站位"
+        },
+        "APP_PLAN_STOPS_LOOSE": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 20,
+            "desc": "app_trip/plan：找地標：沒有名稱完全相同的站位時，只看前幾個"
+        },
+        "APP_PLAN_NAME_MAX": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 40,
+            "desc": "app_trip/plan：地標名稱最多幾個字"
+        },
+        "APP_PLAN_MORNING": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 480,
+            "desc": "app_trip/plan：指定了別的日子、沒說時刻時用幾點：當天 0 時起的分鐘數（480＝08:00）"
         },
         "APP_MAX_TRANSFERS_MAX": {
             "group": "查詢限制",

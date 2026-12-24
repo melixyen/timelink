@@ -30,16 +30,16 @@ export function resultRows(journeys) {
 }
 
 /**
- * page：路由名稱；form、searched、journeys：軌道查詢；chosen：表單的起訖是用戶或助理填的（不是預設站）；
+ * page：路由名稱；form、searched、journeys：軌道查詢；chosen：{ from, to } 表單的起站、到站是不是用戶或助理填過的，沒填過的是預設站，不送（LLM 會以為用戶說過要從那裡出發）；
  * bus：{ query, from, to, route }；lang、browserLang；position：用戶給過的座標；plans：剛列出的方案卡片（文字）；auto：這句是網頁代送的
  */
 export function buildState({ page, lang, browserLang, form, searched, chosen, journeys, stationZh, bus, now, position, plans, auto }) {
   const s = { page: PAGES[page] || '', lang, browser_lang: browserLang }
-  if (searched || chosen) {
+  if (searched || chosen?.from || chosen?.to) {
     const research = form.mode === 'research'
     Object.assign(s, {
-      rail_from: stationZh(form.from),
-      rail_to: stationZh(form.to),
+      rail_from: searched || chosen.from ? stationZh(form.from) : undefined,
+      rail_to: searched || chosen.to ? stationZh(form.to) : undefined,
       rail_date: dateOf(form.week, now),
       rail_time: research ? form.start : form.time,
       rail_end: research ? form.end : undefined,

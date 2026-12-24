@@ -75,6 +75,12 @@ const SPEC = {
 }
 export const METHODS = Object.keys(SPEC)
 
+/** 存在瀏覽器裡的指令（位置按鈕、重試要做的事）可能是舊版網頁存的：指令改過名字時當成 trip_plan，看不懂的回 null */
+export function savedStep(step) {
+  if (!step) return null
+  return normalizeSteps([step])[0] || normalizeSteps([{ ...step, method: 'trip_plan' }])[0] || null
+}
+
 /** data（LLM 的輸出）→ 乾淨的 [{ method, params }]。也接受直接給陣列或單一個指令 */
 export function normalizeSteps(data) {
   const raw = Array.isArray(data) ? data : Array.isArray(data?.steps) ? data.steps : data?.method ? [data] : []
