@@ -303,7 +303,7 @@ function appBusOdSpeed($scope)
 }
 
 /** 起點出發（$from＝true）或到達終點（false）的所有站：依（樣式, 端點站牌, 站序）分組，帶累積距離與站數 */
-function appBusOdLegs(array $E, $from)
+function appBusOdLegs(array $E, $from, $until = null)
 {
     $db = appBusDb();
     $uids = array_keys($E['stops']);
@@ -323,6 +323,7 @@ function appBusOdLegs(array $E, $from)
                     WHERE b.stop_uid IN (' . $ph . ') AND (b.boarding IS NULL OR b.boarding <> 1)
                     ORDER BY b.subroute_uid, b.direction, b.variant, b.seq, a.seq';
         }
+        appTick($until);
         foreach ($db->all($sql, $chunk) as $r) {
             $k = $r['sub'] . '|' . $r['dir'] . '|' . $r['var'] . '|' . $r['euid'] . '|' . $r['eseq'];
             if (!isset($legs[$k])) {
@@ -350,6 +351,18 @@ function appBusOdLegs(array $E, $from)
     }
     unset($L);
     return $legs;
+}
+
+/** 端點附近的公車不轉車開得到（$from＝true）或開得過來（false）的站牌座標：[[緯度, 經度], …] */
+function appBusOdReach(array $E, $from)
+{
+    list($a, $b, $no) = $from ? ['a', 'b', [-1, 1]] : ['b', 'a', [1, -1]];
+    return array_map(function ($r) {
+        return [$r['lat'] / 1e5, $r['lon'] / 1e5];
+    }, appBusDb()->allIn("SELECT DISTINCT t.lat, t.lon
+        FROM seq a JOIN seq b ON b.subroute_uid = a.subroute_uid AND b.direction = a.direction AND b.variant = a.variant AND b.seq > a.seq
+        JOIN stop t ON t.stop_uid = $b.stop_uid
+        WHERE $a.stop_uid IN ({in}) AND t.lat IS NOT NULL AND ($a.boarding IS NULL OR $a.boarding <> $no[0]) AND ($b.boarding IS NULL OR $b.boarding <> $no[1])", array_keys($E['stops'])));
 }
 
 /** 子路線 → 路線列（含子路線名稱）：sub|dir|var => 列 */
@@ -492,14 +505,14 @@ function appBusOdRuns($sub, $dir, $var, $seq, DateTimeInterface $date)
 }
 
 /**
- * 主計算（也給回歸測試用）：$O、$D 是 appBusOdEndpoint 的結果
+ * 主計算（也給回歸測試用）：$O、$D 是 appBusOdEndpoint 的結果；$until：算到這個時刻還沒好就丟 AppTimeout（appTick）
  * 回 ['Origin', 'Destination', 'Journeys', 'Total', 'Straight', 'SuggestRail', 'Notes', 'Stats']
  */
-function appBusOdPlan(array $O, array $D, $limit)
+function appBusOdPlan(array $O, array $D, $limit, $until = null)
 {
     $t0 = microtime(true);
-    $legsF = $O['stops'] ? appBusOdLegs($O, true) : [];
-    $legsT = $D['stops'] ? appBusOdLegs($D, false) : [];
+    $legsF = $O['stops'] ? appBusOdLegs($O, true, $until) : [];
+    $legsT = $D['stops'] ? appBusOdLegs($D, false, $until) : [];
     $info = appBusOdSubInfo(array_merge(array_map(function ($L) {
         return $L['sub'] . '|' . $L['dir'] . '|' . $L['var'];
     }, array_values($legsF)), array_map(function ($L) {
@@ -518,6 +531,7 @@ function appBusOdPlan(array $O, array $D, $limit)
     // ---- 直達：每條路線取估計時間最短的一組（子路線、上下車站牌）
     $direct = [];
     foreach ($legsF as $L) {
+        appTick($until);
         $rt = $routeOf($L);
         if (!$rt) {
             continue;
@@ -581,6 +595,7 @@ function appBusOdPlan(array $O, array $D, $limit)
     $bucket = [];
     $legsFv = array_values($legsF);
     foreach ($legsFv as $i => $L) {
+        appTick($until);
         foreach ($L['stops'] as $j => $s) {
             if (!$s['ok']) {
                 continue;
@@ -601,6 +616,7 @@ function appBusOdPlan(array $O, array $D, $limit)
             continue;
         }
         foreach ($L2['stops'] as $s2) {
+            appTick($until);
             if (!$s2['ok']) {
                 continue;
             }
@@ -848,7 +864,8 @@ function appBusOdPlan(array $O, array $D, $limit)
     $walkOut = function ($m, $from = null, $to = null) {
         return ['Type' => 'walk', 'Meters' => (int) round($m), 'Minutes' => max(1, (int) ceil($m / APP_BUS_OD_WALK_MPM)), 'From' => $from, 'To' => $to];
     };
-    $journey = function ($kind, $x, array $alts1 = [], array $alts2 = []) use ($rideOut, $walkOut, $fare, $stopRows) {
+    $journey = function ($kind, $x, array $alts1 = [], array $alts2 = []) use ($rideOut, $walkOut, $fare, $stopRows, $until) {
+        appTick($until);
         $legs = [];
         $segs = [];
         if ($x['walkO'] >= 1) {

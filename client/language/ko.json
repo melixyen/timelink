@@ -746,6 +746,7 @@
   "ai.plan.pre.bus": "먼저 버스 {route} 이용, {name}까지 약 {n}분",
   "ai.plan.pre.far": "{name}에서 승차, {place}에서 약 {dist}",
   "ai.plan.partial": "일부 데이터를 확인하지 못해 경로가 빠졌을 수 있습니다. 다시 물어봐 주세요.",
+  "ai.plan.estimate": "예상 참고 정보입니다",
   "ai.plan.unsure": "실제 정보는 예측 결과와 다를 수 있습니다",
   "ai.plan.guess": "{place}은(는) 정류장 데이터에 없습니다. {name}은(는) AI가 추측한 역이니 출발 전에 확인하세요.",
   "ai.fail.placeNotFound": "{name}의 위치를 찾지 못했어요. 근처 역이나 어느 시·현인지 알려 주세요.",

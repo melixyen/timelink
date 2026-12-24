@@ -746,6 +746,7 @@
   "ai.plan.pre.bus": "先坐公交 {route}，约 {n} 分到{name}",
   "ai.plan.pre.far": "到{name}上车，离{place}约 {dist}",
   "ai.plan.partial": "有些数据这次没查到，方案可能不完整，可以再问一次。",
+  "ai.plan.estimate": "此为预估参考",
   "ai.plan.unsure": "实际数据可能与预测结果不同",
   "ai.plan.guess": "“{place}”不在我们的站牌资料里，“{name}”是 AI 推测的车站，出发前请先确认。",
   "ai.fail.placeNotFound": "找不到“{name}”在哪里，请告诉我那附近的车站，或在哪个县市。",

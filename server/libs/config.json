@@ -292,7 +292,13 @@
             "group": "方案查詢",
             "level": "public",
             "default": 12,
-            "desc": "app_trip/plan 最多算幾秒（找地標、接駁公車、班次都算）：超過就停下來，回 HTTP 503（錯誤代碼 50324），不回算到一半的方案。每次查資料前檢查，正在跑的那一個查詢會先跑完。0＝不限制"
+            "desc": "app_trip/plan 最多算幾秒（找地標、接駁公車、班次都算）：超過就停下來，回 HTTP 503（錯誤代碼 50324），不回算到一半的方案。查資料前與班次、公車查詢的迴圈裡都會檢查。0＝不限制"
+        },
+        "APP_PLAN_MEMORY_MB": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 256,
+            "desc": "app_trip/plan：主機的 PHP 記憶體上限（memory_limit）低於這個數值（MB）時，這支 API 調高到這裡；第一次算的路線加上公車資料可能超過 128 MB。0＝不調"
         },
         "APP_PLAN_WALK_MPM": {
             "group": "方案查詢",
@@ -359,6 +365,18 @@
             "level": "public",
             "default": 2,
             "desc": "app_trip/plan：起點或終點不是車站時，另外考慮幾個最近的高鐵站"
+        },
+        "APP_PLAN_MORE_STATIONS": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 2,
+            "desc": "app_trip/plan：地標最近的車站都接不上時，最多再試幾個公車開得到的車站（火車班次多的先）；起點、終點都是地標時兩頭合計。0＝不試"
+        },
+        "APP_PLAN_MORE_PERCENT": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 50,
+            "desc": "app_trip/plan：剩下的時間不到時間上限（APP_PLAN_SECONDS）的這個百分比時，不再試別的車站"
         },
         "APP_PLAN_JOURNEYS": {
             "group": "方案查詢",

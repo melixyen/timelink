@@ -746,6 +746,7 @@
   "ai.plan.pre.bus": "まずバス {route} で{name}へ（約 {n} 分）",
   "ai.plan.pre.far": "{name}から乗車（{place}から約 {dist}）",
   "ai.plan.partial": "一部のデータを確認できなかったため、候補が足りない可能性があります。もう一度お試しください。",
+  "ai.plan.estimate": "予測による参考情報です",
   "ai.plan.unsure": "実際のデータは予測と異なる場合があります",
   "ai.plan.guess": "「{place}」は停留所データにありません。「{name}」は AI の推測なので、出発前に確認してください。",
   "ai.fail.placeNotFound": "「{name}」の場所がわかりません。近くの駅か、どの県・市にあるかを教えてください。",

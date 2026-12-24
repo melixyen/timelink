@@ -103,6 +103,7 @@ MD;
     $planMax = (int) APP_PLAN_SECONDS;
     $planRun = (int) QUERY_PLAN_IP_RUNNING;
     $planWait = (int) APP_PLAN_BUS_WAIT;
+    $planMore = (int) APP_PLAN_MORE_STATIONS;
     $mirrorSec = (int) QUERY_MIRROR_IP_SECONDS;
     $mirrorTimes = (int) QUERY_MIRROR_IP_TIMES;
     $railFiles = count(downloadCatalog('tdx', ['rail']));
@@ -534,9 +535,10 @@ GET https://{$host}/txapi/app_trip/plan?from=TRA-1000&to=THSR-1070&to_place=佛�
 `Incomplete` 列出這次沒查成功的部分（`place`、`rail`、`bus`），不是空的時候不要當成「沒有」。`Destination.Guess`＝true：查不到地標的位置，車站是照參數給的，沒有核對過。
 `Start`／`Goal` 的 `Minutes` 含等車，`Bus.Minutes` 與公車的 `EstMinutes` 只有車程（依距離推估）。
 
-- **接得上才列**：公車那天沒開、那個時刻以後當天已經沒有車的不列；從地標出發時，接駁公車要在火車開車前到站，沒有一班趕得上就不列那班火車；轉乘的每一段都對時刻。班表有發車時刻的照時刻，只知道班距或首末班、或完全沒有資料的多算 {$planWait} 分鐘等車。
-  看班表的服務日（含停駛日）與時刻，這個方向沒有班表的看首末班；營運日以 04:00 換日。接駁公車都沒有車時 `Bus` 是 null。國定假日只看資料有沒有寫
-- **`Uncertain`**：這個方案不確定的地方，空陣列＝都照時刻表。`train` 有推估的班次時刻、`bus` 有公車（車程是推估的）、`distance` 車站到地標只知道距離、`place` 車站是照參數給的、沒有核對過。不是空的時候要提醒用戶實際資料可能不同
+- **接得上才列**：起點和終點同一套規則，只是過程顛倒。公車那天沒開、那個時刻以後當天已經沒有車的不列；接駁公車要在火車開車前到站，下車後也要還有公車；轉乘的每一段都對時刻。有接得上的方案時，接不上的都不列。班表有發車時刻的照時刻，只知道班距或首末班、或完全沒有資料的多算 {$planWait} 分鐘等車。
+  看班表的服務日（含停駛日）與時刻，這個方向沒有班表的看首末班；營運日以 04:00 換日。國定假日只看資料有沒有寫。
+  地標最近的車站都接不上時，再試最多 {$planMore} 個公車開得到的車站。還是沒有，才列只知道距離的方案（可以搭計程車）：那一頭的 `Bus` 是 null
+- **`Uncertain`**：這個方案不確定的地方，空陣列＝都照時刻表。`train` 有推估的班次時刻、`busEstimate` 有公車而且照班次資料推估（班表、班距或首末班）、`bus` 有公車但沒有任何班次資料、`distance` 車站到地標只知道距離、`place` 車站是照參數給的、沒有核對過。只有 `busEstimate` 時註明是預估參考就好，有其他的要提醒用戶實際資料可能不同
 - **沒有方案和失敗是兩回事**：查詢都成功、只是沒有方案時回 200 與 `Reason`，不必重試。一個方案都沒有而且有資料查不成時回 503（50323）；超過 {$planMax} 秒回 503（50324），不回算到一半的方案
 - **同一 IP 同時最多 {$planRun} 個**：前一個還沒算完時回 429（42905）與 `Retry-After`，過幾秒再試
 - 速度、距離、張數等數值在 `libs/config.json` 的「方案查詢」群組，各站可以覆蓋

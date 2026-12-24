@@ -1177,11 +1177,12 @@ function appJourneyPoolAdd(array &$pool, array $j)
  * 1. 基本演算法：每條路由在時段內串接所有班次（排除位元 $mask 選班次），同一組班次只留一個（appJourneyPoolAdd）。
  * $modes：串接時依條件分開做互不支配（appChainPareto），null＝只用 $mask 一個條件。回傳 _sig => 方案；$count 帶回去重複前的筆數
  */
-function appJourneysFromRoutes(array &$d, array $routes, $mask, $back, $start, $end, $week, &$count = null, array $modes = null)
+function appJourneysFromRoutes(array &$d, array $routes, $mask, $back, $start, $end, $week, &$count = null, array $modes = null, $until = null)
 {
     $out = [];
     $count = 0;
     foreach ($routes as $r) {
+        appTick($until);
         $chains = $back ? appChainRouteBack($d, $r['legs'], $mask, $start, $end, $modes) : appChainRoute($d, $r['legs'], $mask, $start, $end, $modes);
         foreach ($chains as $c) {
             appJourneyPoolAdd($out, appJourneyOut($d, $r, $c, $week));
@@ -1214,7 +1215,7 @@ function appJourneyRepCmp($back, $trunk = true)
  * 到達也不受「出發後 Router.HorizonSeconds 內」限制（找到營運日結束：清晨出發、只搭區間車的長途要十幾個小時）；
  * 抵達時刻模式對稱：比已找到的更晚出發、仍在查詢時刻前抵達的都要找到 → RAPTOR 的搜尋下限不受「時段開始前 6 小時」限制（以已找到的最晚出發剪枝）
  */
-function appJourneyRaptorSupplement(array &$d, array &$all, $from, $to, $week, $back, $start, $end, $extra, $unbounded = false, $maxTransfers = null)
+function appJourneyRaptorSupplement(array &$d, array &$all, $from, $to, $week, $back, $start, $end, $extra, $unbounded = false, $maxTransfers = null, $until = null)
 {
     $rStart = $unbounded && $back ? APP_SERVICE_DAY_START : $start;
     $rEnd = $unbounded && !$back ? APP_SERVICE_DAY_END : $end;
@@ -1235,7 +1236,8 @@ function appJourneyRaptorSupplement(array &$d, array &$all, $from, $to, $week, $
     };
     // RAPTOR 只跑使用者目前的模式一次（沒排除＝全部最快、排除高鐵＝不含高鐵最快、排除對號＝不含對號最快、都排除＝都不含最快）
     // 最多轉乘次數（max_transfers）在找路時套用；RAPTOR 不經過路由，找到的班次轉乘超過上限時不用
-    $raptorFit = function ($mx) use (&$d, $from, $to, $week, $back, $rStart, $rEnd, $horizon, $boundOf, $maxTransfers) {
+    $raptorFit = function ($mx) use (&$d, $from, $to, $week, $back, $rStart, $rEnd, $horizon, $boundOf, $maxTransfers, $until) {
+        appTick($until);
         $j = appJourneyRaptor($d, $from, $to, $week, $back, $rStart, $rEnd, $mx, $boundOf($mx), $horizon);
         return $j !== null && $maxTransfers !== null && $j['TransferCount'] > $maxTransfers ? null : $j;
     };
@@ -1630,15 +1632,17 @@ function appJourneysData(array $m, $from, $to, array $keep, array $picks, $mode)
     ];
 }
 
-/** journeys 的計算（管線見上方說明）。$q：from、to、extra、week、date、mode、start、end（分鐘）、sort、limit、opt（找路參數）、fixed（指定路由）、stops、pickAt。回傳 [data, meta] */
+/** journeys 的計算（管線見上方說明）。$q：from、to、extra、week、date、mode、start、end（分鐘）、sort、limit、opt（找路參數）、fixed（指定路由）、stops、pickAt、until（選填，見 appTick）。回傳 [data, meta] */
 function appJourneysCompute(array $q)
 {
     extract($q);
     $fixed = $q['fixed'] ?? null;
+    $until = $q['until'] ?? null;
     $withStops = !empty($q['stops']);
     $m = appModel();
     $back = $mode === 'arrive' || $mode === 'last';
     $t0 = microtime(true);
+    appTick($until);
     // 1. 基本演算法：路由 × 每段時刻表串接（同一個路由代碼只串一次）
     $routes = [];
     foreach ($fixed ?? appCoreRoutesCached($m, $from, $to, $opt) as $r) {
@@ -1661,11 +1665,11 @@ function appJourneysCompute(array $q)
     $repCmp0 = appJourneyRepCmp($back, false);
     foreach ($pieces as list($pw, $ps, $pe, $off)) {
         $d = &appRouterData($pw);
-        $pall = array_values(appJourneysFromRoutes($d, $routes, $extra, $back, $ps, $pe, $pw, $pn, $fixed === null ? $modes : null));
+        $pall = array_values(appJourneysFromRoutes($d, $routes, $extra, $back, $ps, $pe, $pw, $pn, $fixed === null ? $modes : null, $until));
         // 2. 補充演算法 RAPTOR（只在路由經過臺鐵或高鐵時；3. 去重複在加入時做）
         $tr0 = microtime(true);
         // search_time 的 RAPTOR 不受時段限制（deadline 校驗）：出發時刻模式比第一班車更早到的、抵達時刻模式比已找到的更晚出發的組合一律要找到
-        list($praptor, $diversity) = $raptorOn ? appJourneyRaptorSupplement($d, $pall, $from, $to, $pw, $back, $ps, $pe, $extra, !empty($q['pickAt']), $ropt['max_transfers'] ?? null) : [[], []];
+        list($praptor, $diversity) = $raptorOn ? appJourneyRaptorSupplement($d, $pall, $from, $to, $pw, $back, $ps, $pe, $extra, !empty($q['pickAt']), $ropt['max_transfers'] ?? null, $until) : [[], []];
         $raptorSec += microtime(true) - $tr0;
         unset($d);
         if (count($pieces) > 1) {
@@ -1751,6 +1755,7 @@ function appJourneysCompute(array $q)
     // search_time 的抵達時刻模式：Fastest 是最晚出發的那班（appJourneyPickAt 用 $repCmp 挑），並列依出發時刻
     $picks = appJourneyTag($keep, $best, $at !== null && $back ? 'DepartureMinute' : 'ArrivalMinute');
     foreach ($keep as &$j) {
+        appTick($until);
         // Week＝這班所屬的營運日（星期），查車次停靠站（app_train/stops）要帶這一天
         $jw = $j['_week'] ?? $week;
         $off = $j['_off'] ?? 0;
@@ -1816,25 +1821,26 @@ function appTripJourneysAt($from, $to, $extra, $week, $date)
 
 /**
  * search_time 的計算（journeys 與 app_trip/plan 共用，規則見 appTripJourneysAt）。$q：from、to、extra、week、date、
- * back（true＝以抵達為準）、time（分鐘）、sort、limit、opt（appCoreRoutes 的選項）、stops。回傳 [data, meta]
+ * back（true＝以抵達為準）、time（分鐘）、sort、limit、opt（appCoreRoutes 的選項）、stops，until（選填）：算到這個時刻還沒好就丟 AppTimeout。回傳 [data, meta]
  */
 function appJourneysAtCompute(array $q)
 {
     list('from' => $from, 'to' => $to, 'extra' => $extra, 'week' => $week, 'date' => $date, 'back' => $back, 'time' => $time,
          'sort' => $sort, 'limit' => $limit, 'opt' => $opt, 'stops' => $stops) = $q;
+    $until = $q['until'] ?? null;
     $span = appTimeWindowSpan() ?? (APP_SERVICE_DAY_END - APP_SERVICE_DAY_START);
     $mode = $back ? 'arrive' : 'depart';
     $fixed = null;
     $pickAt = true;
     // search_time 是標準時間（使用者規則 2026-11）：星期三 02:00＝星期二營運日的 26:00，由 appServicePieces 換算到對應營運日的班次；
     // 時段跨過 04:00 時前一天深夜與當天清晨兩個營運日都查。24:00 以後的寫法照舊是 week 這一天營運日的深夜
-    $run = function ($rs, $re) use ($from, $to, $extra, $week, $date, $mode, $sort, $limit, $opt, $fixed, $stops, $pickAt) {
+    $run = function ($rs, $re) use ($from, $to, $extra, $week, $date, $mode, $sort, $limit, $opt, $fixed, $stops, $pickAt, $until) {
         $p = appServicePieces($week, $rs, $re);
         list($pieces, $axis) = appServiceAxis($p, $rs);
         $aw = (($week + $axis) % 7 + 7) % 7;
         // 時間軸那一天的時段（appJourneysCompute 的 start、end 只用於 meta，下面換成標準時間）
         list($start, $end) = [$rs - $axis * 1440, $re - $axis * 1440];
-        list($data, $meta) = appJourneysCompute(['week' => $aw] + compact('from', 'to', 'extra', 'date', 'mode', 'start', 'end', 'sort', 'limit', 'opt', 'fixed', 'stops', 'pickAt', 'pieces'));
+        list($data, $meta) = appJourneysCompute(['week' => $aw] + compact('from', 'to', 'extra', 'date', 'mode', 'start', 'end', 'sort', 'limit', 'opt', 'fixed', 'stops', 'pickAt', 'pieces', 'until'));
         return [$data, $meta, $aw, $axis];
     };
     $at = $time;

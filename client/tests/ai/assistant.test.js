@@ -12,7 +12,7 @@ import { waitTurn } from '@/ai/wait'
 import { createAiClient } from '@/ai/client'
 import { api } from '@/api/txapi'
 import { config } from '@/config'
-import { planHref, planStep, railValues } from '@/ai/plan'
+import { doubtOf, planHref, planStep, railValues } from '@/ai/plan'
 import { positionInText } from '@/ai/resolve'
 import { buildState, dateOf, resultRows } from '@/ai/state'
 
@@ -251,6 +251,11 @@ test('方案：卡片的網址、最近的站、推測的車站、資料不完�
   // 不是從用戶的位置出發：不說「離你最近的站」
   const [s] = await ask('trip_plan', { from: '台北', to: '台中' }, { Origin: { Name: { Zh_tw: '臺北' } }, Cards: [busCard], Near })
   assert.deepEqual([s.near, s.cards[0].mine, s.cards[0].fromName.Zh_tw], [null, false, '臺北'])
+})
+
+test('方案：不確定分兩級，公車照班次資料推估的只註明預估，其他的才用紅字', () => {
+  const level = (why) => { const d = doubtOf({ Uncertain: why }); return d.unsure ? 'red' : d.estimate ? 'note' : '' }
+  assert.deepEqual([[], undefined, ['busEstimate'], ['bus'], ['busEstimate', 'distance'], ['bus', 'busEstimate'], ['train']].map(level), ['', '', 'note', 'red', 'red', 'red', 'red'])
 })
 
 test('方案：沒有方案時說原因，名稱是找不到的那一端；查詢失敗往外丟', async () => {

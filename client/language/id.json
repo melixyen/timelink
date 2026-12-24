@@ -746,6 +746,7 @@
   "ai.plan.pre.bus": "Naik bus {route} dulu, sekitar {n} menit ke {name}",
   "ai.plan.pre.far": "Naik dari {name}, sekitar {dist} dari {place}",
   "ai.plan.partial": "Sebagian data tidak berhasil diperiksa, jadi pilihan mungkin belum lengkap. Silakan tanya lagi.",
+  "ai.plan.estimate": "Ini perkiraan untuk referensi",
   "ai.plan.unsure": "Data sebenarnya dapat berbeda dari hasil perkiraan",
   "ai.plan.guess": "{place} tidak ada di data halte kami. {name} adalah tebakan AI, jadi periksa dulu sebelum berangkat.",
   "ai.fail.placeNotFound": "Lokasi {name} tidak ditemukan. Sebutkan stasiun di dekatnya, atau kota atau kabupatennya.",

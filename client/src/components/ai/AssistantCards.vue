@@ -50,6 +50,7 @@ onBeforeUnmount(() => watcher?.disconnect())
             <svg viewBox="0 0 20 18" width="17" height="15" aria-hidden="true"><path d="M10 1.2 19 16.8H1Z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" /><path d="M10 6.2v5" stroke="#fff" stroke-width="2" stroke-linecap="round" /><circle cx="10" cy="14.2" r="1.15" fill="#fff" /></svg>
             {{ t('ai.plan.unsure') }}
           </span>
+          <span v-else-if="c.estimate" class="ai-card__estimate">{{ t('ai.plan.estimate') }}</span>
           <span class="ai-card__foot">
             <span v-if="c.tags.length" class="ai-card__tags"><i v-for="x in c.tags" :key="x">{{ x }}</i></span>
             <span class="ai-card__go">{{ t('ai.plan.open') }}<V3Icon name="chevr" :size="14" /></span>
@@ -160,6 +161,10 @@ onBeforeUnmount(() => watcher?.disconnect())
 .ai-card__unsure svg {
   flex: none;
   margin-top: 2px;
+}
+.ai-card__estimate {
+  color: var(--v3-text-2);
+  font-size: 12px;
 }
 .ai-card__foot {
   display: flex;

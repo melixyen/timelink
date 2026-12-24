@@ -746,6 +746,7 @@
   "ai.plan.pre.bus": "First take bus {route}, about {n} min to {name}",
   "ai.plan.pre.far": "Board at {name}, about {dist} from {place}",
   "ai.plan.partial": "Some data could not be checked this time, so options may be missing. You can ask again.",
+  "ai.plan.estimate": "Estimate for reference only",
   "ai.plan.unsure": "Actual times may differ from this estimate",
   "ai.plan.guess": "{place} is not in our stop data. {name} is the AI's guess, so please check before you go.",
   "ai.fail.placeNotFound": "I can't find where {name} is. Tell me a station near it, or which city or county it is in.",

@@ -12,6 +12,7 @@
  *   cards         方案卡片：{ rail: 至少幾張, bus: 至少幾張, first: 第一張網址的 query }；0 是不能有
  *   busOnly       只有公車：公車方案卡片，或直接打開公車起訖查詢
  *   goal          第一張鐵路卡片坐到哪一站（可多個）；by＝用出發或抵達查；prefer＝第一張要是最便宜／轉乘最少的；noHsr、noExpress＝查詢有帶這個條件；unsure＝要說找不到，或標明車站是推測的
+ *                 地標的下車站會隨現在時刻不同（傍晚以後最近的車站沒有公車了，會改走別站或列隔天），對的都要寫進去
  *   options       至少幾個可以點的回答
  * then：第一句答完後，用戶按了按鈕、網頁代送座標 { at: [緯度, 經度], expect }，帶著真的對話接著問
  * ctx：問這句話之前的畫面（searched、form、results、history）、用戶已經給過的座標（position）、介面語言（lang，noLang＝不送）與瀏覽器語言（browser）
@@ -194,15 +195,15 @@ export const QUESTIONS = [
   { id: 'g18', q: '我想搭火車或捷運去台北車站，不要公車', expect: { ask: { to: /台北/, only: 'rail' } }, then: { at: BANQIAO, expect: { cards: { rail: 1, bus: 0 } } } },
 
   // 目的地不在車站清單裡：LLM 挑車站，網頁用站牌座標核對
-  { id: 'k01', q: '我要去六福村', expect: { ask: { place: /./ } }, then: { at: BANQIAO, expect: { goal: ['@高鐵/新竹', '@台鐵/埔心', '@台鐵/楊梅', '@台鐵/竹北'], by: 'dep' } } },
+  { id: 'k01', q: '我要去六福村', expect: { ask: { place: /./ } }, then: { at: BANQIAO, expect: { goal: ['@高鐵/新竹', '@台鐵/埔心', '@台鐵/楊梅', '@台鐵/竹北', '@台鐵/中壢'], by: 'dep' } } },
   { id: 'k02', q: '我想去佛光山', expect: { ask: { place: /./ } }, then: { at: BANQIAO, expect: { goal: '@高鐵/左營', by: 'dep' } } },
   { id: 'k03', q: '明天早上九點我要去桃園大溪老街', expect: { ask: { place: /./ } }, then: { at: BANQIAO, expect: { goal: ['@高鐵/桃園', '@台鐵/桃園'], by: 'dep' } } },
   { id: 'k04', q: '我要去野柳地質公園', expect: { ask: { place: /./ } }, then: { at: BANQIAO, expect: { goal: ['@台鐵/基隆', '@台鐵/台北', '@高鐵/台北', '@高鐵/南港'], by: 'dep' } } },
   { id: 'k05', q: '我想去墾丁大街玩', expect: { ask: { place: /./ } }, then: { at: BANQIAO, expect: { goal: '@高鐵/左營', by: 'dep' } } },
-  { id: 'k06', q: '怎麼去日月潭', expect: { ask: { place: /./ } }, then: { at: BANQIAO, expect: { goal: '@高鐵/台中', by: 'dep' } } },
+  { id: 'k06', q: '怎麼去日月潭', expect: { ask: { place: /./ } }, then: { at: BANQIAO, expect: { goal: ['@高鐵/台中', '@台鐵/車埕'], by: 'dep' } } },
   { id: 'k07', q: '我要去奇美博物館', expect: { ask: { place: /./ } }, then: { at: BANQIAO, expect: { goal: ['@台鐵/保安'] } } },
   { id: 'k08', q: '我想去逢甲夜市', expect: { ask: { place: /./ } }, then: { at: BANQIAO, expect: { goal: ['@高鐵/台中', '@台中捷運/文華高中', '@台中捷運/文心櫻花'], by: 'dep' } } },
-  { id: 'k09', q: '我要去太魯閣國家公園', expect: { ask: { place: /./ } }, then: { at: BANQIAO, expect: { goal: ['@台鐵/新城', '@台鐵/崇德'] } } },
+  { id: 'k09', q: '我要去太魯閣國家公園', expect: { ask: { place: /./ } }, then: { at: BANQIAO, expect: { goal: ['@台鐵/新城', '@台鐵/崇德', '@台鐵/北埔'] } } },
   { id: 'k10', q: '我要去阿姆斯壯神秘洞穴', expect: { ask: { place: /洞穴/ } }, then: { at: BANQIAO, expect: { unsure: true } } },
   { id: 'k11', q: '我想去東京迪士尼', expect: { none: true, reply: /台灣/ } },
   { id: 'k12', q: '明天早上九點從台北到奇美博物館', expect: { plan: { from: '台北', time: '09:00' }, cards: { rail: 1, first: { a: [TPE, '@高鐵/台北'], w: TOMORROW } }, goal: '@台鐵/保安' } },

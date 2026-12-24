@@ -1,6 +1,7 @@
 /**
  * AI 助理的方案卡片：app_trip/plan 的方案 → 卡片上的文字（依目前的介面語言），以及給 LLM 看的中文一行。
  */
+import { doubtOf } from '@/ai/plan'
 import { nameOf as zhName, SYSTEMS } from '@/ai/resolve'
 import { t } from '@/i18n'
 import { busName } from '@/stores/bus'
@@ -92,7 +93,7 @@ function railView(c) {
     main: `${at(train.from, train.est.dep)} → ${at(train.to, train.est.arr)}`,
     facts: [duration(train.minutes), money(c.Journey.Fare), train.est.dep ? t('ai.plan.est.both') : train.est.arr ? t('ai.plan.est.arr') : ''].filter(Boolean),
     tags: c.Tags.slice(0, 2).map((x) => t(`journey.tag.${x}`)),
-    unsure: c.Uncertain?.length > 0,
+    ...doubtOf(c),
   }
 }
 
@@ -113,7 +114,7 @@ function busView(c) {
     main: t('bus.od.aboutMin', { n: j.EstMinutes }),
     facts: [money(j.Fare)].filter(Boolean),
     tags: j.Limited ? [t('bus.od.limited')] : [],
-    unsure: c.Uncertain?.length > 0,
+    ...doubtOf(c),
   }
 }
 

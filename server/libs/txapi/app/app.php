@@ -57,6 +57,19 @@ const APP_EXTRA_MAX = 3;
 /** 前端要讀得到的回應標頭（CORS） */
 const APP_EXPOSE_HEADERS = 'X-Auth, X-Tier, ETag, X-Query-Limit-Minute, X-Query-Remaining-Minute, X-Query-Limit-Hour, X-Query-Remaining-Hour, X-TDX-Credential';
 
+/** 超過呼叫端給的時間上限（appTick） */
+class AppTimeout extends RuntimeException
+{
+}
+
+/** 查詢的迴圈裡用：超過 $until（microtime 的秒數，null＝不限制）就丟 AppTimeout 停下來 */
+function appTick($until)
+{
+    if ($until !== null && microtime(true) > $until) {
+        throw new AppTimeout('timeout');
+    }
+}
+
 /**
  * 這次請求的身分：['tier' => guest|member|admin, 'auth' => none|invalid|member|admin]
  *   - 沒帶 token：guest（X-Auth: none）

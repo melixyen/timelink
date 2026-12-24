@@ -746,6 +746,7 @@
   "ai.plan.pre.bus": "Đi xe buýt {route} trước, khoảng {n} phút đến {name}",
   "ai.plan.pre.far": "Lên tàu tại {name}, cách {place} khoảng {dist}",
   "ai.plan.partial": "Lần này có một số dữ liệu chưa tra được nên phương án có thể thiếu. Bạn có thể hỏi lại.",
+  "ai.plan.estimate": "Đây là ước tính để tham khảo",
   "ai.plan.unsure": "Dữ liệu thực tế có thể khác với kết quả dự đoán",
   "ai.plan.guess": "{place} không có trong dữ liệu trạm của chúng tôi. {name} là ga do AI phỏng đoán, hãy kiểm tra trước khi đi.",
   "ai.fail.placeNotFound": "Không tìm thấy vị trí của {name}. Hãy cho tôi biết ga gần đó, hoặc thuộc thành phố hay huyện nào.",

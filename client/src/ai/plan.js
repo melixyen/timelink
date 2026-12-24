@@ -490,3 +490,10 @@ export function planHref(effects) {
   const q = new URLSearchParams(r.query).toString()
   return r.path + (q ? `?${q}` : '')
 }
+
+/** 不確定的程度：公車照班次資料推估的只用小字說明（estimate），其他的（沒有資料、只知道距離…）用紅字提醒（unsure） */
+export function doubtOf(c) {
+  const why = c.Uncertain || []
+  const unsure = why.some((x) => x !== 'busEstimate')
+  return { unsure, estimate: !unsure && why.length > 0 }
+}

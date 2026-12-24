@@ -746,6 +746,7 @@
   "ai.plan.pre.bus": "Primero el autobús {route}, unos {n} min hasta {name}",
   "ai.plan.pre.far": "Sube en {name}, a unos {dist} de {place}",
   "ai.plan.partial": "No se pudo comprobar parte de los datos y pueden faltar opciones. Puedes preguntar de nuevo.",
+  "ai.plan.estimate": "Estimación orientativa",
   "ai.plan.unsure": "Los datos reales pueden diferir de la previsión",
   "ai.plan.guess": "{place} no está en nuestros datos de paradas. {name} es una suposición de la IA; compruébalo antes de salir.",
   "ai.fail.placeNotFound": "No encuentro dónde está {name}. Dime una estación cercana o en qué ciudad o condado está.",
