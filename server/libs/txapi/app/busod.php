@@ -420,6 +420,82 @@ function appBusOdService(array $subDirs)
 }
 
 /**
+ * 某一天，這條子路線在第 $seq 站的發車時段：[[起, 迄], …]（那天 0 時起的分鐘；班表的一班車起迄相同，班距與首末班是一段時間），[]＝那天沒開，null＝沒有資料可以判斷。
+ * 有班表或班距的只看那個，依服務日（含停駛日）判斷：首末班常常是整條路線的，多出來的那一頭是別的方向的班次。這個方向完全沒有班表才看首末班。
+ * 國定假日同 appBusServiceOn，只看特殊日期有沒有寫
+ */
+function appBusOdRuns($sub, $dir, $var, $seq, DateTimeInterface $date)
+{
+    static $lines = [];
+    static $days = [];
+    $key = $sub . '|' . $dir . '|' . $var . '|' . $seq;
+    $ymd = $date->format('Y-m-d');
+    if (array_key_exists($key . '|' . $ymd, $days)) {
+        return $days[$key . '|' . $ymd];
+    }
+    if (!isset($lines[$key])) {
+        $db = appBusDb();
+        $at = [$sub, (int) $dir];
+        $info = $db->row('SELECT s.first_bus, s.last_bus, s.holiday_first_bus, s.holiday_last_bus, r.scope FROM subroute s JOIN route r ON r.route_uid = s.route_uid
+                          WHERE s.subroute_uid = ? AND s.direction = ? AND s.variant = ?', array_merge($at, [(int) $var]));
+        // 起站開到這一站要幾分鐘：班次有站間時間就用，沒有的照距離估（同 EstMinutes）
+        $lag = 0;
+        $last = null;
+        foreach ($db->all('SELECT t.lat, t.lon FROM seq q JOIN stop t ON t.stop_uid = q.stop_uid
+                           WHERE q.subroute_uid = ? AND q.direction = ? AND q.variant = ? AND q.seq <= ? ORDER BY q.seq', array_merge($at, [(int) $var, (int) $seq])) as $s) {
+            $d = $last === null ? 0 : appBusOdDist($last, $s);
+            $lag += $last === null ? 0 : (is_finite($d) ? $d : 0) / appBusOdSpeed($info['scope'] ?? '') + APP_BUS_OD_DWELL_MIN;
+            $last = $s;
+        }
+        $lag = (int) round($lag);
+        $offsets = [];
+        $rows = [];
+        foreach ($db->all('SELECT variant, service_id, dep a, dep b, offset_id FROM trip WHERE subroute_uid = ? AND direction = ?
+                           UNION ALL SELECT variant, service_id, start_min, end_min, NULL FROM freq WHERE subroute_uid = ? AND direction = ?', array_merge($at, $at)) as $t) {
+            $o = $t['offset_id'];
+            if ($o !== null && !array_key_exists($o, $offsets)) {
+                $offsets[$o] = null;
+                foreach ((array) json_decode((string) ($db->row('SELECT stops FROM trip_offset WHERE offset_id = ?', [$o])['stops'] ?? ''), true) as $p) {
+                    if ($p[0] === (int) $seq) {
+                        $offsets[$o] = $p[2] ?? $p[1];
+                        break;
+                    }
+                }
+            }
+            $m = $offsets[$o] ?? $lag;
+            $rows[(int) $t['variant']][] = [$t['service_id'], (int) $t['a'] + $m, (int) $t['b'] + $m];
+        }
+        // 這個變體沒有自己的班表時，用同一條子路線的
+        $rows = $rows[(int) $var] ?? array_merge([], ...array_values($rows));
+        $svc = [];
+        foreach (array_unique(array_column($rows, 0)) as $id) {
+            $svc[$id] = $db->row('SELECT * FROM service WHERE service_id = ?', [$id]);
+        }
+        $span = function ($a, $b) use ($info, $lag) {
+            $x = appBusClockMin($info[$a] ?? null);
+            $y = appBusClockMin($info[$b] ?? null);
+            return $x === null || $y === null ? null : [$x + $lag, ($y < $x ? $y + 1440 : $y) + $lag];
+        };
+        $lines[$key] = ['rows' => $rows, 'svc' => $svc, 'week' => $span('first_bus', 'last_bus'), 'holiday' => $span('holiday_first_bus', 'holiday_last_bus')];
+    }
+    $line = $lines[$key];
+    $week = (int) $date->format('w');
+    if (!$line['rows']) {
+        // 沒寫假日的首末班：不知道假日開不開，當成和平日一樣
+        $span = ($week === 0 || $week === 6 ? $line['holiday'] : null) ?? $line['week'];
+        return $days[$key . '|' . $ymd] = $span === null ? null : [$span];
+    }
+    $out = [];
+    foreach ($line['rows'] as $r) {
+        $s = $line['svc'][$r[0]];
+        if (!$s || $s['weekmask'] === null && $s['special'] === null || appBusServiceOn($s, $week, $ymd)) {
+            $out[] = [$r[1], $r[2]];
+        }
+    }
+    return $days[$key . '|' . $ymd] = $out;
+}
+
+/**
  * 主計算（也給回歸測試用）：$O、$D 是 appBusOdEndpoint 的結果
  * 回 ['Origin', 'Destination', 'Journeys', 'Total', 'Straight', 'SuggestRail', 'Notes', 'Stats']
  */

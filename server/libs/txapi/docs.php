@@ -529,7 +529,8 @@ GET https://{$host}/txapi/app_trip/plan?from=TRA-1000&to=THSR-1070&to_place=佛�
 `Query`（用同樣條件再查 journeys 的值）、`Tags`；公車帶 `Stop`、`Journey`（同 `public_bus_od/plan`）、`Query`。`Goals` 是比較過的下車站，`Near` 是離起點最近的車站或站牌。
 沒有方案時 `Cards` 是空的，`Reason` 說原因：`placeNotFound` 找不到地標（`Missing` 是哪一端）、`nearDest` 已經在終點附近、`tooFar` 離車站與站牌都超過 {$planMeters} 公尺、`noPlan` 有站但到不了。
 `Incomplete` 列出這次沒查完的部分（`place`、`rail`、`bus`），不是空的時候不要當成「沒有」。`Destination.Guess`＝true：查不到地標的位置，車站是照參數給的，沒有核對過。
-`Minutes` 與公車的 `EstMinutes` 是依距離推估。
+`Minutes` 與公車的 `EstMinutes` 是依距離推估，不是對到下一班公車的時刻。
+公車（方案與接駁）那天沒開、或那個時刻以後當天已經沒有車的不列：看班表的服務日（含停駛日）與時刻，這個方向沒有班表的看首末班，兩者都沒有就無法判斷、照列；營運日以 04:00 換日。接駁公車都沒有車時 `Bus` 是 null。國定假日只看資料有沒有寫。
 
 時段參數（`app_trip` 的 direct、route_trains、journeys 共用）：`start`～`end`（`HH:MM` 標準時間，也照收 24 時以後的寫法，見下方「時間」；`end` 早於 `start` 且都在 24 時前＝跨午夜），`by=dep`（出發時刻在時段內，預設）或 `by=arr`（抵達時刻在時段內）。只給 `start` 時 `end`＝`start`＋系統最長可查詢時段（`QUERY_MAX_RANGE_MINUTES`，目前 {$qRange}；不限時到營運日結束）；只給 `end` 時往前同樣長度；都省略時從現在起算（direct 為全日）。route_trains、journeys 最長沿用 `QUERY_MAX_RANGE_MINUTES`。舊參數照收：`depart`＝`start`（by=dep）、`arrive`＝`end`（by=arr），不能混用。meta 回 `by`、`start`、`end`。單站、路線時刻表的 `start`／`end` 比的是發車時刻。
 

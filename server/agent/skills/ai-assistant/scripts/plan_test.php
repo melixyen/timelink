@@ -77,7 +77,7 @@ function env(array $o = [])
 {
     global $NEAR;
     return $o + ['stations' => stations($NEAR), 'max' => 10000, 'bus' => true, 'now' => new DateTime('2026-12-23 10:02:00', new DateTimeZone('Asia/Taipei')), 'until' => null,
-                 'stops' => function () { return []; }, 'nearest' => function () { return []; }, 'busPlan' => function () { return []; }, 'journeys' => function () { return []; }];
+                 'stops' => function () { return []; }, 'nearest' => function () { return []; }, 'busPlan' => function () { return []; }, 'busRuns' => function () { return null; }, 'journeys' => function () { return []; }];
 }
 function at($station = null, $place = null, $pos = null, array $scopes = [])
 {
@@ -244,6 +244,46 @@ same('起點是地標：走得到車站就用走的', [$d['Cards'][0]['Access'],
 $d = plan(['from' => at(null, '神秘洞穴')], $none);
 same('起點是地標：找不到', [$d['Reason'], $d['Missing']], ['placeNotFound', 'from']);
 same('起點是車站：不附最近的車站', plan(['from' => at('TRA-1020')], env($rail))['Near'], null);
+
+// ---------------------------------------------------------------- 沒開的公車（2026-12-23 是星期三）
+
+/** 每條公車（用 EstMinutes 認）在哪一天的哪些時段有車：[分鐘 => ['2026-12-23' => [[起, 迄]], '*' => …]]；沒寫的沒有資料可以判斷 */
+$runs = function (array $table) { return function ($ride, $date) use ($table) {
+    $t = $table[$ride['EstMinutes']] ?? null;
+    return $t === null ? null : ($t[$date->format('Y-m-d')] ?? $t['*'] ?? []);
+}; };
+$ride = function ($min, array $alt = []) { return ['Type' => 'ride', 'RouteName' => ['Zh_tw' => 'R' . $min], 'EstMinutes' => $min] + ($alt ? ['Alternatives' => array_map(function ($m) { return ['RouteName' => ['Zh_tw' => 'R' . $m], 'EstMinutes' => $m]; }, $alt)] : []); };
+$busOf = function ($min, array $legs) { return ['EstMinutes' => $min, 'Transfers' => count($legs) - 1, 'Limited' => false, 'Fare' => ['Total' => 15], 'Legs' => $legs]; };
+$day = ['day' => new DateTimeImmutable('2026-12-23'), 'failed' => new ArrayObject()];
+$catch = function ($j, $t, $back, array $table) use ($runs, $day) { $x = appPlanCatch($j, $t, $back, false, $day + ['busRuns' => $runs($table)]); return $x === null ? null : [array_column(appPlanRides($x), 'RouteName')[0]['Zh_tw'], $x['EstMinutes'], $x['Fare']['Total']]; };
+$one = $busOf(40, [$ride(40)]);
+same('公車：收班了就搭不到、還沒收班就搭得到', [$catch($one, 631, false, [40 => ['*' => [[480, 480], [630, 630]]]]), $catch($one, 600, false, [40 => ['*' => [[480, 480], [630, 630]]]])], [null, ['R40', 40, 15]]);
+same('公車：那天沒開（停駛日）', $catch($one, 600, false, [40 => ['2026-12-23' => [], '*' => [[360, 1200]]]]), null);
+same('公車：半夜到站、清晨才有車算沒有車；清晨等頭班車算有', [$catch($one, 10, false, [40 => ['*' => [[360, 1200]]]]), $catch($one, 300, false, [40 => ['*' => [[360, 1200]]]])], [null, ['R40', 40, 15]]);
+same('公車：沒有資料可以判斷時照列', $catch($one, 60, false, []), ['R40', 40, 15]);
+same('公車：前一天的深夜班次、過了午夜看隔天', [$catch($one, 5, false, [40 => ['2026-12-22' => [[1400, 1450]]]]), $catch($one, 1800, false, [40 => ['2026-12-24' => [[360, 400]]]])], [['R40', 40, 15], ['R40', 40, 15]]);
+same('公車：要在幾點前到，看趕得上的那班', [$catch($one, 600, true, [40 => ['*' => [[560, 560]]]]), $catch($one, 600, true, [40 => ['*' => [[561, 700]]]])], [['R40', 40, 15], null]);
+same('公車：主要的路線沒開時換成並列而有開的，票價就不知道', $catch($busOf(40, [$ride(40, [42, 45])]), 600, false, [40 => [], 42 => [], 45 => ['*' => [[600, 700]]]]), ['R45', 45, null]);
+$two = $busOf(70, [$ride(30), ['Type' => 'walk', 'Minutes' => 5], $ride(40)]);
+same('公車：轉乘的第二段也要趕得上', [$catch($two, 600, false, [40 => ['*' => [[635, 635]]]]), $catch($two, 600, false, [40 => ['*' => [[634, 634]]]])], [['R30', 70, 15], null]);
+
+$cards = function ($d) { return array_map(function ($c) { return [$c['Goal']['Station']['StationUID'], $c['Goal']['Bus']['Minutes'] ?? null, $c['Journey']['ArrivalTime']]; }, $d['Cards']); };
+$both = ['busPlan' => function ($a) { return $a[0] === 22.6874 ? [busTrip(50, 0)] : ($a[0] === 22.664 ? [busTrip(60, 0)] : []); }] + $temple;
+foreach (['busPlan'] as $k) {
+    $f = $both[$k];
+    $both[$k] = function ($a, $b) use ($f) { return array_map(function ($j) { return ['Legs' => [['Type' => 'ride', 'RouteName' => ['Zh_tw' => 'R'], 'EstMinutes' => $j['EstMinutes']]]] + $j; }, $f($a, $b)); };
+}
+$late = function ($v) { return [trip('09:20', $v['to'] === 'THSR-1070' ? '10:55' : '12:00', 800), trip('09:40', $v['to'] === 'THSR-1070' ? '12:55' : '14:00', 500, [['TRA-1020', 'TRA-X', 'TRA-1000']])]; };
+$go = function (array $table, array $q = []) use ($both, $late, $runs) { return plan($q + ['to' => at(null, '佛光山'), 'time' => 540, 'only' => 'rail'], env(['journeys' => $late, 'busRuns' => $runs($table)] + $both)); };
+same('接駁：那天沒開的車站不用，也不查班次', array_values(array_unique(array_column($cards($go([50 => []])), 0))), ['TRA-4470']);
+same('接駁：到站時已經收班的那一班火車不列', array_column($cards($go([50 => ['*' => [[660, 700]]], 60 => []])), 2), ['10:55']);
+same('接駁：都沒有車時當成沒有公車，只寫距離', array_values(array_unique(array_column($cards($go([50 => [], 60 => []])), 1))), [null]);
+same('接駁：沒有資料可以判斷時照用', $cards($go([]))[0], ['THSR-1070', 50, '10:55']);
+$d = plan(['only' => 'bus', 'time' => 1380], env(['nearest' => $give([stop(26)]), 'busPlan' => $give([$busOf(30, [$ride(30)]), $busOf(44, [$ride(44)])]), 'busRuns' => $runs([30 => ['*' => [[360, 1320]]], 44 => ['*' => [[360, 1420]]]])]));
+same('公車方案：已經收班的不列', array_column(array_column($d['Cards'], 'Journey'), 'EstMinutes'), [44]);
+$asked = [];
+plan(['only' => 'bus', 'date' => new DateTimeImmutable('2027-01-06'), 'week' => 3], env(['nearest' => $give([stop(26)]), 'busPlan' => $give([$busOf(30, [$ride(30)])]), 'busRuns' => function ($r, $date) use (&$asked) { $asked[] = $date->format('Y-m-d'); return []; }]));
+same('公車方案：指定日期時看那一天，不是下一個同星期的日子', $asked, ['2027-01-05', '2027-01-06', '2027-01-07']);
 
 echo $count - $fail, ' 項通過、', $fail, " 項失敗\n";
 exit($fail ? 1 : 0);

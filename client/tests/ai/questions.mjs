@@ -187,7 +187,7 @@ export const QUESTIONS = [
   { id: 'g11', q: '我不想給位置，從松山出發', ctx: { history: TALK }, expect: { ask: null, path: HOME, query: { a: ['@台鐵/松山', '@台北捷運/松山'], b: [TPE, '@台北捷運/台北車站'] } } },
   { id: 'g12', q: '從板橋到台北車站有哪些搭法？鐵路跟公車都幫我列出來', expect: { cards: { rail: 1, bus: 1, first: { b: TPE } } } },
   { id: 'g13', q: '剛剛那幾個方案哪一個最便宜？', ctx: { position: BANQIAO, history: [...TALK, { role: 'user', text: '我現在的座標位置是 25.0136, 121.4628' }, { role: 'assistant', text: '收到你的位置，我幫你找附近到台北的車站與公車方案。' }], plans: ['1. 台鐵 09:04→09:14，10 分，轉乘 0 次，$22，從板橋站上車（離用戶 160 公尺）', '2. 高鐵 09:09→09:17，8 分，轉乘 0 次，$40，從板橋站上車（離用戶 160 公尺）', '3. 公車 310區，約 42 分，轉乘 0 次，$15，從板橋車站上車'] }, expect: { none: true, reply: /15|公車|310/ } },
-  { id: 'g14', q: '我要去台北車站，可是我現在在山上', expect: { ask: { to: /台北/ } }, then: { at: YUSHAN, expect: { cards: { rail: 0, bus: 1 } } } },
+  { id: 'g14', q: '我明天早上九點要去台北車站，可是我現在在山上', expect: { ask: { to: /台北/ } }, then: { at: YUSHAN, expect: { cards: { rail: 0, bus: 1 } } } },
   { id: 'g15', q: '我要查車，你先問我要查鐵路還是公車，給我選項點', expect: { none: true, options: 2 } },
   { id: 'g16', q: '怎麼去台北車站？', expect: { ask: { to: /台北/ } }, then: { at: REMOTE, expect: { error: 'tooFar' } } },
   { id: 'g17', q: '從我現在的位置坐公車到台北車站', expect: { ask: { to: /台北/ } }, then: { at: BANQIAO, expect: { busOnly: true } } },
@@ -196,7 +196,7 @@ export const QUESTIONS = [
   // 目的地不在車站清單裡：LLM 挑車站，網頁用站牌座標核對
   { id: 'k01', q: '我要去六福村', expect: { ask: { place: /./ } }, then: { at: BANQIAO, expect: { goal: ['@高鐵/新竹', '@台鐵/埔心', '@台鐵/楊梅', '@台鐵/竹北'], by: 'dep' } } },
   { id: 'k02', q: '我想去佛光山', expect: { ask: { place: /./ } }, then: { at: BANQIAO, expect: { goal: '@高鐵/左營', by: 'dep' } } },
-  { id: 'k03', q: '我要去桃園大溪老街', expect: { ask: { place: /./ } }, then: { at: BANQIAO, expect: { goal: ['@高鐵/桃園', '@台鐵/桃園'], by: 'dep' } } },
+  { id: 'k03', q: '明天早上九點我要去桃園大溪老街', expect: { ask: { place: /./ } }, then: { at: BANQIAO, expect: { goal: ['@高鐵/桃園', '@台鐵/桃園'], by: 'dep' } } },
   { id: 'k04', q: '我要去野柳地質公園', expect: { ask: { place: /./ } }, then: { at: BANQIAO, expect: { goal: ['@台鐵/基隆', '@台鐵/台北', '@高鐵/台北', '@高鐵/南港'], by: 'dep' } } },
   { id: 'k05', q: '我想去墾丁大街玩', expect: { ask: { place: /./ } }, then: { at: BANQIAO, expect: { goal: '@高鐵/左營', by: 'dep' } } },
   { id: 'k06', q: '怎麼去日月潭', expect: { ask: { place: /./ } }, then: { at: BANQIAO, expect: { goal: '@高鐵/台中', by: 'dep' } } },
