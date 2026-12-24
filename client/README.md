@@ -225,7 +225,8 @@ cp .env .env.local   # 本機想覆蓋時另存 .env.local（.env.local 不進�
 | 時刻表轉乘方案 | `GET /txapi/app_trip/journeys?from=&to=&week=&start=&end=&by=&sort=&extra=&limit=` |
 | 一次查完的方案（AI 助理的方案卡片；失敗不自動重試） | `GET /txapi/app_trip/plan?from=&to=&to_place=&date=&time=&by=&only=&prefer=&max_transfers=` |
 | 列車停靠站與時刻（停靠站視窗） | `GET /txapi/app_train/stops?train=<RunCode>&week=&pass=1` |
-| AI 助理（SSE；路徑由 `public_info/init` 的 `Ai` 給） | `GET /txapi/app_ai/hello`、`POST /txapi/app_ai/chat` |
+| AI 助理（直接呼叫聊天機器人服務；網址、加密的金鑰由 `public_info/init` 的 `Ai.Direct` 給） | `GET /txapi/public_info/ai_prompt`、服務的 `convert_to_json` |
+| AI 助理（後端設定成由本站轉發時，SSE） | `GET /txapi/app_ai/hello`、`POST /txapi/app_ai/chat` |
 
 查詢限制（後端限制）：同一 IP 每分鐘 60 次、每小時 1000 次；查詢時段最長 3 小時。
 
@@ -252,7 +253,7 @@ client/
 │  │  ├─ publicLine.js      路線清單與路線站序（載入一次共用、站序有快取）
 │  │  └─ search.js         查詢條件與查詢結果（Pinia）
 │  │  └─ assistant.js      AI 助理：連線、對話紀錄、執行操作指令
-│  ├─ ai/                  AI 助理的純函式：steps（檢查 LLM 的指令）→ plan（換成網址與表單值）、resolve（名稱→代碼）、state（目前畫面→文字）、sse、client
+│  ├─ ai/                  AI 助理的純函式：steps（檢查 LLM 的指令）→ plan（換成網址與表單值）、resolve（名稱→代碼）、state（目前畫面→文字）、context（組給 LLM 的情境）、direct（解金鑰）、sse、client
 │  ├─ vendor/              別的專案的程式：chang_json_sdk.js（MIT）
 │  ├─ components/
 │  │  ├─ ai/               AssistantDock（可拖動的圓球與視窗）、AssistantChat（對話）、useDrag
@@ -371,7 +372,7 @@ client/
 
 ### AI 助理（`components/ai/`、`stores/assistant.js`）
 
-- `public_info/init` 有 `Ai` 才下載聊天元件，再呼叫 `app_ai/hello`，成功才出現圓球；後端沒設定、連不上時什麼都不顯示，其他功能不受影響
+- `public_info/init` 有 `Ai` 才下載聊天元件，再確認連得上聊天機器人服務，成功才出現圓球；後端沒設定、連不上時什麼都不顯示，其他功能不受影響
 - 圓球可以拖到任何地方（位置記在 `localStorage` 的 `timelink.ai.ball`），沒讀過的回覆顯示紅色數字與內容預覽；聊天室是從圓球長出來的懸浮彈窗（電腦貼著離圓球最近的螢幕角落、可以拖標題列移動；手機四周留 10px 遮罩，點遮罩或收合鈕變回圓球），回覆動了網頁時手機自動縮回圓球；聊天室和網址、瀏覽紀錄無關，返回鍵照平常換頁（聊天室開著時頁面退一頁，聊天室保持開著）
 - 對話只存在 `sessionStorage`（`timelink.ai.chat`）
 - LLM 回的 `data.steps` 先經過 `ai/steps.js` 檢查（不認得的一律丟掉），`ai/plan.js` 換成網址、表單值；網址的寫法變了要一起改。指令表與測試方式見 `server/agent/skills/ai-assistant/SKILL.md`

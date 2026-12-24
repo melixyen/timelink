@@ -12,7 +12,7 @@ export const CORE_TRANSPORTS = ['rail'] // 後端 TRANSPORTS 的 core（一律�
 export const useTransportStore = defineStore('transports', () => {
   const list = ref(CORE_TRANSPORTS.map((t) => ({ Transport: t, Core: true })))
   const loaded = ref(false) // 已從 init 取得（false＝只有核心運具的後備清單）
-  const ai = ref(null) // init 的 Ai：後端有設定 AI 助理才有（連線資訊，沒有金鑰），App.vue 依它載入聊天元件
+  const ai = ref(null) // init 的 Ai：後端有設定 AI 助理才有（連線資訊），App.vue 依它載入聊天元件
   const codes = computed(() => new Set(list.value.map((x) => x.Transport)))
 
   function apply(res) {

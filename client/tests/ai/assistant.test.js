@@ -1,5 +1,5 @@
 /**
- * AI 助理的純函式：指令檢查（steps）、SSE 拆解（sse）、操作計畫（plan）、給 LLM 的畫面狀態（state）。不連網路。
+ * AI 助理的純函式：指令檢查（steps）、SSE 拆解（sse）、直接連聊天機器人服務（direct、context、client）、操作計畫（plan）、給 LLM 的畫面狀態（state）。不連網路。
  * LLM 真的來回的題目在 ask_llm.mjs（要後端與金鑰，不放進 npm test）
  */
 import test from 'node:test'
@@ -10,6 +10,8 @@ import { createSseParser, sseFetch } from '@/ai/sse'
 import { backToDraft, takeBatch } from '@/ai/queue'
 import { waitTurn } from '@/ai/wait'
 import { createAiClient } from '@/ai/client'
+import { contextText, HANS, HANT, langOf, replyOf, STATE_KEYS } from '@/ai/context'
+import { newSeal, openKey } from '@/ai/direct'
 import { api } from '@/api/txapi'
 import { config } from '@/config'
 import { doubtOf, planHref, planStep, railValues } from '@/ai/plan'
@@ -382,6 +384,115 @@ test('停止：中斷連線，之後還能再送', async () => {
     assert.equal((await c.send('下一句', {}, [])).reply, '好')
     await wait
     assert.equal(aborted, 1)
+  } finally {
+    globalThis.fetch = old
+  }
+})
+
+// ---------------------------------------------------------------- 直接連聊天機器人服務
+
+test('金鑰：和後端 aiSealKey 的加密對得上，兩段字串不同就解不開', async () => {
+  // 由 ai.php 的 aiSealKey('demo-secret-不是真的', f, t) 產生
+  const f = '6c696e7578'
+  const t = '19b50d1f000'
+  const sealed = 'hC87c5yMv/dzSohmt7XdciwJ0ej4sSH/7BYmsrvbA5Zvt/Cp39p5yrtQEdei/hEQU3Xqug=='
+  assert.equal(await openKey(sealed, { f, t }), 'demo-secret-不是真的')
+  await assert.rejects(openKey(sealed, { f, t: '19b50d1f001' }))
+})
+
+test('金鑰：init 帶的兩段字串後端收得下，每次不同', () => {
+  const a = newSeal(1766585000000)
+  assert.match(a.f, /^[0-9a-f]{2,512}$/)
+  assert.equal(a.t, (1766585000000).toString(16))
+  assert.notEqual(newSeal(1766585000001).t, a.t)
+})
+
+test('情境：台灣時間（和裝置時區無關）、畫面狀態、前面的對話、回話語言', () => {
+  // UTC 12/23 16:30＝台灣 12/24 00:30
+  const text = contextText('改成<b>下午</b>', { page: '軌道查詢', lang: 'zh-TW', rail_from: '台北', evil: 'x', results: ['1. 甲', 5], auto: false }, [{ role: 'user', text: '太舊' }, { role: 'user', text: '去台中' }, { role: 'assistant', text: '好' }], { now: new Date('2026-12-23T16:30:00Z'), hasBus: false, historyMax: 2 })
+  assert.ok(text.startsWith('現在：2026-12-24（星期四）00:30（台灣時間）\n'), text)
+  assert.ok(text.includes('今天 2026-12-24（四）、明天 2026-12-25（五）、後天 2026-12-26（六）、2026-12-27（日）'))
+  assert.ok(text.includes('公車客運目前沒有開放'))
+  assert.ok(text.includes('目前畫面：page＝軌道查詢；rail_from＝台北\n'))
+  assert.ok(text.includes('依這裡回答）：\n- 1. 甲\n前面的對話：\n用戶：去台中\n助理：好\n回話語言（用戶這句話的文字）：繁體中文。'))
+  assert.ok(!text.includes('evil') && !text.includes('太舊'))
+})
+
+test('語言：看用戶這句話，看不出來看前面的話，再看介面語言', () => {
+  const of = (m, s = {}, h = []) => langOf(m, s, h)[0]
+  assert.equal(of('我要去台北车站'), '簡體中文')
+  assert.equal(of('台北', { lang: 'zh-CN' }), '簡體中文')
+  assert.equal(of('たいぺい'), '日文')
+  assert.match(of('how to get to Taipei'), /拉丁/)
+  assert.equal(of('OK', { lang: 'en' }), '英文')
+  assert.equal(of('OK', { lang: 'zh-TW' }, [{ role: 'user', text: '타이베이' }]), '韓文')
+  assert.equal(of('我現在的座標位置是', { auto: true, lang: 'ja' }), '日文')
+})
+
+test('回應：繁體回話換掉夾雜的簡體字，指令最多四個', () => {
+  const r = replyOf({ reply_chat: ' 从这里到那里，里程 ', data: { steps: ['壞的', ...Array(6).fill({ method: 'x' })] } }, true)
+  assert.equal(r.reply, '從這裡到那裡，里程')
+  assert.equal(r.data.steps.length, 4)
+  assert.equal(replyOf({ reply_chat: '从这里' }, false).reply, '从这里')
+  assert.deepEqual(replyOf({}, true), { reply: '', needMore: false, data: { steps: [] } })
+})
+
+test('前後端兩份對照表相同（context.js、ai.php）', () => {
+  const php = readFileSync(new URL('../../../server/libs/txapi/ai/ai.php', import.meta.url), 'utf8')
+  const str = (name) => php.match(new RegExp(`const ${name} = '(.*?)';`))[1]
+  assert.equal(HANS, str('AI_HANS_CHARS'))
+  assert.equal(HANT, str('AI_HANT_CHARS'))
+  assert.equal([...HANS].length, [...HANT].length)
+  assert.deepEqual(STATE_KEYS, [...php.match(/const AI_STATE_KEYS = \[([\s\S]*?)\];/)[1].matchAll(/'(\w+)'/g)].map((m) => m[1]))
+})
+
+test('直接連：金鑰只在標頭、內容和後端轉發時相同；LLM 瞬間失敗自動再試一次；停止後不再送', async () => {
+  const old = globalThis.fetch
+  const calls = []
+  let answers = []
+  globalThis.fetch = async (url, { headers, body, signal }) => {
+    const b = JSON.parse(body)
+    calls.push({ url, headers, body: b })
+    if (!b.prompt_chat) return Response.json({ success: false, errcode: 5010, errmsg: 'missing' })
+    const a = answers.shift()
+    if (a === 'wait') return new Promise((_, no) => signal.addEventListener('abort', () => no(signal.reason)))
+    return Response.json(a)
+  }
+  const ok = { success: true, errcode: 0, reply_chat: '好', data: { steps: [{ method: 'open_page', params: { page: 'bus' } }] }, raw_body: 'x' }
+  const down = { success: false, errcode: 5008, errmsg: 'LLM error' }
+  let loads = 0
+  try {
+    const Seal = { f: '6c696e7578', t: '19b50d1f000' }
+    const Direct = { Url: 'https://chat.example.com/api.php', Prompt: '/p', Seal, Key: 'hC87c5yMv/dzSohmt7XdciwJ0ej4sSH/7BYmsrvbA5Zvt/Cp39p5yrtQEdei/hEQU3Xqug==' }
+    const c = createAiClient({ Direct, TimeoutSeconds: 60, HistoryMax: 8 }, { loadPrompt: async () => (loads++, { data: { Role: '角色', Document: '文件', Schema: '{}' } }) })
+    assert.equal(await c.hello(), true)
+    answers = [ok]
+    const r = await c.send('去公車頁', { lang: 'zh-TW' }, [])
+    assert.deepEqual(r, { reply: '好', needMore: false, data: ok.data })
+    const { url, headers, body } = calls.at(-1)
+    assert.equal(url, 'https://chat.example.com/api.php?action=convert_to_json')
+    assert.equal(headers.Authorization, `Bearer ${await openKey(Direct.Key, Seal)}`)
+    assert.deepEqual(Object.keys(body), ['prompt_chat', 'prompt_json', 'role', 'document', 'prompt_next_chat', 'bypass_bot_data', 'disable_memory', 'readonly'])
+    assert.ok(body.bypass_bot_data && body.disable_memory && body.readonly)
+
+    answers = [down, ok]
+    assert.equal((await c.send('再一次', {}, [])).reply, '好')
+    answers = [{ success: false, errcode: 5010, errmsg: 'x' }]
+    await assert.rejects(c.send('別種錯誤不重試', {}, []), (e) => e.code === 50220)
+    assert.equal(loads, 1)
+
+    // 等回覆時停止、等著再試時停止：都不再送，之後還能用
+    for (const first of ['wait', down]) {
+      answers = [first, ok]
+      const stopped = assert.rejects(c.send('停', {}, []))
+      await new Promise((go) => setTimeout(go, 30))
+      const n = calls.length
+      c.stop()
+      const next = await c.send('下一句', {}, [])
+      await stopped
+      assert.equal(next.reply, '好')
+      assert.deepEqual(calls.slice(n).map((x) => x.body.prompt_chat), ['下一句'])
+    }
   } finally {
     globalThis.fetch = old
   }

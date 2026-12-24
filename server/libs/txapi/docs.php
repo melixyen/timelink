@@ -582,8 +582,14 @@ TRA-0950.TRA.local.TRA-1000.TRA.express.TRA-3300                                
 
 ### AI 助理 `app_ai`
 
-給本站前端的聊天圓球用，不是公開查詢 API：只收同網域或 `ALLOWED_ORIGINS` 列出的網站（其他來源回 403，`errorCode` 40304；後臺身分不限）。
-設定檔的 `AI_CHAT_API_URL` 與 `AI_CHAT_SECRET` 都有填、`AI_CHAT_ENABLED` 沒有關掉時才啟用；啟用時 `public_info/init` 的 `data` 多一個 `Ai`（連線路徑與上限，**不含網址與金鑰**），沒有啟用時沒有這個欄位。
+給本站前端的聊天圓球用，不是公開查詢 API：只給同網域或 `ALLOWED_ORIGINS` 列出的網站（其他來源回 403，`errorCode` 40304；後臺身分不限）。
+設定檔的 `AI_CHAT_API_URL` 與 `AI_CHAT_SECRET` 都有填、`AI_CHAT_ENABLED` 沒有關掉時才啟用；啟用時 `public_info/init` 的 `data` 多一個 `Ai`（連線路徑與上限），沒有啟用時沒有這個欄位。
+
+設定 `AI_CHAT_DIRECT` 決定由誰呼叫聊天機器人服務：
+
+- **`true`（預設）前端直接呼叫**：`public_info/init` 帶 `f`（瀏覽器特徵）與 `t`（時間）兩段 16 進位字串，`Ai.Direct` 就有 `Url`（服務網址）、`Key`（金鑰）、`Prompt`（提示文件的路徑 `public_info/ai_prompt`，可快取）。
+  `Key` 是 base64（IV 12 位元組＋密文＋驗證碼 16 位元組），以 SHA-256("f.t") 為金鑰的 AES-256-GCM；只是混淆，讓每次的字串都不同。沒帶這兩段字串或來源不符時沒有 `Ai`
+- **`false` 由本站轉發**：金鑰不送出，用下面兩支。`true` 時 `chat` 停用（50322）
 
 ```
 GET  https://{$host}/txapi/app_ai/hello    連得上聊天機器人服務時回 {"Ready": true}，否則 503（50322）；不會用到 LLM
@@ -592,7 +598,7 @@ POST https://{$host}/txapi/app_ai/chat     送出一句話，以 SSE 回覆
 
 - `chat` 的內容是 JSON：`message`（用戶的一句話）、`state`（目前畫面的文字描述，只收固定欄位）、`history`（前幾則 `{role: user|assistant, text}`）。角色設定、文件、操作指令表都由後端組，前端不能改
 - SSE 事件：`accepted`（收到了）→ 每隔幾秒一行 `: ping` → `reply`（`reply_chat` 回話、`is_need_next_chat`、`data.steps` 操作指令）或 `error`（50220）→ `done`。還沒開始串流就失敗的（參數錯誤、次數限制）回一般的 JSON 錯誤
-- 次數限制：同一 IP 的短時間窗與一天各一道（目前 {$aiMin} 次／{$aiMinSec} 秒、{$aiDay} 次／{$aiDaySec} 秒），超過回 429。要改值：各站在 `custom/libs/config.json` 或後臺「設定管理」設 `QUERY_AI_CHAT_IP_TIMES`、`QUERY_AI_CHAT_DAY_TIMES`，預設值在 `libs/config.json`
+- 次數限制（只有本站轉發時）：同一 IP 的短時間窗與一天各一道（目前 {$aiMin} 次／{$aiMinSec} 秒、{$aiDay} 次／{$aiDaySec} 秒），超過回 429。要改值：各站在 `custom/libs/config.json` 或後臺「設定管理」設 `QUERY_AI_CHAT_IP_TIMES`、`QUERY_AI_CHAT_DAY_TIMES`，預設值在 `libs/config.json`
 - 對話內容不存在本站。用戶在聊天室按「取得所在位置」並允許瀏覽器定位後，座標（取到小數 4 位，約 11 公尺）會放在那句話裡送到聊天機器人服務；附近車站、班次、公車方案由網頁用 `app_trip/plan` 一次取得（座標由網頁帶，不經過 LLM），距離上限是 `Ai.NearestMax`
 
 ## 後臺（`admin_` 開頭的 action）

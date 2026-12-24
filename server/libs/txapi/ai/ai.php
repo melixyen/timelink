@@ -1,15 +1,21 @@
 <?php
 /**
- * AI 助理（前端聊天圓球）的後端：/txapi/app_ai。
+ * AI 助理（前端聊天圓球）的後端。兩種連法，由設定 AI_CHAT_DIRECT 決定：
+ *
+ *   直接連（true，預設）：前端自己呼叫聊天機器人服務。public_info/init 給網址與加密過的金鑰（aiDirectInfo），
+ *     public_info/ai_prompt 給提示文件，組情境、呼叫、整理回應都在前端（client/src/ai/direct.js、context.js）
+ *   轉發（false）：前端呼叫 app_ai，由這裡組提示、加金鑰。直接連的時候 app_ai/chat 停用，程式留著，改設定就能切回來
  *
  *   app_ai/hello  連線檢查：設定齊全、聊天機器人服務連得上而且金鑰有效 → {"Ready": true}。不呼叫 LLM，結果暫存
  *   app_ai/chat   送出一句話（POST JSON），以 SSE 回應：accepted → （等待期間的註解行）→ reply 或 error → done
  *
  * LLM 由 changbot 的 JSON 轉換 API（convert_to_json）提供；網址與 bot secret 只放在 custom/libs/config.json
- * （AI_CHAT_API_URL、AI_CHAT_SECRET），不送到瀏覽器。public_info/init 只在設定齊全時帶 Ai，前端沒拿到就不顯示圓球。
+ * （AI_CHAT_API_URL、AI_CHAT_SECRET）。public_info/init 只在設定齊全時帶 Ai，前端沒拿到就不顯示圓球。
+ * 直接連時金鑰會到瀏覽器：加密只是混淆（每次 init 的字串都不同），解法就在前端程式裡，看得懂的人拿得到。
  *
- * 送給 LLM 的角色、網站說明、指令表、輸出格式都由這裡組（prompt/ 底下的檔案），呼叫端只能給一句話、目前畫面狀態與前幾則對話，
- * 所以這支 API 不能拿來當一般的 LLM 用。回來的是「操作指令」（steps），由前端解析、查站碼、換頁、填表單（client/src/ai/）。
+ * 送給 LLM 的角色、網站說明、指令表、輸出格式在 prompt/ 底下，兩種連法用同一份。
+ * aiContextText、aiLangText、aiLangOf、aiScriptOf、aiText、aiReply 在 client/src/ai/context.js 有同樣的一份，改一邊要改另一邊。
+ * 回來的是「操作指令」（steps），由前端解析、查站碼、換頁、填表單（client/src/ai/）。
  *
  * prompt/role.md      角色、回話規則
  * prompt/about.md     網站「說明」頁的內容（由 client/language/zh-TW.json 產生，見 agent/skills/ai-assistant）
@@ -53,8 +59,48 @@ function aiConfigured()
     return AI_CHAT_ENABLED && trim((string) AI_CHAT_API_URL) !== '' && trim((string) AI_CHAT_SECRET) !== '';
 }
 
-/** public_info/init 的 Ai：前端初始化連線用的資訊（不含網址與金鑰） */
+/** 前端是不是自己連聊天機器人服務（AI_CHAT_DIRECT） */
+function aiDirect()
+{
+    return (bool) AI_CHAT_DIRECT;
+}
+
+/**
+ * public_info/init 的 Ai：前端初始化連線用的資訊；沒有設定好，或直接連但給不了金鑰時回 null（前端不顯示圓球）。
+ * 直接連時多一個 Direct：Url（聊天機器人服務）、Key（加密過的金鑰）、Prompt（提示文件的路徑）
+ */
 function aiInitInfo()
+{
+    if (!aiConfigured()) {
+        return null;
+    }
+    if (!aiDirect()) {
+        return aiInitBase();
+    }
+    // 和 app_ai 同一個條件：只給本站的網頁
+    $key = aiOriginOk() ? aiSealKey(trim((string) AI_CHAT_SECRET), $_GET['f'] ?? null, $_GET['t'] ?? null) : null;
+    return $key === null ? null : aiInitBase() + ['Direct' => [
+        'Url' => rtrim(trim((string) AI_CHAT_API_URL), '?'), 'Key' => $key, 'Prompt' => txapiUrl('public_info', 'ai_prompt')]];
+}
+
+/**
+ * 把金鑰加密給前端：$f 是瀏覽器特徵、$t 是時間，都是前端在 init 帶來的 16 進位字串。
+ * 用 SHA-256("$f.$t") 當 AES-256-GCM 的金鑰，回傳 base64(IV 12 位元組＋密文＋驗證碼 16 位元組)；前端用同樣兩段字串解開（client/src/ai/direct.js）。
+ * 目的只是讓每次 init 看到的字串都不同，不檢查時間。字串不合規格或主機沒有 openssl 時回 null
+ */
+function aiSealKey($secret, $f, $t)
+{
+    if (!is_string($f) || !is_string($t) || !preg_match('/^[0-9a-f]{2,1024}$/D', $f) || !preg_match('/^[0-9a-f]{1,16}$/D', $t) || !function_exists('openssl_encrypt')) {
+        return null;
+    }
+    $iv = random_bytes(12);
+    $tag = '';
+    $out = openssl_encrypt($secret, 'aes-256-gcm', hash('sha256', $f . '.' . $t, true), OPENSSL_RAW_DATA, $iv, $tag);
+    return $out === false ? null : base64_encode($iv . $out . $tag);
+}
+
+/** 兩種連法都有的部分 */
+function aiInitBase()
 {
     return ['Hello' => txapiUrl('app_ai', 'hello'), 'Chat' => txapiUrl('app_ai', 'chat'),
             'MessageMax' => max(1, (int) AI_CHAT_MESSAGE_MAX), 'HistoryMax' => max(0, (int) AI_CHAT_HISTORY_MAX),
@@ -174,6 +220,9 @@ function appAiChat()
         appFail(40501);
     }
     aiGate();
+    if (aiDirect()) {
+        appFail(50322);   // 前端自己連聊天機器人服務，這裡停用（AI_CHAT_DIRECT 改成 false 就切回來）
+    }
     $raw = (string) file_get_contents('php://input', false, null, 0, AI_BODY_MAX + 1);
     $in = strlen($raw) > AI_BODY_MAX ? null : json_decode($raw, true);
     if (!is_array($in)) {
@@ -291,17 +340,33 @@ function aiCallWithPing(array $payload, $timeout)
 // ================================================================
 // 提示
 
-/** convert_to_json 的參數：角色、文件、指令表、輸出格式由本站決定，用戶的內容只放在 prompt_chat 與情境區塊 */
-function aiPayload($message, array $state, array $history)
+/** 給 LLM 的固定內容（和用戶、時間無關）：[角色, 文件（指令表、網站說明、說明頁、車站名稱表）, 輸出格式] */
+function aiPromptDocs()
 {
     $file = function ($name) {
         return trim((string) file_get_contents(AI_PROMPT_DIR . '/' . $name));
     };
-    $doc = implode("\n\n", array_filter([$file('commands.md'), $file('site.md'), $file('about.md'), aiStationsText()]));
+    return [$file('role.md'), implode("\n\n", array_filter([$file('commands.md'), $file('site.md'), $file('about.md'), aiStationsText()])), $file('schema.json')];
+}
+
+/** GET public_info/ai_prompt：前端直接連聊天機器人服務時用的提示文件（內容就是版控裡的 prompt/ 與車站名稱，不含金鑰） */
+function appPublicInfoAiPrompt()
+{
+    if (!aiConfigured()) {
+        appFail(50322);
+    }
+    list($role, $doc, $schema) = aiPromptDocs();
+    appSend(['Role' => $role, 'Document' => $doc, 'Schema' => $schema]);
+}
+
+/** convert_to_json 的參數：角色、文件、指令表、輸出格式由本站決定，用戶的內容只放在 prompt_chat 與情境區塊 */
+function aiPayload($message, array $state, array $history)
+{
+    list($role, $doc, $schema) = aiPromptDocs();
     return [
         'prompt_chat'      => $message,
-        'prompt_json'      => $file('schema.json'),
-        'role'             => $file('role.md'),
+        'prompt_json'      => $schema,
+        'role'             => $role,
         'document'         => $doc,
         'prompt_next_chat' => aiContextText($message, $state, $history),
         // 不用 bot 自己的資料與記憶（不同用戶的對話不能互相看到），也不讓它改自己的檔案；只跑一次 LLM

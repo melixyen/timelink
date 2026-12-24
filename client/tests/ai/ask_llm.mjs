@@ -1,16 +1,19 @@
 #!/usr/bin/env node
 /**
- * AI 助理的實測：每一題真的送到 /txapi/app_ai/chat（真的 LLM），用前端同一份程式解析指令、查站碼、算出網址與表單值，和 questions.mjs 的預期比對。
+ * AI 助理的實測：每一題用前端同一份連線程式（ai/client.js）真的問 LLM，再用同一份程式解析指令、查站碼、算出網址與表單值，和 questions.mjs 的預期比對。
  *
  *   TDX_BASE=http://127.0.0.1:8098 [TDX_PAT=<後臺 PAT，不受次數限制>] node --import ./tests/bus/_setup/register.mjs tests/ai/ask_llm.mjs [選項]
  *   --only=r01,b0   只跑代號符合開頭的題目
  *   --jobs=4        同時幾題（預設 4）
  *   --repeat=1      每題問幾次（LLM 每次回答不一定相同）
  *   --save=檔案     把每題的原始回應與結果存成 JSON
+ * 怎麼連看後端的設定 AI_CHAT_DIRECT，和網頁一樣：true＝從 init 拿加密的金鑰、直接呼叫聊天機器人服務；false＝經過 /txapi/app_ai/chat。
+ * 要經過 HTTP 代理才能對外時，加上環境變數 NODE_USE_ENV_PROXY=1
  * 會用到 LLM 的額度，不放進 npm test；改了提示文件、指令表或解析程式後跑一次。結束碼：有題目不符合時 1
  */
 import { writeFileSync } from 'node:fs'
-import { sseFetch } from '@/ai/sse'
+import { createAiClient } from '@/ai/client'
+import { newSeal } from '@/ai/direct'
 import { normalizeSteps } from '@/ai/steps'
 import { planHref, planStep } from '@/ai/plan'
 import { findStation, formatPosition, positionInText, systemCodes } from '@/ai/resolve'
@@ -38,6 +41,23 @@ function api(path, params) {
   return cache.get(url)
 }
 const stations = (await api('public_station/list')).stations
+
+/** 同時問好幾題：每題用自己的連線，提示文件共用一份 */
+async function connect() {
+  const seal = newSeal()
+  const res = await fetch(`${BASE}/txapi/public_info/init?${new URLSearchParams(seal)}`, { headers: HEAD })
+  const { Ai: info, transports } = (await res.json()).data
+  if (!info) throw new Error('後端沒有啟用 AI 助理')
+  if (info.Direct) info.Direct.Seal = seal
+  const client = createAiClient(info, {
+    hasBus: () => transports.some((x) => x.Transport === 'bus'),
+    loadPrompt: async () => ({ data: await api(info.Direct.Prompt.split('/txapi/')[1]) }),
+    chatUrl: `${BASE}${info.Chat}`,
+    headers: HEAD,
+  })
+  if (info.Direct && !(await client.hello())) throw new Error('聊天機器人服務連不上')
+  return client
+}
 
 /** '@台鐵/台北' → StationUID（系統裡站名完全相同的那一站） */
 function code(v) {
@@ -96,13 +116,14 @@ async function ask(item, tries = 0) {
   const trips = { n: 0 }
   const env = { ...envOf(ctx, trips), text: item.q }
   const started = Date.now()
-  const send = sseFetch()
-  const res = await send(`${BASE}/txapi/app_ai/chat`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...HEAD },
-    body: JSON.stringify({ message: item.q, state: stateOf(ctx, env), history: ctx.history || [] }),
-  })
-  const body = await res.json()
+  const client = await connect()
+  let body
+  try {
+    const res = await client.send(item.q, stateOf(ctx, env), ctx.history || [])
+    body = { success: true, reply_chat: res.reply, data: res.data }
+  } catch (e) {
+    body = { success: false, errorCode: e.code, errorMsg: e.message }
+  }
   const ms = Date.now() - started
   // 聊天機器人服務本身暫時失敗（LLM 供應商限流）：不是答錯，停一下再問，最多兩次；次數最後會列出來
   if (!body.success && body.errorCode === 50220 && tries < 2) {

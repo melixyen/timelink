@@ -1,33 +1,116 @@
 /**
- * AI 助理的連線：用 changbot 的 CHANG_JSON SDK（src/vendor/chang_json_sdk.js）送出對話。
- *
- * SDK 指到我們自己的 PHP（/txapi/app_ai/chat），不直接連聊天機器人服務，金鑰也不在瀏覽器：
- *   - onRequest 把 SDK 的內容換成後端要的 { message, state, history }（角色、文件、輸出格式由後端組）
- *   - fetchImpl 讀後端的 SSE，收到 reply 或 error 再轉成 SDK 看得懂的 JSON（ai/sse.js）
+ * AI 助理的連線：用 changbot 的 CHANG_JSON SDK（src/vendor/chang_json_sdk.js）送出對話。兩種連法，看 public_info/init 的 Ai 有沒有 Direct
+ *（後端設定 AI_CHAT_DIRECT），用起來一樣：hello() 連得上才顯示圓球、send() 送一句話、stop() 停止。
+ *   直接連：自己解開金鑰、組提示，呼叫聊天機器人服務的 convert_to_json（ai/direct.js、ai/context.js）
+ *   本站轉發：送到 /txapi/app_ai/chat，提示與金鑰都在後端；回應是 SSE（ai/sse.js）
  */
 import { CHANG_JSON } from '@/vendor/chang_json_sdk'
-import { API_BASE, TxApiError } from '@/api/txapi'
+import { API_BASE, api, TxApiError } from '@/api/txapi'
+import { cleanText, contextText, langOf, replyOf } from '@/ai/context'
+import { convertUrl, directHello, openKey } from '@/ai/direct'
 import { sseFetch } from '@/ai/sse'
 
-/** info：public_info/init 的 Ai。onAccepted：後端收到了（SSE 的第一個事件） */
-export function createAiClient(info, { onAccepted } = {}) {
+const SDK_OPTIONS = { authMode: 'header', errorMode: 'throw', concurrency: 'queue', dedupeWindow: 0, autoNextChat: false }
+/** 聊天機器人服務說 LLM 供應商呼叫失敗（瞬間限流或故障，很快就回）：停幾秒再試一次，用戶不必自己重送 */
+const LLM_FAILED = 5008
+const RETRY_MS = 3000
+
+export function createAiClient(info, options = {}) {
+  return info.Direct ? directClient(info, options) : proxyClient(info, options)
+}
+
+/** hasBus()：公車客運有沒有開放；loadPrompt()：取得提示文件 */
+function directClient(info, { hasBus = () => true, loadPrompt = () => api.aiPrompt(info.Direct.Prompt) } = {}) {
+  const { Url, Key, Seal } = info.Direct
+  const total = (Number(info.TimeoutSeconds) || 60) * 1000
+  let sdk = null
   let body = null
-  const read = sseFetch({ onEvent: (ev) => ev === 'accepted' && onAccepted?.() })
+  let docs = null
+  let turn = 0
+  let wake = null
+
+  /** 提示文件一個分頁只抓一次；失敗的下次再抓 */
+  function prompt() {
+    docs ||= loadPrompt().then((r) => r.data).catch((e) => {
+      docs = null
+      throw e
+    })
+    return docs
+  }
+  const failed = () => new TxApiError('', 50220, null, 'api')
+  /** 失敗的原因寫在主控台（畫面上只說暫時沒有回應）；不含金鑰與內容 */
+  const log = (what, e) => console.warn(`[ai] ${what}:`, e?.type || e?.name || '', e?.httpStatus ?? '', e?.errcode ?? e?.code ?? '', String(e?.message || e).slice(0, 200))
+
+  return {
+    async hello() {
+      let secret = ''
+      try {
+        secret = await openKey(Key, Seal)
+        await directHello(Url, secret)
+      } catch (e) {
+        log('hello', e)
+        return false
+      }
+      // 紀錄簿不留：每一筆都有整份提示文件
+      sdk = new CHANG_JSON({ ...SDK_OPTIONS, url: Url, secret, recordsMax: 0, onRequest: () => ({ url: convertUrl(Url), body }) })
+      return true
+    },
+    async send(message, state, history) {
+      const mine = ++turn
+      const text = cleanText(message, 100000)
+      const { Role, Document, Schema } = await prompt()
+      const until = Date.now() + total
+      const req = {
+        prompt_chat: text,
+        prompt_json: Schema,
+        role: Role,
+        document: Document,
+        prompt_next_chat: contextText(text, state, history, { hasBus: hasBus(), historyMax: Number(info.HistoryMax) || 0 }),
+        // 不用 bot 自己的資料與記憶（不同用戶的對話不能互相看到），也不讓它改自己的檔案；只跑一次 LLM
+        bypass_bot_data: true,
+        disable_memory: true,
+        readonly: true,
+      }
+      for (let retry = true; ; retry = false) {
+        if (mine !== turn) throw failed() // 用戶按了停止
+        body = req
+        try {
+          return replyOf(await sdk.send(text, { timeout: Math.max(5000, until - Date.now()) }), langOf(text, state, history)[0] === '繁體中文')
+        } catch (e) {
+          if (mine === turn) log('chat', e)
+          // 前後加起來不超過 TimeoutSeconds
+          if (!retry || e?.errcode !== LLM_FAILED || until - Date.now() < (total * 2) / 3) throw failed()
+        }
+        await new Promise((r) => {
+          wake = r
+          setTimeout(r, RETRY_MS)
+        })
+      }
+    },
+    stop() {
+      turn += 1
+      wake?.()
+      sdk?.abortAll('user')
+    },
+  }
+}
+
+/** onAccepted：後端收到了（SSE 的第一個事件）；chatUrl、headers：測試腳本用 */
+function proxyClient(info, { onAccepted, chatUrl, headers } = {}) {
+  const url = chatUrl || `${API_BASE}${info.Chat}`
+  let body = null
   const sdk = new CHANG_JSON({
-    url: `${API_BASE}${info.Chat}`,
+    ...SDK_OPTIONS,
+    url,
     secret: '-', // SDK 的必填欄位；實際的金鑰在後端，這個值不會送出（見 onRequest）
-    authMode: 'header',
-    errorMode: 'throw',
-    concurrency: 'queue',
-    dedupeWindow: 0,
-    autoNextChat: false,
     // 後端等 LLM 最多 TimeoutSeconds 秒，這裡多留一點讓後端先回錯誤原因
     timeout: (Number(info.TimeoutSeconds) || 60) * 1000 + 5000,
-    onRequest: (req) => ({ url: `${API_BASE}${info.Chat}`, headers: { 'Content-Type': 'application/json' }, body: { ...body, message: req.body.prompt_chat } }),
-    fetchImpl: read,
+    onRequest: (req) => ({ url, headers: { 'Content-Type': 'application/json', ...headers }, body: { ...body, message: req.body.prompt_chat } }),
+    fetchImpl: sseFetch({ onEvent: (ev) => ev === 'accepted' && onAccepted?.() }),
   })
 
   return {
+    hello: async () => !!(await api.aiHello(info.Hello))?.data?.Ready,
     /** 送出一句話 → { reply, needMore, data }；失敗丟 TxApiError（和其他 API 一樣用 apiErrorText 顯示） */
     async send(message, state, history) {
       body = { state, history }

@@ -8,15 +8,33 @@ description: 前端 AI 助理（聊天圓球）的維護：後端 app_ai、給 L
 用戶在聊天室說一句話，LLM 回「一段話＋操作指令」，由網頁換頁、填表單、組網址查詢。LLM 不知道任何時刻與票價，一律讓網頁去查。
 
 ```
-AssistantChat → stores/assistant.js → ai/client.js（CHANG_JSON SDK，網址指到自己的 PHP）
-  → POST /txapi/app_ai/chat（libs/txapi/ai/ai.php：組提示、加金鑰、SSE）→ 聊天機器人服務 → LLM
+AssistantChat → stores/assistant.js → ai/client.js（CHANG_JSON SDK）
+  → 直接連（預設）：ai/context.js 組情境 → 聊天機器人服務的 convert_to_json → LLM
+  → 本站轉發：POST /txapi/app_ai/chat（libs/txapi/ai/ai.php：組提示、加金鑰、SSE）→ 聊天機器人服務 → LLM
   ← reply_chat ＋ data.steps ← ai/steps.js 檢查 → ai/plan.js 換成網址與表單值 → stores/assistant.js 執行
 ```
 
 ## 設定
 
 `AI_CHAT_API_URL`（聊天機器人服務的 api.php 網址）、`AI_CHAT_SECRET` 只填在 `custom/libs/config.json` 或後臺「設定管理」，兩個都有值才啟用。
-金鑰只在後端；`public_info/init` 的 `Ai` 只告訴前端「有啟用」與連線路徑。前端和後端不同網域時，前端網域要在 `ALLOWED_ORIGINS`。
+`public_info/init` 帶 `Ai` 前端才顯示圓球。前端和後端不同網域時，前端網域要在 `ALLOWED_ORIGINS`。
+
+### 兩種連法（`AI_CHAT_DIRECT`）
+
+| | `true` 直接連（預設） | `false` 本站轉發 |
+| --- | --- | --- |
+| 誰呼叫聊天機器人服務 | 瀏覽器 | 本站的 PHP（`app_ai/hello`、`app_ai/chat`） |
+| 金鑰 | `init` 加密後給瀏覽器 | 不離開主機 |
+| 情境、語言判斷、整理回應 | `client/src/ai/context.js` | `ai.php` 的 `aiContextText()` 等，**兩份內容相同，改一邊要改另一邊** |
+| 提示文件 | `public_info/ai_prompt`（可快取，一個分頁抓一次） | 後端直接讀檔 |
+| 本站的次數限制 `QUERY_AI_CHAT_*` | 管不到 | 有效 |
+
+- 切換只改設定，重新整理網頁就生效；直接連時 `app_ai/chat` 回 50322
+- **金鑰的加密只是混淆**：前端呼叫 `init` 時帶 `f`（瀏覽器特徵）與 `t`（時間）兩段 16 進位字串，後端用 SHA-256("f.t") 做 AES-256-GCM 加密（`aiSealKey`），前端用同樣兩段字串解開（`ai/direct.js`）。
+  每次 `init` 的字串都不同，不檢查時間；解法就在前端程式裡，看得懂的人拿得到金鑰，所以只能放 AI 助理專用的 bot secret
+- 直接連的條件：聊天機器人服務要允許跨網域呼叫（CORS，含 `Authorization` 標頭），網頁要用 https 或 localhost 開（瀏覽器只在這時提供解密功能）。不符合時圓球不出現
+- 沒有回應或圓球不出現時，原因寫在瀏覽器主控台（`[ai] hello`、`[ai] chat`：錯誤種類、HTTP 狀態、服務的錯誤碼）；本站轉發時寫在 PHP 的錯誤紀錄
+- 開網頁時前端會先送一個缺欄位的請求確認連得上（不會用到 LLM），這一次也算在聊天機器人服務的請求次數裡
 
 ### 要改次數限制與上限時，改哪裡
 
@@ -24,8 +42,8 @@ AssistantChat → stores/assistant.js → ai/client.js（CHANG_JSON SDK，網址
 
 | 要改什麼 | 設定項目 |
 | --- | --- |
-| 同一 IP 短時間（每分鐘）最多幾句 | `QUERY_AI_CHAT_IP_TIMES`，時間窗秒數 `QUERY_AI_CHAT_IP_SECONDS` |
-| 同一 IP 一天最多幾句 | `QUERY_AI_CHAT_DAY_TIMES`，時間窗秒數 `QUERY_AI_CHAT_DAY_SECONDS` |
+| 同一 IP 短時間（每分鐘）最多幾句（只在本站轉發時有效） | `QUERY_AI_CHAT_IP_TIMES`，時間窗秒數 `QUERY_AI_CHAT_IP_SECONDS` |
+| 同一 IP 一天最多幾句（只在本站轉發時有效） | `QUERY_AI_CHAT_DAY_TIMES`，時間窗秒數 `QUERY_AI_CHAT_DAY_SECONDS` |
 | 一句話最多幾個字、帶幾則前面的對話 | `AI_CHAT_MESSAGE_MAX`、`AI_CHAT_HISTORY_MAX` |
 | 同一 IP 短時間最多查幾次方案 | `QUERY_PLAN_IP_TIMES`，時間窗秒數 `QUERY_PLAN_IP_SECONDS`（在「查詢限制」群組） |
 | 同一 IP 同時最多算幾個方案、太忙時請對方等幾秒 | `QUERY_PLAN_IP_RUNNING`、`QUERY_PLAN_RETRY_SECONDS` |
@@ -47,15 +65,15 @@ AssistantChat → stores/assistant.js → ai/client.js（CHANG_JSON SDK，網址
 | `about.md` | 說明頁的內容，由 `client/language/zh-TW.json` 的 `about.*` 產生，不要手改：改說明頁後跑 `node server/agent/skills/ai-assistant/scripts/build_about.mjs`（`--check` 只檢查是不是最新） |
 | `schema.json` | 要 LLM 輸出的 JSON 樣子 |
 
-情境（現在時刻、日期對照表、目前畫面、查詢結果前幾列、前面的對話、回話語言）由 `aiContextText()` 每次組；軌道車站名稱表由 `aiStationsText()` 從離線資料產生。
+情境（現在時刻、日期對照表、目前畫面、查詢結果前幾列、前面的對話、回話語言）每次送出時組（`context.js` 的 `contextText`、`ai.php` 的 `aiContextText`）；軌道車站名稱表由 `aiStationsText()` 從離線資料產生。
 
 ## 已定案的規則
 
 - **範圍**：業務以外的專業或技術問題一律不回答內容；閒聊可以幽默聊一兩句、附和用戶，但不替用戶做決定
-- **語言**：以用戶這句話的內容為主，介面語言次之，瀏覽器語言只當輔助。文字種類由 `aiLangText()` 先判斷再告訴 LLM（繁簡、中英夾雜時 LLM 自己判斷不穩定）；拉丁字母的語言由 LLM 分辨。繁體回話裡夾的簡體字由 `aiReply()` 換回來
+- **語言**：以用戶這句話的內容為主，介面語言次之，瀏覽器語言只當輔助。文字種類由程式（`langOf`、`aiLangOf`）先判斷再告訴 LLM（繁簡、中英夾雜時 LLM 自己判斷不穩定）；拉丁字母的語言由 LLM 分辨。繁體回話裡夾的簡體字由程式換回來（`replyOf`、`aiReply`）
 - LLM 只給站名、路線名，代碼由前端查；找不到時顯示前端的說明，不用 LLM 事先寫的「我幫你查」
 - 只知道起站時只填表單；只知道目的地時請用戶提供位置；都不拿表單的預設站去查；末班車用「隔天 03:55 前抵達」、首班車用「04:00 後出發」查
-- LLM 供應商瞬間限流時後端自己再試一次，還是失敗才回錯誤（聊天室有「重試」）
+- LLM 供應商瞬間限流時自動再試一次，還是失敗才回錯誤（聊天室有「重試」）
 
 ## 圓球與彈窗
 
@@ -68,7 +86,7 @@ AssistantChat → stores/assistant.js → ai/client.js（CHANG_JSON SDK，網址
 - 一次只送一句給 LLM。等回覆時用戶又說的話先排著（虛線框），回覆完用換行合併成一次送出（`client/src/ai/queue.js`）；合起來超過 `AI_CHAT_MESSAGE_MAX` 的留到下一次，不截斷。合併成一次只算一次次數限制
 - 前一句失敗時不接著送（可能是次數限制），排隊的放回輸入框
 - 停止鈕：前端立刻停，還沒做的操作（換頁、查詢）不做，晚到的回覆丟掉；排隊的放回輸入框；停掉的那句標「已停止」、可以重試，之後不當成對話內容。已經做完的操作不會還原
-- 停止時後端跟著斷：PHP 要送出資料才會發現對方離線，所以等 LLM 時每 `AI_PING_SECONDS` 秒送一個註解行，斷線後一兩秒內中斷對聊天機器人服務的連線
+- 本站轉發時，後端也跟著斷：PHP 要送出資料才會發現對方離線，所以等 LLM 時每 `AI_PING_SECONDS` 秒送一個註解行，斷線後一兩秒內中斷對聊天機器人服務的連線
 - **聊天機器人服務（changbot）不會因此停止對 LLM 的呼叫**：它要等 LLM 回完才有輸出，不知道我們斷線了，那一次仍會跑完並計費；按停止的那一句也照算次數限制
 
 ## 位置、方案卡片與問答
@@ -110,8 +128,8 @@ AssistantChat → stores/assistant.js → ai/client.js（CHANG_JSON SDK，網址
 
 ## 測試
 
-- `cd client && npm test`：指令檢查、SSE、操作計畫（不連網路）
+- `cd client && npm test`：指令檢查、連線（解金鑰、情境、語言、重試、停止、SSE）、操作計畫（不連網路）
 - `cd server && php agent/skills/ai-assistant/scripts/plan_test.php`：挑方案的規則（假資料，不讀離線資料、不連網路）。改了 `plan.php` 就跑
 - 真的 LLM 來回：`TDX_BASE=<本機後端> TDX_PAT=<後臺 PAT> node --import ./tests/bus/_setup/register.mjs tests/ai/ask_llm.mjs`（在 `client/` 執行）。
   題目在 `client/tests/ai/questions.mjs`，每題寫明最後的網址、表單值或回話條件；`--only=r,b` 只跑部分、`--jobs=3` 同時幾題、`--save=檔案` 存原始回應。
-  沒帶 PAT 會碰到每分鐘次數限制。改了提示文件、指令表、`plan.js` 或 `plan.php` 之後跑一次；LLM 每次回答不同，偶爾一兩題不符合時先用 `--only` 重問幾次再判斷
+  連法看後端的 `AI_CHAT_DIRECT`，和網頁相同；本機要經過 HTTP 代理才能對外時加 `NODE_USE_ENV_PROXY=1`。沒帶 PAT 會碰到次數限制。改了提示文件、指令表、`plan.js` 或 `plan.php` 之後跑一次；LLM 每次回答不同，偶爾一兩題不符合時先用 `--only` 重問幾次再判斷

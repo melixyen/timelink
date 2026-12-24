@@ -723,6 +723,12 @@
             "default": true,
             "desc": "是否提供 AI 助理（前端的聊天圓球，/txapi/app_ai）。AI_CHAT_API_URL 與 AI_CHAT_SECRET 都有填才會啟用；要暫時關掉時改成 false，不必清掉金鑰"
         },
+        "AI_CHAT_DIRECT": {
+            "group": "AI 助理",
+            "level": "public",
+            "default": true,
+            "desc": "true＝前端直接呼叫聊天機器人服務：金鑰加密後由 public_info/init 給瀏覽器（只是混淆，看得懂前端程式的人拿得到），聊天機器人服務要允許跨網域呼叫（CORS），本站的 AI 助理次數限制管不到。false＝由本站轉發（app_ai/chat），金鑰不離開主機"
+        },
         "AI_CHAT_API_URL": {
             "group": "AI 助理",
             "level": "private",
@@ -745,7 +751,7 @@
             "group": "AI 助理",
             "level": "public",
             "default": 300,
-            "desc": "連線檢查（app_ai/hello）成功的結果保留幾秒，期間不再向聊天機器人服務確認；失敗的結果只保留 30 秒以內"
+            "desc": "由本站轉發（AI_CHAT_DIRECT 是 false）時，連線檢查（app_ai/hello）成功的結果保留幾秒，期間不再向聊天機器人服務確認；失敗的結果只保留 30 秒以內"
         },
         "AI_CHAT_MESSAGE_MAX": {
             "group": "AI 助理",
@@ -763,25 +769,25 @@
             "group": "AI 助理",
             "level": "public",
             "default": 60,
-            "desc": "AI 助理對話（app_ai/chat）同一 IP 的短時間窗秒數：時間窗內最多對話 QUERY_AI_CHAT_IP_TIMES 次。0＝不限制"
+            "desc": "由本站轉發（AI_CHAT_DIRECT 是 false）時，AI 助理對話（app_ai/chat）同一 IP 的短時間窗秒數：時間窗內最多對話 QUERY_AI_CHAT_IP_TIMES 次。0＝不限制"
         },
         "QUERY_AI_CHAT_IP_TIMES": {
             "group": "AI 助理",
             "level": "public",
             "default": 10,
-            "desc": "AI 助理同一 IP 在 QUERY_AI_CHAT_IP_SECONDS 秒內最多對話幾次。0＝不限制"
+            "desc": "由本站轉發時，AI 助理同一 IP 在 QUERY_AI_CHAT_IP_SECONDS 秒內最多對話幾次。0＝不限制"
         },
         "QUERY_AI_CHAT_DAY_SECONDS": {
             "group": "AI 助理",
             "level": "public",
             "default": 86400,
-            "desc": "AI 助理對話同一 IP 的長時間窗秒數（預設一天）：時間窗內最多對話 QUERY_AI_CHAT_DAY_TIMES 次。0＝不限制"
+            "desc": "由本站轉發時，AI 助理對話同一 IP 的長時間窗秒數（預設一天）：時間窗內最多對話 QUERY_AI_CHAT_DAY_TIMES 次。0＝不限制"
         },
         "QUERY_AI_CHAT_DAY_TIMES": {
             "group": "AI 助理",
             "level": "public",
             "default": 1000,
-            "desc": "AI 助理同一 IP 在 QUERY_AI_CHAT_DAY_SECONDS 秒內最多對話幾次。0＝不限制"
+            "desc": "由本站轉發時，AI 助理同一 IP 在 QUERY_AI_CHAT_DAY_SECONDS 秒內最多對話幾次。0＝不限制"
         }
     }
 }

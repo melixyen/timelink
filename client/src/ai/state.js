@@ -1,5 +1,5 @@
 /**
- * AI 助理：把目前的畫面整理成 LLM 看得懂的幾行字（欄位名稱要和後端 ai.php 的 AI_STATE_KEYS、AI_LANG_KEYS 一致）。
+ * AI 助理：把目前的畫面整理成 LLM 看得懂的幾行字（欄位名稱要和 ai/context.js、後端 ai.php 的一致）。
  * 站名、頁名一律給中文（指令表的站名也是中文），和介面語言無關。
  */
 import { formatPosition, nameOf, SYSTEMS } from '@/ai/resolve'

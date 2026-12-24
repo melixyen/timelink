@@ -23,8 +23,8 @@ import { useUserPreference } from '@/stores/userPreference'
 
 /**
  * AI 助理（右下可拖動的圓球＋一對一聊天室）。
- *   start(info)  info 是 public_info/init 的 Ai；先呼叫 hello，後端確認連得上才把 ready 設成 true（圓球才出現）
- *   send(text)   送出一句話 → 後端 SSE 回覆 → 回話放進聊天室，操作指令（steps）轉成換頁、填表單、查詢
+ *   start(info)  info 是 public_info/init 的 Ai；先呼叫 hello，確認連得上才把 ready 設成 true（圓球才出現）
+ *   send(text)   送出一句話 → LLM 回覆（ai/client.js） → 回話放進聊天室，操作指令（steps）轉成換頁、填表單、查詢
  *                等回覆時再說的話先放在 waiting，回覆完合併成一次送出（ai/queue.js）
  *   stop()       停止：不等回覆、不做後面的操作；waiting 裡的放回輸入框
  * 對話存在 sessionStorage（同一個分頁重新整理還在，關掉分頁就沒有），不送到別的地方
@@ -89,9 +89,9 @@ export const useAssistantStore = defineStore('assistant', () => {
     if (!x?.Hello || !x?.Chat || info.value) return
     info.value = x
     try {
-      const res = await api.aiHello(x.Hello)
-      if (!res?.data?.Ready) return
-      client = createAiClient(x)
+      const c = createAiClient(x, { hasBus: () => hasTransport('bus') })
+      if (!(await c.hello())) return
+      client = c
       ready.value = true
     } catch {
       // 連不上聊天機器人：整個功能不顯示，網站其他部分照常
@@ -395,7 +395,7 @@ export const useAssistantStore = defineStore('assistant', () => {
     save()
   }
 
-  /** 停止：中斷連線（後端跟著停），那句話標成已停止、之後不當成對話內容；還沒做的操作不做 */
+  /** 停止：中斷連線，那句話標成已停止、之後不當成對話內容；還沒做的操作不做 */
   function stop() {
     if (!sending.value || !run) return
     run.stopped = true
