@@ -400,6 +400,21 @@ plan(['from' => at(null, '日月潭'), 'to' => at(null, '佛光山'), 'only' => 
     'busReach' => function ($at, $o) use (&$linked, $near2) { $linked = $linked ?? []; return $o ? $near2 : [[22.6394, 120.3022], [22.6877, 120.307]]; }, 'busPlan' => function ($a, $b) use (&$linked) { if ($linked !== null) { $linked[] = 1; } return []; }, 'journeys' => $give([trip('12:00', '13:40', 700)])] + $lake));
 same('多試：兩頭都是地標時合計最多兩站', count($linked), 2);
 
+// ---------------------------------------------------------------- 跨日
+
+$cross = function (array $q, array $o) { return array_column(plan($q, env($o))['Cards'], 'CrossDay'); };
+$rail = ['from' => at('TRA-1020'), 'only' => 'rail'];
+same('跨日：當天、隔天早上才有車、車程跨過半夜', [$cross($rail + ['time' => 540], ['journeys' => $give([trip('09:20', '10:55', 700)])]), $cross($rail + ['time' => 1200], ['journeys' => $give([trip('07:10', '11:18', 700)])]),
+    $cross($rail + ['time' => 1380], ['journeys' => $give([trip('23:30', '24:20', 700)])])], [[false], [true], [true]]);
+same('跨日：幾點前要到，前一天晚上出發才算', [$cross($rail + ['time' => 660, 'by' => 'arr'], ['journeys' => $give([trip('09:11', '10:33', 700)])]), $cross($rail + ['time' => 660, 'by' => 'arr'], ['journeys' => $give([trip('22:12', '23:59', 700)])])], [[false], [true]]);
+same('跨日：末班車看車真的開的時間，不看查詢的整天範圍', [$cross($rail + ['time' => 'last'], ['journeys' => $give([trip('22:12', '23:40', 700)])]), $cross($rail + ['time' => 'last'], ['journeys' => $give([trip('23:30', '24:20', 700)])])], [[false], [true]]);
+same('跨日：火車當天到，前一晚就要搭接駁公車', array_map(function ($dep, $run) use ($cross, $give, $temple) {
+    return $cross(['from' => at(null, '佛光山'), 'to' => at('TRA-1000'), 'only' => 'hsr', 'time' => 660, 'by' => 'arr'],
+        ['busPlan' => $give([busTrip(110, 0)]), 'busRuns' => function () use ($run) { return [[$run, $run]]; }, 'journeys' => $give([trip($dep, '10:40', 1490, [['THSR-1070', 'THSR-HSRL', 'THSR-1000']])])] + $temple)[0] ?? null;
+}, ['09:20', '05:30'], [420, 1380]), [false, true]);
+$ride = ['nearest' => $give([stop(26)]), 'busPlan' => $give([busTrip(44, 0)]), 'busRuns' => function () { return [[360, 1500]]; }];
+same('跨日：公車方案', [$cross(['only' => 'bus', 'time' => 540], $ride), $cross(['only' => 'bus', 'time' => 1420], $ride), $cross(['only' => 'bus', 'time' => 'first'], $ride)], [[false], [true], [false]]);
+
 // ---------------------------------------------------------------- 時間上限在查詢的迴圈裡也看
 
 $stopped = function ($f) { try { $f(); } catch (AppTimeout $e) { return true; } return false; };

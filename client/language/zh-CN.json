@@ -727,6 +727,7 @@
   "ai.plan.from": "从 {name} 上车",
   "ai.plan.away": "离你约 {dist}",
   "ai.plan.open": "查看完整动线",
+  "ai.plan.crossDay": "跨日",
   "ai.plan.way.direct": "{line}・直达",
   "ai.plan.way.once": "{line}，在{station}换车",
   "ai.plan.way.more": "{line}，换 {n} 次车",

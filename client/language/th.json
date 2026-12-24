@@ -727,6 +727,7 @@
   "ai.plan.from": "ขึ้นที่ {name}",
   "ai.plan.away": "ห่างประมาณ {dist}",
   "ai.plan.open": "ดูเส้นทางทั้งหมด",
+  "ai.plan.crossDay": "ข้ามวัน",
   "ai.plan.way.direct": "{line} · ตรงถึง",
   "ai.plan.way.once": "{line} เปลี่ยนรถที่ {station}",
   "ai.plan.way.more": "{line} เปลี่ยนรถ {n} ครั้ง",

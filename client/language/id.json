@@ -727,6 +727,7 @@
   "ai.plan.from": "Naik di {name}",
   "ai.plan.away": "sekitar {dist}",
   "ai.plan.open": "Lihat rute lengkap",
+  "ai.plan.crossDay": "Lewat hari",
   "ai.plan.way.direct": "{line} · langsung",
   "ai.plan.way.once": "{line}, transit di {station}",
   "ai.plan.way.more": "{line}, transit {n} kali",

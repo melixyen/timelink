@@ -727,6 +727,7 @@
   "ai.plan.from": "Lên tại {name}",
   "ai.plan.away": "cách khoảng {dist}",
   "ai.plan.open": "Xem toàn bộ lộ trình",
+  "ai.plan.crossDay": "Qua ngày",
   "ai.plan.way.direct": "{line} · đi thẳng",
   "ai.plan.way.once": "{line}, chuyển tàu tại {station}",
   "ai.plan.way.more": "{line}, chuyển {n} lần",

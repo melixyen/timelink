@@ -727,6 +727,7 @@
   "ai.plan.from": "Sube en {name}",
   "ai.plan.away": "a unos {dist}",
   "ai.plan.open": "Ver ruta completa",
+  "ai.plan.crossDay": "Cambia de día",
   "ai.plan.way.direct": "{line} · directo",
   "ai.plan.way.once": "{line}, cambia en {station}",
   "ai.plan.way.more": "{line}, {n} transbordos",

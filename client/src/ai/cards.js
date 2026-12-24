@@ -93,6 +93,7 @@ function railView(c) {
     main: `${at(train.from, train.est.dep)} → ${at(train.to, train.est.arr)}`,
     facts: [duration(train.minutes), money(c.Journey.Fare), train.est.dep ? t('ai.plan.est.both') : train.est.arr ? t('ai.plan.est.arr') : ''].filter(Boolean),
     tags: c.Tags.slice(0, 2).map((x) => t(`journey.tag.${x}`)),
+    crossDay: !!c.CrossDay,
     ...doubtOf(c),
   }
 }
@@ -114,6 +115,7 @@ function busView(c) {
     main: t('bus.od.aboutMin', { n: j.EstMinutes }),
     facts: [money(j.Fare)].filter(Boolean),
     tags: j.Limited ? [t('bus.od.limited')] : [],
+    crossDay: !!c.CrossDay,
     ...doubtOf(c),
   }
 }
@@ -123,8 +125,9 @@ export function cardText(c) {
   const j = c.Journey
   const fare = money(j.Fare)
   const rides = ridesOf(j)
+  const cross = c.CrossDay ? '，跨日' : ''
   if (c.Kind === 'bus') {
-    return `公車 ${rides.map((l) => zhName(l)).join('→')}，車程推估約 ${j.EstMinutes} 分（不含等車），轉乘 ${j.Transfers} 次${fare && `，${fare}`}，從${zhName({ StationName: rides[0]?.From?.StopName })}上車`
+    return `公車 ${rides.map((l) => zhName(l)).join('→')}，車程推估約 ${j.EstMinutes} 分（不含等車），轉乘 ${j.Transfers} 次${fare && `，${fare}`}${cross}，從${zhName({ StationName: rides[0]?.From?.StopName })}上車`
   }
   const sys = rides.map((l) => SYSTEMS[l.System]?.[0]).join('→')
   const train = trainOf(j)
@@ -132,5 +135,5 @@ export function cardText(c) {
   const link = (x) => `公車 ${x.Bus.Routes.map((r) => r?.Zh_tw).join('→')} 約 ${x.Bus.Minutes} 分`
   const before = c.Start.Place && c.Start.Bus ? `先從${c.Start.Place}搭${link(c.Start)}，` : ''
   const after = c.Goal.Place ? `，坐到${zhName(c.Goal.Station)}站${c.Goal.Bus ? `再轉${link(c.Goal)}` : ''}` : ''
-  return `${before}${sys} 建議班次 ${train.from}→${train.to}${est}，${train.minutes} 分，轉乘 ${rides.length - 1} 次${fare && `，${fare}`}，從${zhName(c.Station)}站上車${c.mine && c.Meters ? `（離用戶直線約 ${Math.round(c.Meters)} 公尺）` : ''}${after}`
+  return `${before}${sys} 建議班次 ${train.from}→${train.to}${est}，${train.minutes} 分，轉乘 ${rides.length - 1} 次${fare && `，${fare}`}${cross}，從${zhName(c.Station)}站上車${c.mine && c.Meters ? `（離用戶直線約 ${Math.round(c.Meters)} 公尺）` : ''}${after}`
 }

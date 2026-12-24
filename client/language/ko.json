@@ -727,6 +727,7 @@
   "ai.plan.from": "{name}에서 승차",
   "ai.plan.away": "약 {dist} 거리",
   "ai.plan.open": "전체 경로 보기",
+  "ai.plan.crossDay": "날짜 넘김",
   "ai.plan.way.direct": "{line} · 직행",
   "ai.plan.way.once": "{line}, {station}에서 환승",
   "ai.plan.way.more": "{line}, {n}회 환승",

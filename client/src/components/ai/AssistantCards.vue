@@ -43,7 +43,7 @@ onBeforeUnmount(() => watcher?.disconnect())
           </span>
           <span class="ai-card__from"><b>{{ t('ai.plan.from', { name: c.from }) }}</b><small v-if="c.dist">{{ t('ai.plan.away', { dist: c.dist }) }}</small></span>
           <small>{{ c.lead }}</small>
-          <strong>{{ c.main }}</strong>
+          <span class="ai-card__main"><strong>{{ c.main }}</strong><em v-if="c.crossDay">{{ t('ai.plan.crossDay') }}</em></span>
           <span>{{ c.facts.join('・') }}</span>
           <span class="ai-card__way"><template v-if="c.before">{{ c.before }}<br /></template>{{ c.way }}<template v-if="c.onward"><br />{{ c.onward }}</template></span>
           <span v-if="c.unsure" class="ai-card__unsure">
@@ -53,7 +53,7 @@ onBeforeUnmount(() => watcher?.disconnect())
           <span v-else-if="c.estimate" class="ai-card__estimate">{{ t('ai.plan.estimate') }}</span>
           <span class="ai-card__foot">
             <span v-if="c.tags.length" class="ai-card__tags"><i v-for="x in c.tags" :key="x">{{ x }}</i></span>
-            <span class="ai-card__go">{{ t('ai.plan.open') }}<V3Icon name="chevr" :size="14" /></span>
+            <span class="ai-card__go">{{ t('ai.plan.open') }}<V3Icon name="chevr" :size="16" /></span>
           </span>
         </button>
       </li>
@@ -148,6 +148,21 @@ onBeforeUnmount(() => watcher?.disconnect())
   line-height: 1.3;
   font-variant-numeric: tabular-nums;
 }
+.ai-card__main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+}
+.ai-card__main em {
+  padding: 1px 8px;
+  border-radius: 6px;
+  background: var(--v3-yellow);
+  color: var(--v3-navy);
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 600;
+}
 .ai-card__way {
   color: var(--v3-text-2);
 }
@@ -168,8 +183,7 @@ onBeforeUnmount(() => watcher?.disconnect())
 }
 .ai-card__foot {
   display: flex;
-  justify-content: space-between;
-  align-items: flex-end;
+  flex-direction: column;
   gap: 8px;
   margin-top: auto;
   padding-top: 4px;
@@ -188,13 +202,21 @@ onBeforeUnmount(() => watcher?.disconnect())
   font-style: normal;
 }
 .ai-card__go {
-  flex: none;
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 2px;
-  margin-left: auto;
-  color: var(--c);
-  font-weight: 600;
+  justify-content: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 4px 10px;
+  border-radius: 10px;
+  background: var(--c);
+  color: #fff;
+  font-size: 15.5px;
+  font-weight: 700;
+  text-align: center;
+}
+.ai-card:hover .ai-card__go {
+  filter: brightness(0.9);
 }
 .ai-cards__navs {
   display: none;

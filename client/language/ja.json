@@ -727,6 +727,7 @@
   "ai.plan.from": "{name}から乗車",
   "ai.plan.away": "約 {dist}",
   "ai.plan.open": "ルートの詳細を見る",
+  "ai.plan.crossDay": "日またぎ",
   "ai.plan.way.direct": "{line}・直通",
   "ai.plan.way.once": "{line}、{station}で乗り換え",
   "ai.plan.way.more": "{line}、乗り換え {n} 回",

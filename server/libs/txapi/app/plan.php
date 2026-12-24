@@ -355,6 +355,13 @@ function appPlanShift(array $at, array $start, array $goal)
     return $at['timed'] || $x['bus'] !== null ? ($at['by'] === 'arr' ? -1 : 1) * $x['minutes'] : 0;
 }
 
+/** 從 $a 到 $b（分鐘，從 $env['day'] 那天 0 時起算）有沒有跨過半夜 12 點；說了時刻的從那個時刻算起，隔天才搭得到、前一天就要出發的都算跨日 */
+function appPlanCrossDay(array $at, $a, $b)
+{
+    $t = array_merge([$a, $b], $at['timed'] ? [$at['minute']] : []);
+    return floor(min($t) / 1440) !== floor(max($t) / 1440);
+}
+
 /** 起站、下車站 → 查詢條件；$shift 見 appPlanShift */
 function appPlanValues(array $at, $fromUid, array $goal, $shift, $extra)
 {
@@ -895,7 +902,7 @@ function appPlanPick(array $list, $by, $prefer)
     return array_values($out);
 }
 
-/** $runs：[[上車站, 下車站], …]，每一組查一次 → [['run' => 第幾組, 'shift' => 查詢時刻挪了幾分, 'miss' => [起點接不上, 終點接不上], 'x' => [班次, 上車站, 下車站]], …] */
+/** $runs：[[上車站, 下車站], …]，每一組查一次 → [['run' => 第幾組, 'shift' => 查詢時刻挪了幾分, 'miss' => [起點接不上, 終點接不上], 'x' => [班次, 上車站, 下車站, 跨不跨日]], …] */
 function appPlanSearch(array $runs, array $at, array $q, array $env)
 {
     $back = $at['by'] === 'arr';
@@ -940,6 +947,7 @@ function appPlanSearch(array $runs, array $at, array $q, array $env)
             if ($q['max_transfers'] !== null && appPlanChanges($j) + appPlanLead($x[1])[1] + count($x[2]['bus']['routes'] ?? []) > $q['max_transfers']) {
                 continue;
             }
+            $x[] = appPlanCrossDay($at, $dep - $x[1]['minutes'], $dep + $ride + $x[2]['minutes']);
             $found[] = ['run' => $i, 'shift' => $shift, 'miss' => [!$go[1], !$end[1]], 'x' => $x];
         }
     }
@@ -1058,7 +1066,7 @@ function appPlanRail(array $found, array $from, array $at, array $q, $guess, arr
     $cards = [];
     foreach ($lists as $i => $list) {
         foreach (appPlanPick($list, $at['by'], $q['prefer']) as $x) {
-            $cards += [$x[2]['station']['uid'] . '|' . appPlanWay($x[0]) => appPlanRailCard($x[0], $x[1], $x[2], $from, $at, $q, $shifts[$i], $guess, $env)];
+            $cards += [$x[2]['station']['uid'] . '|' . appPlanWay($x[0]) => appPlanRailCard($x[0], $x[1], $x[2], $from, $at, $q, $shifts[$i], $guess, $env) + ['CrossDay' => $x[3]]];
         }
     }
     $cards = array_values($cards);
@@ -1184,7 +1192,13 @@ function appPlanBus(array $from, array $to, array $at, array $q, array $env)
     }) ?? [];
     $list = array_values(array_filter(array_map(function ($j) use ($at, $env) {
         $hit = appPlanCatch($j, $at['minute'], $at['by'] === 'arr', false, $env);
-        return $hit === null ? null : ['_known' => $hit[2]] + $hit[0];
+        if ($hit === null) {
+            return null;
+        }
+        // 首末班的時刻是整天的範圍，不是出發時刻：只看車程那一段
+        $far = $at['minute'] + ($at['by'] === 'arr' ? -1 : 1) * $hit[1];
+        $near = $at['timed'] ? $at['minute'] : $far + ($at['by'] === 'arr' ? 1 : -1) * $hit[0]['EstMinutes'];
+        return ['_known' => $hit[2], '_cross' => appPlanCrossDay($at, $near, $far)] + $hit[0];
     }, $list)));
     if ($q['max_transfers'] !== null) {
         $list = array_values(array_filter($list, function ($j) use ($q) {
@@ -1202,7 +1216,8 @@ function appPlanBus(array $from, array $to, array $at, array $q, array $env)
     $query = ['from_lat' => $a[0], 'from_lon' => $a[1], 'from_r' => $a[2], 'to_lat' => $b[0], 'to_lon' => $b[1], 'to_r' => $b[2]];
     return [$near, array_map(function ($j) use ($near, $here, $query) {
         $why = $j['_known'] ? 'busEstimate' : 'bus';
-        unset($j['_known']);
-        return ['Kind' => 'bus', 'Stop' => $near, 'Meters' => (int) $near['Distance'], 'Here' => $here, 'Query' => $query, 'Journey' => $j, 'Tags' => [], 'Uncertain' => [$why]];
+        $cross = $j['_cross'];
+        unset($j['_known'], $j['_cross']);
+        return ['Kind' => 'bus', 'Stop' => $near, 'Meters' => (int) $near['Distance'], 'Here' => $here, 'Query' => $query, 'Journey' => $j, 'Tags' => [], 'Uncertain' => [$why], 'CrossDay' => $cross];
     }, array_slice($list, 0, APP_PLAN_BUS_CARDS))];
 }
