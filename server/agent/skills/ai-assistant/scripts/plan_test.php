@@ -418,7 +418,7 @@ plan(['from' => at(null, '日月潭'), 'to' => at(null, '佛光山'), 'only' => 
     'busReach' => function ($at, $o) use (&$linked, $mid) { $linked = $linked ?? []; return array_column(array_slice($mid, $o ? 0 : 2, 2), 'pos'); }, 'busPlan' => function ($a, $b) use (&$linked) { if ($linked !== null) { $linked[] = 1; } return []; }, 'journeys' => $give([trip('12:00', '13:40', 700)])] + $lake));
 same('多試：兩頭都是地標時合計最多兩站', count($linked), 2);
 
-same('多試：離另一端比地標還遠的車站不試（往反方向走）', in_array('TRA-3360', $try(true, $none, [$CHANGHUA['pos']])[0], true), false);
+same('多試：離另一端比地標還遠的車站（往反方向走），有別的可試就不用，沒有才試', [$try(true, $none, [$CHANGHUA['pos'], $FENGYUAN['pos']])[0], $try(true, $none, [$CHANGHUA['pos']])[0]], [['TRA-3436', 'THSR-1040', 'TRA-3230'], ['TRA-3436', 'THSR-1040', 'TRA-3360']]);
 // 第一輪沒有班次、只接得上一頭，或多試的時候算不完
 $calls = 0;
 $round = function (array $first, $second, array $o = [], array $q = []) use ($try, $late1, $near2, &$calls) {
@@ -476,7 +476,7 @@ $low = function ($mb, $until) use ($limit) {
     }
 };
 $fill = str_repeat('x', 60 * 1048576);
-$near85 = (int) ceil(memory_get_usage() / 1048576 / 0.9) . 'M';
+$near85 = (int) ceil(memory_get_usage(true) / 1048576 / 0.9) . 'M';
 same('記憶體：快到上限就停；沒帶時間上限的查詢、主機不限制時不看', [$low($near85, INF), $low($near85, null), $low('-1', INF), $low('1G', INF)], [true, false, false, false]);
 unset($fill);
 same('逾時：班次查詢的迴圈裡會停', [$stopped(function () use (&$none) { appJourneysFromRoutes($none, [['legs' => []]], 0, false, 0, 1, 3, $n, null, microtime(true) - 1); }), $stopped(function () { appTick(null); appTick(microtime(true) + 60); })], [true, false]);

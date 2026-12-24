@@ -77,8 +77,9 @@ function appTick($until)
         throw new AppTimeout('timeout');
     }
     $max = appMemoryMax();
-    if ($max > 0 && memory_get_usage() > $max) {
-        throw new AppMemoryLow('記憶體用了 ' . intdiv(memory_get_usage(), 1048576) . ' MB，超過上限 ' . ini_get('memory_limit') . ' 的 ' . (int) APP_PLAN_MEMORY_PERCENT . '%');
+    // 看向系統要的量（true）：PHP 判斷有沒有超過上限用的是這個
+    if ($max > 0 && memory_get_usage(true) > $max) {
+        throw new AppMemoryLow('記憶體用了 ' . intdiv(memory_get_usage(true), 1048576) . ' MB，超過上限 ' . ini_get('memory_limit') . ' 的 ' . (int) APP_PLAN_MEMORY_PERCENT . '%');
     }
 }
 

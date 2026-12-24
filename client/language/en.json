@@ -727,7 +727,7 @@
   "ai.plan.from": "Board at {name}",
   "ai.plan.away": "about {dist} away",
   "ai.plan.open": "View full route",
-  "ai.plan.crossDay": "Overnight",
+  "ai.plan.crossDay": "Next day",
   "ai.plan.way.direct": "{line} · direct",
   "ai.plan.way.once": "{line}, change at {station}",
   "ai.plan.way.more": "{line}, {n} changes",

@@ -998,7 +998,7 @@ function appPlanMiss(array $found)
 
 /**
  * 地標最近的車站都接不上時，另外試的車站：[上車站, 下車站]（沒有另外試的那一頭照原來的），兩頭都沒有可試的回 null。
- * 從地標附近的公車直接開得到（終點是開得過來）、離另一端比地標近的車站裡挑，火車班次多的先；兩頭合計最多 APP_PLAN_MORE_STATIONS 個。
+ * 從地標附近的公車直接開得到（終點是開得過來）的車站裡挑，火車班次多的先；離另一端比地標還遠的，沒有別的可試才用。兩頭合計最多 APP_PLAN_MORE_STATIONS 個。
  * 剩下的時間不到上限的 APP_PLAN_MORE_PERCENT% 就不試。$ends、$links：[起點, 終點] 兩頭的端點、已經試過的車站
  */
 function appPlanMore(array $ends, array $links, array $found, array $at, array $q, array $env)
@@ -1053,13 +1053,15 @@ function appPlanMoreStations(array $end, array $links, array $other, $out, $max,
     foreach ($env['open'] as $s) {
         $m = appPlanDistance($end['pos'], $s['pos']);
         $rest = appPlanDistance($other['pos'], $s['pos']);
-        // 離另一端比離地標近的不用：那不是去搭火車，是搭公車過去。離另一端比地標還遠的也不用：那是往反方向走
-        if (($q['only'] === 'hsr' && $s['system'] !== 'THSR') || $s['uid'] === ($other['station']['uid'] ?? null) || $m >= $rest || $rest >= $all
+        // 離另一端比離地標近的不用：那不是去搭火車，是搭公車過去
+        if (($q['only'] === 'hsr' && $s['system'] !== 'THSR') || $s['uid'] === ($other['station']['uid'] ?? null) || $m >= $rest
             || min(array_map(function ($p) use ($s) { return appPlanDistance($p, $s['pos']); }, $had)) <= APP_PLAN_SAME_PLACE || !$near($s['pos'])) {
             continue;
         }
-        $list[] = ['station' => $s, 'meters' => $m];
+        $list[] = ['station' => $s, 'meters' => $m, 'back' => $rest >= $all];
     }
+    // 離另一端比地標還遠的是往反方向走，有別的可試就不用；沒有才試（阿里山去臺北要先到嘉義）
+    $list = array_values(array_filter($list, function ($x) { return !$x['back']; })) ?: $list;
     if (!$list) {
         return [];
     }
