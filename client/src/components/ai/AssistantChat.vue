@@ -1,6 +1,7 @@
 <script setup>
 /**
  * AI 助理的對話：最新的在最下面、有新訊息自動捲到底，輸入框固定在底部。
+ * 等回覆時也能送出（排著，回覆完一起送），旁邊有停止鈕。
  * Enter 送出、Shift＋Enter 換行；注音、拼音選字時按的 Enter 不送出
  */
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
@@ -13,7 +14,6 @@ import { useAssistantStore } from '@/stores/assistant'
 
 const { t } = useI18n()
 const ai = useAssistantStore()
-const text = ref('')
 const list = ref(null)
 const input = ref(null)
 
@@ -28,8 +28,11 @@ function toEnd(smooth = true) {
     if (el) el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'instant' })
   })
 }
-watch(() => [ai.messages.length, ai.sending, ai.messages.at(-1)?.ask?.state], () => toEnd())
-onMounted(() => toEnd(false))
+watch(() => [ai.messages.length, ai.waiting.length, ai.sending, ai.messages.at(-1)?.ask?.state], () => toEnd())
+onMounted(() => {
+  toEnd(false)
+  grow()
+})
 
 /** 輸入框高度跟著內容，最多四行 */
 function grow() {
@@ -38,12 +41,19 @@ function grow() {
   el.style.height = 'auto'
   el.style.height = `${Math.min(el.scrollHeight, 116)}px`
 }
+/** 停止後放回來的字可能超過上限，刪短了才能送 */
+const tooLong = computed(() => ai.draft.trim().length > ai.maxLength)
+watch(() => ai.draft, () => nextTick(grow))
 function submit() {
-  const v = text.value.trim()
-  if (!v || ai.sending) return
-  text.value = ''
-  nextTick(grow)
+  const v = ai.draft.trim()
+  if (!v || tooLong.value) return
+  ai.draft = ''
   ai.send(v)
+}
+function stop() {
+  ai.stop()
+  // 停止鈕不見了，焦點放回輸入框；手機不放，免得跳出鍵盤
+  if (window.matchMedia('(hover: hover)').matches) input.value?.focus({ preventScroll: true })
 }
 function onEnter(e) {
   if (e.shiftKey || e.isComposing || e.keyCode === 229) return
@@ -88,28 +98,35 @@ defineExpose({
         <button v-for="x in m.options" :key="x" type="button" :disabled="ai.sending || m.id !== lastId" @click="ai.send(x)">{{ x }}</button>
       </div>
       <button v-if="m.role === 'error' && m.retry" type="button" class="ai-retry" :disabled="ai.sending" @click="ai.retry(m)">{{ t('bus.retry') }}</button>
+      <p v-if="m.stopped" class="ai-state">{{ t('ai.stopped') }}<button type="button" :disabled="ai.sending" @click="ai.retry(m)">{{ t('bus.retry') }}</button></p>
       <time>{{ time(m.at) }}</time>
     </div>
     <div v-if="ai.sending" class="ai-msg is-assistant">
       <p class="ai-bub ai-typing" :aria-label="t('ai.thinking')"><i /><i /><i /></p>
     </div>
+    <div v-if="ai.waiting.length" class="ai-msg is-user is-waiting">
+      <p v-for="x in ai.waiting" :key="x.id" class="ai-bub">{{ x.text }}</p>
+      <p class="ai-state">{{ t('ai.waiting') }}</p>
+    </div>
   </div>
-  <form class="ai-in" @submit.prevent="submit">
+  <form class="ai-in" :class="{ 'is-busy': ai.sending }" @submit.prevent="submit">
     <textarea
       ref="input"
-      v-model="text"
+      v-model="ai.draft"
       rows="1"
       :maxlength="ai.maxLength"
       :placeholder="t('ai.placeholder')"
       :aria-label="t('ai.placeholder')"
       enterkeyhint="send"
-      @input="grow"
       @keydown.enter="onEnter"
     />
-    <button type="submit" :disabled="!text.trim() || ai.sending" :aria-label="t('ai.send')" :title="t('ai.send')">
+    <button v-if="ai.sending" type="button" class="is-stop" :aria-label="t('ai.stop')" :title="t('ai.stop')" @click="stop">
+      <V3Icon name="stop" :size="22" />
+    </button>
+    <button type="submit" :disabled="!ai.draft.trim() || tooLong" :aria-label="t('ai.send')" :title="t('ai.send')">
       <V3Icon name="send" :size="22" />
     </button>
-    <p class="ai-in__note">{{ t('ai.notice') }}</p>
+    <p class="ai-in__note"><b v-if="tooLong">{{ ai.draft.trim().length }}/{{ ai.maxLength }}</b> {{ t('ai.notice') }}</p>
   </form>
 </template>
 
@@ -154,6 +171,33 @@ defineExpose({
   border-radius: 16px 4px 16px 16px;
   background: var(--v3-blue);
   color: #fff;
+}
+.is-waiting .ai-bub {
+  border: 1.5px dashed var(--v3-blue);
+  background: #eaf2fb;
+  color: var(--v3-blue-dk);
+}
+.ai-state {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  color: var(--v3-text-2);
+  font-size: 13px;
+}
+.ai-state button {
+  min-height: 36px;
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  color: var(--v3-blue-dk);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ai-state button:disabled {
+  color: var(--v3-text-3);
+  cursor: default;
 }
 .is-error .ai-bub {
   border-color: #e5a3a3;
@@ -240,6 +284,7 @@ defineExpose({
 .ai-chips button:focus-visible,
 .ai-done:focus-visible,
 .ai-retry:focus-visible,
+.ai-state button:focus-visible,
 .ai-in button:focus-visible {
   outline: 2.5px solid var(--v3-blue);
   outline-offset: 2px;
@@ -283,6 +328,9 @@ defineExpose({
   border-top: 1px solid var(--v3-line);
   background: #fff;
 }
+.ai-in.is-busy {
+  grid-template-columns: 1fr auto auto;
+}
 .ai-in textarea {
   width: 100%;
   min-height: 44px;
@@ -313,9 +361,17 @@ defineExpose({
   color: #fff;
   cursor: pointer;
 }
+.ai-in button.is-stop {
+  border: 2px solid var(--v3-text);
+  background: #fff;
+  color: var(--v3-text);
+}
 .ai-in button:disabled {
   background: #a9b6c6;
   cursor: default;
+}
+.ai-in__note b {
+  color: #8f1d1d;
 }
 .ai-in__note {
   grid-column: 1 / -1;

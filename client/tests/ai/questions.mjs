@@ -208,4 +208,9 @@ export const QUESTIONS = [
   { id: 'w03', q: '我想去台南，不要搭高鐵', expect: { ask: { no_hsr: true } }, then: { at: BANQIAO, expect: { noHsr: true } } },
   { id: 'w04', q: '我想搭高鐵去佛光山', expect: { ask: { only: 'hsr' } }, then: { at: BANQIAO, expect: { goal: '@高鐵/左營', cards: { rail: 1, bus: 0 } } } },
   { id: 'w05', q: '只搭區間車去新竹', expect: { ask: { no_express: true } }, then: { at: BANQIAO, expect: { noHsr: true, noExpress: true, cards: { rail: 1, bus: 0 } } } },
+  // 等回覆時接連說的話，合併成一次送出
+  { id: 'j01', q: '從台北到台中\n明天早上九點\n啊不對，改成下午三點', expect: { path: HOME, query: { a: TPE, b: [TXG, '@高鐵/台中'], w: TOMORROW, time: '15:00' } } },
+  { id: 'j02', q: '台北到花蓮\n不要，改去宜蘭好了', expect: { path: HOME, query: { a: TPE, b: '@台鐵/宜蘭' } } },
+  { id: 'j03', q: '這裡可以買票嗎\n那票價有包含轉乘優惠嗎', expect: { none: true, reply: /票.*(優惠|折扣)/s } },
+  { id: 'j04', q: '我要去佛光山\n搭高鐵', expect: { ask: { place: /佛光山/, only: 'hsr' } } },
 ]

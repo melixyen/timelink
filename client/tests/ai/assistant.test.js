@@ -6,6 +6,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { normalizeSteps } from '@/ai/steps'
 import { createSseParser, sseFetch } from '@/ai/sse'
+import { backToDraft, takeBatch } from '@/ai/queue'
+import { createAiClient } from '@/ai/client'
 import { planHref, planStep, railValues } from '@/ai/plan'
 import { positionInText } from '@/ai/resolve'
 import { railOrigins } from '@/ai/suggest'
@@ -375,4 +377,41 @@ test('地標：不搭高鐵就不坐到高鐵站；指名高鐵就只坐到高�
   assert.equal((await run({ no_hsr: true })).cards.some((c) => c.goal?.station.System === 'THSR'), false)
   const r = await run({ only: 'hsr' })
   assert.deepEqual(r.cards.map((c) => [c.kind, c.goal.station.StationUID, c.journey.Fare.Total]), [['rail', 'THSR-1070', 1460]])
+})
+
+test('排隊：放得下的合併成一次，放不下的留到下一次，不會截斷', () => {
+  const x = (text, o = {}) => ({ text, auto: false, then: null, ...o })
+  const list = [x('我要去台中'), x('改成下午三點'), x('長'.repeat(290))]
+  assert.equal(takeBatch(list, 300).text, '我要去台中\n改成下午三點')
+  assert.equal(takeBatch(list, 300).text.length, 290)
+  assert.equal(takeBatch(list, 300), null)
+  const then = { method: 'plans' }
+  assert.deepEqual(takeBatch([x('座標', { auto: true, then }), x('搭高鐵')], 300), { text: '座標\n搭高鐵', auto: false, then })
+  assert.equal(takeBatch([x('座標', { auto: true, then })], 300).auto, true)
+})
+
+test('停止：沒送出的放回輸入框，接在正在打的字前面，不含代送的座標', () => {
+  assert.equal(backToDraft([{ text: '第一句' }, { text: '座標', auto: true }, { text: '第二句' }], '打到一半'), '第一句\n第二句\n打到一半')
+  assert.equal(backToDraft([], '打到一半'), '打到一半')
+})
+
+test('停止：中斷連線，之後還能再送', async () => {
+  const old = globalThis.fetch
+  let aborted = 0
+  globalThis.fetch = async (url, { signal, body }) => {
+    if (JSON.parse(body).message !== '等很久') return new Response('event: reply\ndata: {"success":true,"reply_chat":"好","data":{"steps":[]}}\n\n', { headers: { 'Content-Type': 'text/event-stream' } })
+    return new Response(new ReadableStream({ start: (c) => signal.addEventListener('abort', () => (aborted++, c.error(signal.reason))) }), { headers: { 'Content-Type': 'text/event-stream' } })
+  }
+  try {
+    const c = createAiClient({ Chat: 'app_ai/chat', TimeoutSeconds: 5 })
+    const wait = assert.rejects(c.send('等很久', {}, []))
+    await new Promise((r) => setTimeout(r, 20))
+    c.stop()
+    // 停止後馬上送下一句，內容不能混到
+    assert.equal((await c.send('下一句', {}, [])).reply, '好')
+    await wait
+    assert.equal(aborted, 1)
+  } finally {
+    globalThis.fetch = old
+  }
 })

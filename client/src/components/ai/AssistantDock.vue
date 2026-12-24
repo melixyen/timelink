@@ -141,10 +141,11 @@ watch(
 // 手機：回覆動了網頁（換頁、查詢）就縮回圓球讓用戶看結果；回話會變成未讀，圓球旁邊有預覽
 watch(
   () => ai.acted,
-  () => {
+  ({ stay }) => {
     if (!props.mobile) return
     pushed = false // 已經換到新的頁面，返回鍵照平常回到上一頁
-    ai.hide()
+    if (!stay) ai.hide()
+    else if (ai.open) pushEntry() // 聊天室還開著：返回鍵先關掉它
   },
 )
 

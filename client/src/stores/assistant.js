@@ -7,6 +7,7 @@ import { planHref, planStep } from '@/ai/plan'
 import { buildState } from '@/ai/state'
 import { formatPosition, nameOf, positionInText } from '@/ai/resolve'
 import { cardText, cardView, distanceText, onwardText } from '@/ai/cards'
+import { backToDraft, takeBatch } from '@/ai/queue'
 import { config } from '@/config'
 import { i18n, setLocale, t } from '@/i18n'
 import router from '@/router'
@@ -23,6 +24,8 @@ import { useUserPreference } from '@/stores/userPreference'
  * AI 助理（右下可拖動的圓球＋一對一聊天室）。
  *   start(info)  info 是 public_info/init 的 Ai；先呼叫 hello，後端確認連得上才把 ready 設成 true（圓球才出現）
  *   send(text)   送出一句話 → 後端 SSE 回覆 → 回話放進聊天室，操作指令（steps）轉成換頁、填表單、查詢
+ *                等回覆時再說的話先放在 waiting，回覆完合併成一次送出（ai/queue.js）
+ *   stop()       停止：不等回覆、不做後面的操作；waiting 裡的放回輸入框
  * 對話存在 sessionStorage（同一個分頁重新整理還在，關掉分頁就沒有），不送到別的地方
  */
 const STORAGE_KEY = 'timelink.ai.chat'
@@ -56,13 +59,20 @@ export const useAssistantStore = defineStore('assistant', () => {
   const sending = ref(false)
   const messages = ref(loadMessages())
   const unread = ref(0)
+  /** 等回覆時用戶又說的話：[{ id, text, auto, then }] */
+  const waiting = ref([])
+  /** 輸入框的內容（放在這裡，縮成圓球再打開還在） */
+  const draft = ref('')
   /** 請用戶注意的地方（元件負責捲過去並閃一下）：{ target: 'railForm', n } */
   const highlight = ref(null)
-  /** 這一則回覆動了網頁：手機的聊天室蓋住整個畫面，元件看到 n 變了就縮回圓球讓用戶看結果 */
-  const acted = ref(0)
+  /** 這一則回覆動了網頁：手機的聊天室蓋住整個畫面，元件看到它變了就縮回圓球讓用戶看結果；
+   *  stay：用戶還在打字、或還有話等著送出，先不要縮 */
+  const acted = ref({ n: 0, stay: false })
   const maxLength = computed(() => Number(info.value?.MessageMax) || 300)
   const lastReply = computed(() => [...messages.value].reverse().find((m) => m.role !== 'user') || null)
   let client = null
+  /** 正在進行的那一次：{ stopped, id }，id 是那句用戶訊息。停止之後舊的流程還會跑完，看 stopped 就知道不能再動畫面 */
+  let run = null
   let nextId = Date.now()
 
   async function start(x) {
@@ -199,9 +209,10 @@ export const useAssistantStore = defineStore('assistant', () => {
     return false
   }
 
-  async function perform(effects) {
+  async function perform(effects, now) {
     let before = null
     for (const e of effects) {
+      if (now.stopped) return
       if (e.type === 'railForm') Object.assign(search.form, e.values)
       else if (e.type === 'busLabel') bus.odLabels[e.spec] = e.label ? busName(e.label) : t('bus.od.here')
       else if (e.type === 'route') {
@@ -212,7 +223,7 @@ export const useAssistantStore = defineStore('assistant', () => {
         if (router.currentRoute.value.fullPath === old.fullPath && search.searched) before = null
       } else if (e.type === 'railSort') {
         // 查詢會把排序重設，等結果出來才切；不擋住回話
-        if (before) resultsAfter(before).then((ok) => ok && (search.quickSort = e.value))
+        if (before) resultsAfter(before).then((ok) => ok && !now.stopped && (search.quickSort = e.value))
         else search.quickSort = e.value
       } else if (e.type === 'locale') await setLocale(e.lang)
       else if (e.type === 'pref') pref[e.cat][e.key] = e.value
@@ -260,18 +271,20 @@ export const useAssistantStore = defineStore('assistant', () => {
     })
   }
 
-  /** 執行 steps，回傳要顯示在聊天室的內容 */
-  async function runSteps(steps, reply, input) {
+  /** 執行 steps，回傳要顯示在聊天室的內容；中途按了停止就不再往下做 */
+  async function runSteps(steps, reply, input, now) {
     const out = { text: reply, done: [], choices: [], href: '', options: [], cards: [], notes: [], ask: null }
     let failed = ''
     for (const step of steps) {
       const plan = await planStep(step, env(input))
+      if (now.stopped) break
       if (plan.effects.length) {
-        await perform(plan.effects)
+        await perform(plan.effects, now)
+        if (now.stopped) break
         const done = doneOf(plan.effects, plan.did)
         if (done && !plan.error) out.done.push({ ...done, text: [t(done.key), done.detail].filter(Boolean).join('　'), href: planHref(plan.effects) })
         // 換語言、改排序不必離開聊天室
-        if (plan.effects.some((e) => e.type === 'route')) acted.value += 1
+        if (plan.effects.some((e) => e.type === 'route')) acted.value = { n: acted.value.n + 1, stay: !!draft.value.trim() || waiting.value.length > 0 }
       }
       if (plan.error) failed = t(`ai.fail.${plan.error.key}`, { name: plan.error.name, km: plan.error.km })
       if (plan.ask?.key === 'locate') out.ask = { kind: 'locate', step: plan.ask.step, state: '' }
@@ -298,37 +311,87 @@ export const useAssistantStore = defineStore('assistant', () => {
 
   const nameOfNear = (near) => (near.kind === 'bus' ? busName(near.stop.StationName) : stationStore.stationName(near.station.StationUID))
 
-  /** auto：網頁代用戶送出的（按了「取得所在位置」），then 是當時要做、只差位置的那個指令 */
+  /**
+   * 送出一句話；正在等回覆時先排著，回覆完合併成一次送出。
+   * auto：網頁代用戶送出的（按了「取得所在位置」），then 是當時要做、只差位置的那個指令
+   */
   async function send(input, { auto = false, then = null } = {}) {
-    const text = String(input || '').trim().slice(0, maxLength.value)
-    if (!text || sending.value || !client) return false
+    const text = String(input || '').trim()
+    if (!text || text.length > maxLength.value || !client) return false
+    waiting.value.push({ id: ++nextId, text, auto, then })
+    if (sending.value) return true
+    const now = { stopped: false, id: 0 }
+    run = now
+    sending.value = true
+    for (;;) {
+      const one = takeBatch(waiting.value, maxLength.value)
+      if (!one) break
+      const ok = await exchange(one, now)
+      // 停止時 stop() 已經把狀態整理好，這時可能又開始了下一次，不能動
+      if (now.stopped) return true
+      if (!ok) {
+        returnWaiting()
+        break
+      }
+    }
+    sending.value = false
+    return true
+  }
+
+  /** 送一次、等回覆、做完指令。回傳有沒有成功 */
+  async function exchange({ text, auto, then }, now) {
     const history = messages.value
-      .filter((m) => m.role !== 'error')
+      .filter((m) => m.role !== 'error' && !m.stopped)
       .slice(-(Number(info.value.HistoryMax) || 8))
       .map((m) => ({ role: m.role, text: m.text }))
-    add({ role: 'user', text })
-    sending.value = true
+    add({ role: 'user', text, again: { auto, then } })
+    now.id = messages.value.at(-1).id
     try {
       const res = await client.send(text, currentState(auto), history)
+      if (now.stopped) return false
       let steps = normalizeSteps(res.data)
       // 用戶已經給了位置，LLM 這次卻沒有要查：照剛才那個指令做，不讓用戶白按
       const p = then?.params
       if ((p?.to || p?.place) && !steps.some((s) => ['plans', 'rail_search', 'bus_od'].includes(s.method))) steps = [then]
-      const out = await runSteps(steps, res.reply, text)
+      const out = await runSteps(steps, res.reply, text, now)
+      if (now.stopped) return false
       add({ role: 'assistant', text: out.text || t('ai.empty'), done: out.done, choices: out.choices, options: out.options, cards: out.cards, notes: out.notes, ask: out.ask })
+      return true
     } catch (e) {
-      add({ role: 'error', text: apiErrorText(e), retry: text, again: { auto, then } })
-    } finally {
-      sending.value = false
+      if (!now.stopped) add({ role: 'error', text: apiErrorText(e), retry: text, again: { auto, then } })
+      return false
     }
-    return true
   }
-  /** 失敗的那一句再送一次（把失敗訊息和那句話拿掉，免得重複） */
+
+  /** 還沒送出去的話放回輸入框；座標沒送成的，「取得所在位置」要能再按 */
+  function returnWaiting() {
+    for (const x of waiting.value) {
+      const m = x.auto && messages.value.find((y) => y.ask?.state === 'done' && y.ask.step === x.then)
+      if (m) m.ask.state = ''
+    }
+    draft.value = backToDraft(waiting.value, draft.value)
+    waiting.value = []
+    save()
+  }
+
+  /** 停止：中斷連線（後端跟著停），那句話標成已停止、之後不當成對話內容；還沒做的操作不做 */
+  function stop() {
+    if (!sending.value || !run) return
+    run.stopped = true
+    client.stop()
+    const m = messages.value.find((x) => x.id === run.id)
+    if (m) m.stopped = true
+    sending.value = false
+    returnWaiting()
+  }
+
+  /** 失敗或停止的那一句再送一次（把失敗訊息和那句話拿掉，免得重複） */
   function retry(m) {
     if (sending.value) return
     const i = messages.value.findIndex((x) => x.id === m.id)
-    if (i >= 0) messages.value.splice(messages.value[i - 1]?.role === 'user' ? i - 1 : i, messages.value[i - 1]?.role === 'user' ? 2 : 1)
-    send(m.retry, m.again)
+    const both = m.role === 'error' && messages.value[i - 1]?.role === 'user'
+    if (i >= 0) messages.value.splice(both ? i - 1 : i, both ? 2 : 1)
+    send(m.retry || m.text, m.again)
   }
   /** 按了「取得所在位置」：瀏覽器問過用戶、拿到座標後，替用戶把座標送出去 */
   async function shareLocation(m) {
@@ -347,9 +410,9 @@ export const useAssistantStore = defineStore('assistant', () => {
     }
   }
   function go(target) {
-    acted.value += 1
+    acted.value = { n: acted.value.n + 1, stay: false }
     router.push(target)
   }
 
-  return { info, ready, open, sending, messages, unread, highlight, acted, maxLength, lastReply, start, send, retry, shareLocation, show, hide, clear, go }
+  return { info, ready, open, sending, messages, waiting, draft, unread, highlight, acted, maxLength, lastReply, start, send, stop, retry, shareLocation, show, hide, clear, go }
 })

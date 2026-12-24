@@ -84,6 +84,7 @@ defineProps({
       <path stroke-width="2.6" d="M8 11h.01M12 11h.01M16 11h.01" />
     </template>
     <path v-else-if="name === 'send'" stroke-width="2.4" d="M12 20V5M5.5 11.5 12 5l6.5 6.5" />
+    <rect v-else-if="name === 'stop'" x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" />
     <path v-else-if="name === 'trash'" d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13M10 11v5M14 11v5" />
     <template v-else-if="name === 'locate'">
       <circle cx="12" cy="12" r="6.5" />
