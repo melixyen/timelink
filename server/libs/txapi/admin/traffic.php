@@ -107,7 +107,7 @@ function trafficRecord($kind, $path)
         return;
     }
     $registered = true;
-    register_shutdown_function(function () use (&$lines) {
+    $save = function () use (&$lines) {
         if (function_exists('fastcgi_finish_request')) {
             @fastcgi_finish_request();
         }
@@ -120,6 +120,10 @@ function trafficRecord($kind, $path)
         } catch (Throwable $e) {
             error_log('[tdx-proxy] traffic: ' . $e->getMessage());
         }
+    };
+    // 排到最後才做：先關掉連線的話，別的收尾函式（app_trip/plan 記憶體用完時補的回應）就送不出去
+    register_shutdown_function(function () use ($save) {
+        register_shutdown_function($save);
     });
 }
 

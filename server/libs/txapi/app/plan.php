@@ -36,12 +36,8 @@ function appTripPlan()
         appFail(42905, ['feature' => 'plan', 'retry' => $retry], ['retryAfter' => $retry]);
     }
     queryLimitMark('REQUEST_APP_TRIP__PLAN_LIMIT_IP');
-    // 班次的路網資料和公車資料會同時在記憶體裡，主機的上限比較低時調高（主機不准改時照原來的）
-    preg_match('/^(\d+)\s*([KMG]?)/i', (string) ini_get('memory_limit'), $memory);   // -1＝不限制，不會符合
-    if ($memory && $memory[1] * ['' => 1 / 1048576, 'K' => 1 / 1024, 'M' => 1, 'G' => 1024][strtoupper($memory[2])] < (int) APP_PLAN_MEMORY_MB) {
-        @ini_set('memory_limit', (int) APP_PLAN_MEMORY_MB . 'M');
-    }
     $t0 = microtime(true);
+    appPlanGuard($t0);
     $env = appPlanEnv();
     if ($q['only'] === 'bus' && !$env['bus']) {
         appFail(50321, ['title' => TRANSPORTS['bus']['title']], ['transport' => 'bus']);
@@ -50,11 +46,40 @@ function appTripPlan()
     appSend($data, ['max_meters' => $env['max'], 'seconds' => round(microtime(true) - $t0, 3)]);
 }
 
-/** 算方案；算太久、資料查不成時回各自的錯誤代碼 */
+/**
+ * 記憶體不夠時當成查不到，不調高主機的上限。兩層：查詢的迴圈裡快到上限就停（appTick 丟 AppMemoryLow，appPlanAnswer 接住）；
+ * 一口氣讀進大量資料、來不及檢查就用完時，PHP 會直接結束程式（try/catch 接不到），在結束時補上一樣的回應
+ */
+function appPlanGuard($t0)
+{
+    // 錯誤訊息印出來會混進回應，這裡不印（照樣寫進記錄）
+    ini_set('display_errors', '0');
+    // 先佔一塊，記憶體用完時放掉，才有地方組回應
+    $spare = str_repeat("\0", 2 * 1024 * 1024);
+    register_shutdown_function(function () use (&$spare, $t0) {
+        $spare = null;
+        $e = error_get_last();
+        if ($e !== null && $e['type'] === E_ERROR && strpos($e['message'], 'Allowed memory size') === 0 && !headers_sent()) {
+            header('HTTP/1.1 200 OK');   // PHP 已經把狀態列寫成 500，http_response_code() 改不掉
+            appWrite(appPlanNone(), ['max_meters' => max(1, (int) APP_NEAREST_MAX_METERS), 'seconds' => round(microtime(true) - $t0, 3)]);
+        }
+    });
+}
+
+/** 還沒有方案的結果（欄位見 appPlanCompute） */
+function appPlanNone($reason = 'noPlan')
+{
+    return ['Origin' => null, 'Destination' => null, 'Goals' => [], 'Cards' => [], 'Near' => null, 'Reason' => $reason, 'Missing' => '', 'Incomplete' => []];
+}
+
+/** 算方案；記憶體不夠當成沒有方案，算太久、資料查不成時回各自的錯誤代碼 */
 function appPlanAnswer(array $q, array $env)
 {
     try {
         return appPlanCompute($q, $env);
+    } catch (AppMemoryLow $e) {
+        error_log('[app_trip/plan] ' . $e->getMessage());
+        return appPlanNone();
     } catch (AppTimeout $e) {
         appFail(50324, ['seconds' => (int) APP_PLAN_SECONDS]);
     } catch (AppPlanFailed $e) {
@@ -147,7 +172,7 @@ function appPlanEnv()
 {
     $m = appModel();
     $pos = appStationPositions();
-    $until = (int) APP_PLAN_SECONDS > 0 ? microtime(true) + (int) APP_PLAN_SECONDS : null;
+    $until = (int) APP_PLAN_SECONDS > 0 ? microtime(true) + (int) APP_PLAN_SECONDS : INF;   // INF：不限時間，還是要看記憶體（appTick）
     $prio = array_flip(array_merge(FINDER_TRAIN_SYSTEMS, FINDERDB_METRO_SYSTEMS));
     $stations = [];
     foreach (appDb()->all('SELECT uid, system, station_id, name FROM station') as $r) {
@@ -181,10 +206,15 @@ function appPlanEnv()
         'busReach' => function (array $at, $out) use ($geo) {
             return appBusOdReach($geo($at), $out);
         },
-        // 那個星期幾每個車站停幾班火車（只有台鐵、高鐵有）
-        'trains' => function ($week) {
-            $d = &appRouterData($week);
-            return array_map('count', $d['stationTrips']);
+        // 那個星期幾這些車站各停幾班火車（只有台鐵、高鐵有）。直接用 SQL 數，不載入整週的班次
+        'trains' => function ($week, array $uids) {
+            $n = [];
+            foreach (array_chunk($uids, 400) as $chunk) {
+                $n += array_column(appDb()->all('SELECT s.station_uid AS uid, COUNT(*) AS n FROM train_stop s JOIN train t ON t.train_key = s.train_key
+                                                 WHERE s.station_uid IN (' . implode(',', array_fill(0, count($chunk), '?')) . ') AND (t.weekmask & ?) != 0
+                                                 GROUP BY s.station_uid', array_merge($chunk, [1 << $week])), 'n', 'uid');
+            }
+            return $n;
         },
         // 公車的一段在某一天的發車時段（appBusOdRuns）；null＝沒有資料可以判斷
         'busRuns' => function (array $ride, DateTimeInterface $date) {
@@ -208,13 +238,14 @@ function appPlanEnv()
  * 回傳 ['Origin', 'Destination', 'Goals'（考慮坐到的車站）, 'Cards'（排好序的方案）, 'Near'（離起點最近的站）,
  *       'Reason'（沒有方案的原因：''｜placeNotFound｜nearDest｜tooFar｜noPlan）, 'Missing'（placeNotFound 是哪一端）,
  *       'Incomplete'（這次沒查成功的部分：place、rail、bus；有值時方案可能不完整）]。
- * 查詢都成功、只是沒有方案時照常回（Reason）；一個方案都沒有而且有查詢失敗時丟 AppPlanFailed，超過時間上限丟 AppTimeout
+ * 查詢都成功、只是沒有方案時照常回（Reason）；一個方案都沒有而且有查詢失敗時丟 AppPlanFailed，超過時間上限丟 AppTimeout，記憶體快用完丟 AppMemoryLow；
+ * 多試車站時才超過的，照列第一輪算好的
  */
 function appPlanCompute(array $q, array $env)
 {
     $failed = new ArrayObject();
     $env['failed'] = $failed;
-    $out = ['Origin' => null, 'Destination' => null, 'Goals' => [], 'Cards' => [], 'Near' => null, 'Reason' => '', 'Missing' => '', 'Incomplete' => []];
+    $out = appPlanNone('');
     $stop = function ($reason, array $more = []) use (&$out, $failed) {
         if (count($failed)) {
             throw new AppPlanFailed($failed[0][1]->getMessage(), 0, $failed[0][1]);
@@ -268,13 +299,18 @@ function appPlanCompute(array $q, array $env)
         $runs = $pairs($starts, $goals);
         $first = $runs[0][0] ?? null;
         $found = appPlanSearch($runs, $at, $q, $env);
-        // 沒有一個方案兩頭都接得上：再試公車開得到的別的車站，接得上比較多頭才換
+        // 沒有一個方案兩頭都接得上：再試公車開得到的別的車站，接得上比較多頭才換；原來一個方案都沒有時有就用
         $miss = appPlanMiss($found);
-        $more = $runs && $miss !== 0 ? appPlanMore([$from, $to], [$starts ?? [], $goals], $found, $at, $q, $env) : null;
-        if ($more !== null) {
-            $again = appPlanSearch($pairs($more[0], $more[1]), $at, $q, $env);
-            if ($again && appPlanMiss($again) < ($miss ?? 1)) {
+        try {
+            $more = $runs && $miss !== 0 ? appPlanMore([$from, $to], [$starts ?? [], $goals], $found, $at, $q, $env) : null;
+            $again = $more !== null ? appPlanSearch($pairs($more[0], $more[1]), $at, $q, $env) : [];
+            if ($again && ($miss === null || appPlanMiss($again) < $miss)) {
                 list($found, $goals) = [$again, $more[1]];
+            }
+        } catch (AppTimeout | AppMemoryLow $e) {
+            // 多試的算不完：照列已經算好的，什麼都還沒有才往外丟
+            if (!$found && !$bus) {
+                throw $e;
             }
         }
         $out['Goals'] = array_map('appPlanAccessOut', $goals);
@@ -311,7 +347,7 @@ function appPlanTry($what, array $env, $fn)
     appTick($env['until']);
     try {
         return $fn();
-    } catch (AppTimeout $e) {
+    } catch (AppTimeout | AppMemoryLow $e) {
         throw $e;
     } catch (Throwable $e) {
         $env['failed'][] = [$what, $e];
@@ -962,7 +998,7 @@ function appPlanMiss(array $found)
 
 /**
  * 地標最近的車站都接不上時，另外試的車站：[上車站, 下車站]（沒有另外試的那一頭照原來的），兩頭都沒有可試的回 null。
- * 從地標附近的公車直接開得到（終點是開得過來）的車站裡挑，火車班次多的先；兩頭合計最多 APP_PLAN_MORE_STATIONS 個。
+ * 從地標附近的公車直接開得到（終點是開得過來）、離另一端比地標近的車站裡挑，火車班次多的先；兩頭合計最多 APP_PLAN_MORE_STATIONS 個。
  * 剩下的時間不到上限的 APP_PLAN_MORE_PERCENT% 就不試。$ends、$links：[起點, 終點] 兩頭的端點、已經試過的車站
  */
 function appPlanMore(array $ends, array $links, array $found, array $at, array $q, array $env)
@@ -1012,11 +1048,13 @@ function appPlanMoreStations(array $end, array $links, array $other, $out, $max,
         return false;
     };
     $had = array_column(array_column($links, 'station'), 'pos');
+    $all = appPlanDistance($end['pos'], $other['pos']);
     $list = [];
     foreach ($env['open'] as $s) {
         $m = appPlanDistance($end['pos'], $s['pos']);
-        // 離另一端比較近的不用：那不是去搭火車，是搭公車過去
-        if (($q['only'] === 'hsr' && $s['system'] !== 'THSR') || $s['uid'] === ($other['station']['uid'] ?? null) || $m >= appPlanDistance($other['pos'], $s['pos'])
+        $rest = appPlanDistance($other['pos'], $s['pos']);
+        // 離另一端比離地標近的不用：那不是去搭火車，是搭公車過去。離另一端比地標還遠的也不用：那是往反方向走
+        if (($q['only'] === 'hsr' && $s['system'] !== 'THSR') || $s['uid'] === ($other['station']['uid'] ?? null) || $m >= $rest || $rest >= $all
             || min(array_map(function ($p) use ($s) { return appPlanDistance($p, $s['pos']); }, $had)) <= APP_PLAN_SAME_PLACE || !$near($s['pos'])) {
             continue;
         }
@@ -1025,8 +1063,8 @@ function appPlanMoreStations(array $end, array $links, array $other, $out, $max,
     if (!$list) {
         return [];
     }
-    $trains = appPlanTry('rail', $env, function () use ($env, $at) {
-        return $env['trains']($at['week']);
+    $trains = appPlanTry('rail', $env, function () use ($env, $at, $list) {
+        return $env['trains']($at['week'], array_column(array_column($list, 'station'), 'uid'));
     }) ?? [];
     usort($list, function ($a, $b) use ($trains) {
         return [$trains[$b['station']['uid']] ?? 0, $a['meters']] <=> [$trains[$a['station']['uid']] ?? 0, $b['meters']];

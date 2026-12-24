@@ -17,8 +17,11 @@ if (($argv[1] ?? '') === '--call') {
     list(, , $case, $query) = $argv;
     parse_str($query, $_GET);
     $_SERVER['REMOTE_ADDR'] = '203.0.113.' . getmypid() % 250;
+    // 排在別的收尾函式後面印（記憶體用完時，回應是在收尾時才補的）
     register_shutdown_function(function () {
-        echo "\n", http_response_code() ?: 200;
+        register_shutdown_function(function () {
+            echo "\n", http_response_code() ?: 200;
+        });
     });
     $env = ['stations' => [], 'max' => 10000, 'bus' => true, 'now' => new DateTime('now'), 'until' => $case === 'timeout' ? 1.0 : null,
             'stops' => function () { throw new RuntimeException('down'); }, 'nearest' => function () { throw new RuntimeException('down'); }];
@@ -28,6 +31,19 @@ if (($argv[1] ?? '') === '--call') {
             $more[] = queryRunSlot('plan', $i + 1);
         }
         appTripPlan();
+    } elseif ($case === 'memory' || $case === 'memoryLow') {
+        ini_set('error_log', '/dev/null');
+        ini_set('memory_limit', '40M');
+        appPlanGuard(microtime(true));
+        $env['until'] = INF;
+        $env['nearest'] = function () use ($case) {
+            $a = [];
+            for ($i = 0; ; $i++) {
+                $a[] = str_repeat('x', 1000);
+                $case === 'memoryLow' && appTick(INF);
+            }
+        };
+        appSend(appPlanAnswer(appPlanParams(), $env));
     } elseif ($case === 'params') {
         appPlanParams();
         echo '{}';
@@ -365,14 +381,15 @@ same('不確定：公車方案分有沒有班次資料', [$d([])['Uncertain'], $
 // ---------------------------------------------------------------- 最近的車站都接不上：多試公車開得到的車站，起點、終點同一套規則
 
 $TAICHUNG = st('TRA-3300', '臺中', 24.1369, 120.6847);
-$CHANGHUA = st('TRA-3360', '彰化', 24.0817, 120.5386);
+$FENGYUAN = st('TRA-3230', '豐原', 24.2545, 120.7232);
+$CHANGHUA = st('TRA-3360', '彰化', 24.0817, 120.5386);   // 離臺北比日月潭還遠
 $LAKE = [23.8665, 120.9113];
-$lake = ['stations' => stations(array_merge($NEAR, [st('TRA-3436', '車埕', 23.8325, 120.8657), st('THSR-1040', '台中', 24.1116, 120.6157), $TAICHUNG, $CHANGHUA])), 'stops' => placeAt('日月潭', $LAKE),
-         'trains' => $give(['TRA-3300' => 150, 'TRA-3360' => 140, 'TRA-1020' => 200, 'TRA-3436' => 10])];
+$lake = ['stations' => stations(array_merge($NEAR, [st('TRA-3436', '車埕', 23.8325, 120.8657), st('THSR-1040', '台中', 24.1116, 120.6157), $TAICHUNG, $FENGYUAN, $CHANGHUA])), 'stops' => placeAt('日月潭', $LAKE),
+         'trains' => $give(['TRA-3300' => 150, 'TRA-3230' => 140, 'TRA-3360' => 200, 'TRA-1020' => 200, 'TRA-3436' => 10])];
 /** $table：公車（依車站的緯度認，值是車程分）的班次；$reach：公車開得到的車站。回傳 [查過的車站, 上車站或下車站, 公車] */
 $try = function ($out, array $table, array $reach, array $q = [], array $o = []) use ($lake, $runs) {
     $asked = [];
-    $bus = ['23.8325' => 30, '24.1116' => 97, '24.1369' => 111, '24.0817' => 120];
+    $bus = ['23.8325' => 30, '24.1116' => 97, '24.1369' => 111, '24.2545' => 120, '24.0817' => 100];
     $end = $out ? ['from' => at(null, '日月潭'), 'to' => at('TRA-1000'), 'by' => 'arr', 'time' => 660] : ['from' => at('TRA-1000'), 'to' => at(null, '日月潭'), 'time' => 660];
     $d = plan($q + $end + ['only' => 'rail'], env($o + ['busPlan' => function ($a, $b) use ($out, $bus) { $m = $bus[(string) ($out ? $b : $a)[0]] ?? null; return $m === null ? [] : [busTrip($m, 0)]; },
         'busRuns' => $runs($table), 'busReach' => function ($at, $o) use ($reach, $out) { return $o === $out ? $reach : []; },
@@ -380,12 +397,12 @@ $try = function ($out, array $table, array $reach, array $q = [], array $o = [])
     $k = $out ? 'Start' : 'Goal';
     return [$asked, array_map(function ($c) use ($k) { return [$c[$k]['Station']['StationUID'], $c[$k]['Bus']['Minutes'] ?? null]; }, $d['Cards'])];
 };
-$near2 = [$TAICHUNG['pos'], $CHANGHUA['pos']];
+$near2 = [$TAICHUNG['pos'], $FENGYUAN['pos'], $CHANGHUA['pos']];
 $early = ['*' => [[380, 380]]];
 $late1 = ['*' => [[1200, 1200]]];
 $gone = ['*' => [[300, 300]]];
-same('多試：從地標出發，最近的車站都趕不上時改從公車開得到的車站（火車多的先）', $try(true, [30 => $late1, 97 => $late1, 111 => $early, 120 => $late1], $near2), [['TRA-3436', 'THSR-1040', 'TRA-3300', 'TRA-3360'], [['TRA-3300', 111]]]);
-same('多試：到地標一樣，過程顛倒', $try(false, [30 => $gone, 97 => $gone, 111 => ['*' => [[900, 900]]], 120 => $gone], $near2), [['TRA-3436', 'THSR-1040', 'TRA-3300', 'TRA-3360'], [['TRA-3300', 111]]]);
+same('多試：從地標出發，最近的車站都趕不上時改從公車開得到的車站（火車多的先）', $try(true, [30 => $late1, 97 => $late1, 111 => $early, 120 => $late1], $near2), [['TRA-3436', 'THSR-1040', 'TRA-3300', 'TRA-3230'], [['TRA-3300', 111]]]);
+same('多試：到地標一樣，過程顛倒', $try(false, [30 => $gone, 97 => $gone, 111 => ['*' => [[900, 900]]], 120 => $gone], $near2), [['TRA-3436', 'THSR-1040', 'TRA-3300', 'TRA-3230'], [['TRA-3300', 111]]]);
 same('多試：第一輪接得上就不試', $try(true, [30 => $early, 97 => $late1, 111 => $early], $near2)[0], ['TRA-3436', 'THSR-1040']);
 same('接不上：都試過還是沒有，起點、終點都只寫距離', [array_values(array_unique(array_column($try(true, [30 => $late1, 97 => $late1, 111 => $late1, 120 => $late1], $near2)[1], 1))), array_values(array_unique(array_column($try(false, [30 => $gone, 97 => $gone, 111 => $gone, 120 => $gone], $near2)[1], 1)))], [[null], [null]]);
 same('接不上：有一站接得上時，另一站接不上的不列', [$try(true, [30 => $early, 97 => $late1], [])[1], $try(false, [30 => ['*' => [[900, 900]]], 97 => ['*' => [[700, 700]]]], [])[1]], [[['TRA-3436', 30]], [['TRA-3436', 30]]]);
@@ -395,10 +412,37 @@ same('多試：剩下的時間不到一半就不試，夠才試', [count($try(tr
 same('多試：公車開不到的車站、離另一端比較近的車站不試', [count($try(true, $none, [])[0]), count($try(true, $none, [[25.0143, 121.4638]])[0])], [2, 2]);
 same('多試：指名高鐵時只試高鐵站', $try(true, $none, $near2, ['only' => 'hsr'])[0], ['THSR-1040']);
 $both2 = ['stops' => function ($n) use ($LAKE) { return $n === '日月潭' ? [group($n, $LAKE[0], $LAKE[1])] : ($n === '佛光山' ? [group($n, TEMPLE[0], TEMPLE[1])] : []); }];
+$mid = [st('TRA-4080', '嘉義', 23.4791, 120.441), st('TRA-3470', '斗六', 23.7117, 120.541), st('TRA-4220', '臺南', 22.9971, 120.2127), st('TRA-4170', '善化', 23.1332, 120.3066)];
 $linked = null;
-plan(['from' => at(null, '日月潭'), 'to' => at(null, '佛光山'), 'only' => 'rail', 'time' => 540], env($both2 + ['stations' => stations(array_merge($lake['stations'], $FAR, [st('TRA-4400', '高雄', 22.6394, 120.3022), st('TRA-4340', '新左營', 22.6877, 120.307)])),
-    'busReach' => function ($at, $o) use (&$linked, $near2) { $linked = $linked ?? []; return $o ? $near2 : [[22.6394, 120.3022], [22.6877, 120.307]]; }, 'busPlan' => function ($a, $b) use (&$linked) { if ($linked !== null) { $linked[] = 1; } return []; }, 'journeys' => $give([trip('12:00', '13:40', 700)])] + $lake));
+plan(['from' => at(null, '日月潭'), 'to' => at(null, '佛光山'), 'only' => 'rail', 'time' => 540], env($both2 + ['stations' => stations(array_merge($lake['stations'], $FAR, $mid)),
+    'busReach' => function ($at, $o) use (&$linked, $mid) { $linked = $linked ?? []; return array_column(array_slice($mid, $o ? 0 : 2, 2), 'pos'); }, 'busPlan' => function ($a, $b) use (&$linked) { if ($linked !== null) { $linked[] = 1; } return []; }, 'journeys' => $give([trip('12:00', '13:40', 700)])] + $lake));
 same('多試：兩頭都是地標時合計最多兩站', count($linked), 2);
+
+same('多試：離另一端比地標還遠的車站不試（往反方向走）', in_array('TRA-3360', $try(true, $none, [$CHANGHUA['pos']])[0], true), false);
+// 第一輪沒有班次、只接得上一頭，或多試的時候算不完
+$calls = 0;
+$round = function (array $first, $second, array $o = [], array $q = []) use ($try, $late1, $near2, &$calls) {
+    $calls = 0;
+    return $try(true, [30 => $late1, 97 => $late1, 111 => ['*' => [[380, 380]]], 120 => $late1], $near2, $q, $o + ['journeys' => function ($v) use ($first, $second, &$calls) {
+        $calls++;
+        return in_array($v['from'], ['TRA-3436', 'THSR-1040'], true) ? $first : (is_array($second) ? $second : $second($v));
+    }]);
+};
+$go2 = trip('09:11', '10:33', 700, [['TRA-3300', 'TRA-WL', 'TRA-1000']]);
+$go1 = trip('05:11', '10:33', 700, [['TRA-3230', 'TRA-WL', 'TRA-1000']]);
+same('多試：第一輪一個方案都沒有時，有結果就採用（接得上、只有距離的都算）', [array_column($round([], [$go2])[1], 1), count($round([], [$go1])[1]) > 0], [[111], true]);
+$stopBy = function ($e) { return function () use ($e) { throw new $e('x'); }; };
+$slowOut = [trip('09:11', '10:33', 700, [['TRA-3436', 'TRA-WL', 'TRA-1000']])];
+foreach (['AppTimeout' => '時間到', 'AppMemoryLow' => '記憶體快用完'] as $e => $name) {
+    same('多試的時候' . $name . '：保留第一輪已經算好的', array_column($round($slowOut, $stopBy($e))[1], 1), [null]);
+    $got = '';
+    try {
+        $round([], $stopBy($e));
+    } catch (AppTimeout | AppMemoryLow $x) {
+        $got = get_class($x);
+    }
+    same('多試的時候' . $name . '、第一輪什麼都沒有：往外丟', $got, $e);
+}
 
 // ---------------------------------------------------------------- 跨日
 
@@ -419,6 +463,22 @@ same('跨日：公車方案', [$cross(['only' => 'bus', 'time' => 540], $ride), 
 
 $stopped = function ($f) { try { $f(); } catch (AppTimeout $e) { return true; } return false; };
 $none = [];
+$limit = ini_get('memory_limit');
+$low = function ($mb, $until) use ($limit) {
+    ini_set('memory_limit', $mb);
+    try {
+        appTick($until);
+        return false;
+    } catch (AppMemoryLow $e) {
+        return true;
+    } finally {
+        ini_set('memory_limit', $limit);
+    }
+};
+$fill = str_repeat('x', 60 * 1048576);
+$near85 = (int) ceil(memory_get_usage() / 1048576 / 0.9) . 'M';
+same('記憶體：快到上限就停；沒帶時間上限的查詢、主機不限制時不看', [$low($near85, INF), $low($near85, null), $low('-1', INF), $low('1G', INF)], [true, false, false, false]);
+unset($fill);
 same('逾時：班次查詢的迴圈裡會停', [$stopped(function () use (&$none) { appJourneysFromRoutes($none, [['legs' => []]], 0, false, 0, 1, 3, $n, null, microtime(true) - 1); }), $stopped(function () { appTick(null); appTick(microtime(true) + 60); })], [true, false]);
 
 // ---------------------------------------------------------------- 車站沒有座標
@@ -451,7 +511,7 @@ $http = function ($query, $case = 'params') {
     $out = explode("\n", trim((string) shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' --call ' . $case . ' ' . escapeshellarg($query))));
     $status = (int) array_pop($out);
     $d = json_decode(implode("\n", $out), true);
-    return [$status, $d['errorCode'] ?? null, $d['errorVars']['param'] ?? null];
+    return [$status, $d['errorCode'] ?? null, $d['errorVars']['param'] ?? null, $d['data'] ?? null];
 };
 $ends = 'from_lat=25&from_lon=121.5&to_place=' . urlencode('佛光山');
 foreach ([
@@ -461,10 +521,14 @@ foreach ([
     '縣市代碼' => ['&to_scope=ZZZ', [400, 40020, 'to_scope']], '座標和地點只能給一種' => ['&from_place=x', [400, 40020, 'from_place']], '座標超出範圍' => ['&from_lat=95', [400, 40020, 'from_lat']],
     '座標少一半' => ['&from_lon=', [400, 40020, 'from_lon']], '地點名稱太長' => ['&to_place=' . str_repeat('a', (int) APP_PLAN_NAME_MAX + 1), [400, 40020, 'to_place']],
 ] as $what => $x) {
-    same('參數：' . $what, $http($ends . $x[0]), $x[1]);
+    same('參數：' . $what, array_slice($http($ends . $x[0]), 0, 3), $x[1]);
 }
-same('參數：沒給起點、沒給終點', [$http('to_place=x'), $http('from_place=x')], [[400, 40021, 'from'], [400, 40021, 'to']]);
+same('參數：沒給起點、沒給終點', [array_slice($http('to_place=x'), 0, 3), array_slice($http('from_place=x'), 0, 3)], [[400, 40021, 'from'], [400, 40021, 'to']]);
 same('錯誤代碼：算太久', array_slice($http($ends, 'timeout'), 0, 2), [503, 50324]);
+foreach (['memoryLow' => '快到上限就停', 'memory' => '來不及檢查就用完（PHP 直接結束程式）'] as $case => $name) {
+    $r = $http('from_lat=25&from_lon=121.5&to_lat=24&to_lon=121', $case);
+    same('記憶體：' . $name . '，回查不到', [$r[0], $r[1], $r[3]], [200, null, appPlanNone()]);
+}
 same('錯誤代碼：資料查不成、一個方案都沒有', array_slice($http('from_lat=25&from_lon=121.5&to_lat=24&to_lon=121', 'down'), 0, 2), [503, 50323]);
 same('錯誤代碼：同一 IP 前一個還沒算完', array_slice($http($ends, 'busy'), 0, 2), (int) QUERY_PLAN_IP_RUNNING > 0 ? [429, 42905] : [200, null]);
 

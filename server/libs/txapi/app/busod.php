@@ -323,8 +323,12 @@ function appBusOdLegs(array $E, $from, $until = null)
                     WHERE b.stop_uid IN (' . $ph . ') AND (b.boarding IS NULL OR b.boarding <> 1)
                     ORDER BY b.subroute_uid, b.direction, b.variant, b.seq, a.seq';
         }
-        appTick($until);
-        foreach ($db->all($sql, $chunk) as $r) {
+        // 站多的地方一次有好幾萬列：邊讀邊看時間和記憶體，不等全部讀進來
+        $i = 0;
+        foreach ($db->run($sql, $chunk) as $r) {
+            if ($i++ % 200 === 0) {
+                appTick($until);
+            }
             $k = $r['sub'] . '|' . $r['dir'] . '|' . $r['var'] . '|' . $r['euid'] . '|' . $r['eseq'];
             if (!isset($legs[$k])) {
                 $legs[$k] = ['sub' => $r['sub'], 'dir' => (int) $r['dir'], 'var' => (int) $r['var'], 'end' => $r['euid'], 'eseq' => (int) $r['eseq'], 'stops' => []];

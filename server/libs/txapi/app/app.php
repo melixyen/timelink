@@ -62,12 +62,33 @@ class AppTimeout extends RuntimeException
 {
 }
 
-/** 查詢的迴圈裡用：超過 $until（microtime 的秒數，null＝不限制）就丟 AppTimeout 停下來 */
+/** 記憶體快用完了（appTick） */
+class AppMemoryLow extends RuntimeException
+{
+}
+
+/** 查詢的迴圈裡用：超過 $until（microtime 的秒數，INF＝不限時間）丟 AppTimeout、記憶體快用完丟 AppMemoryLow 停下來。null＝都不檢查 */
 function appTick($until)
 {
-    if ($until !== null && microtime(true) > $until) {
+    if ($until === null) {
+        return;
+    }
+    if (microtime(true) > $until) {
         throw new AppTimeout('timeout');
     }
+    $max = appMemoryMax();
+    if ($max > 0 && memory_get_usage() > $max) {
+        throw new AppMemoryLow('記憶體用了 ' . intdiv(memory_get_usage(), 1048576) . ' MB，超過上限 ' . ini_get('memory_limit') . ' 的 ' . (int) APP_PLAN_MEMORY_PERCENT . '%');
+    }
+}
+
+/** 記憶體用到多少位元組就停：memory_limit 的 APP_PLAN_MEMORY_PERCENT%；主機不限制（-1）或設定是 0 時回 0 */
+function appMemoryMax()
+{
+    if (!preg_match('/^(\d+)\s*([KMG]?)/i', (string) ini_get('memory_limit'), $m)) {
+        return 0;
+    }
+    return (int) ($m[1] * ['' => 1, 'K' => 1024, 'M' => 1048576, 'G' => 1073741824][strtoupper($m[2])] * (int) APP_PLAN_MEMORY_PERCENT / 100);
 }
 
 /**
@@ -155,6 +176,13 @@ function appDataUpdatedAt(?SqliteDao $db = null, $t = null)
  */
 function appSend($data, array $meta = [])
 {
+    appWrite($data, $meta);
+    exit;
+}
+
+/** appSend 的輸出，不結束程式（程式結束時的收尾函式裡用：那裡 exit 會讓後面的收尾都不執行） */
+function appWrite($data, array $meta = [])
+{
     $ctx = appContext();
     $public = strpos($ctx['action'], 'public_') === 0;
     appHeaders($public);
@@ -170,14 +198,13 @@ function appSend($data, array $meta = [])
         $inm = trim((string) ($_SERVER['HTTP_IF_NONE_MATCH'] ?? ''));
         if ($inm !== '' && in_array($etag, array_map('trim', explode(',', $inm)), true)) {
             http_response_code(304);
-            exit;
+            return;
         }
     } else {
         header('Cache-Control: no-store');
     }
     http_response_code(200);
     echo $body;
-    exit;
 }
 
 /** 錯誤回應（errors.php 的代碼）；加上客端共用標頭 */

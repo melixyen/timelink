@@ -294,11 +294,11 @@
             "default": 12,
             "desc": "app_trip/plan 最多算幾秒（找地標、接駁公車、班次都算）：超過就停下來，回 HTTP 503（錯誤代碼 50324），不回算到一半的方案。查資料前與班次、公車查詢的迴圈裡都會檢查。0＝不限制"
         },
-        "APP_PLAN_MEMORY_MB": {
+        "APP_PLAN_MEMORY_PERCENT": {
             "group": "方案查詢",
             "level": "public",
-            "default": 256,
-            "desc": "app_trip/plan：主機的 PHP 記憶體上限（memory_limit）低於這個數值（MB）時，這支 API 調高到這裡；第一次算的路線加上公車資料可能超過 128 MB。0＝不調"
+            "default": 85,
+            "desc": "app_trip/plan 用到主機 PHP 記憶體上限（memory_limit）的百分之幾就停下來，當成沒有方案；多試車站時才超過的，照列已經算好的方案。不會調高主機的上限。0＝不檢查"
         },
         "APP_PLAN_WALK_MPM": {
             "group": "方案查詢",
