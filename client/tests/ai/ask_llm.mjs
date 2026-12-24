@@ -7,13 +7,13 @@
  *   --jobs=4        同時幾題（預設 4）
  *   --repeat=1      每題問幾次（LLM 每次回答不一定相同）
  *   --save=檔案     把每題的原始回應與結果存成 JSON
- * 怎麼連看後端的設定 AI_CHAT_DIRECT，和網頁一樣：true＝從 init 拿加密的金鑰、直接呼叫聊天機器人服務；false＝經過 /txapi/app_ai/chat。
+ * 怎麼連看後端的設定 AI_CHAT_DIRECT，和網頁一樣：true＝每題換一張短效 token、直接呼叫聊天機器人服務；false＝經過 /txapi/app_ai/chat。
  * 要經過 HTTP 代理才能對外時，加上環境變數 NODE_USE_ENV_PROXY=1
  * 會用到 LLM 的額度，不放進 npm test；改了提示文件、指令表或解析程式後跑一次。結束碼：有題目不符合時 1
  */
 import { writeFileSync } from 'node:fs'
 import { createAiClient } from '@/ai/client'
-import { newSeal } from '@/ai/direct'
+import { fetchToken } from '@/ai/direct'
 import { normalizeSteps } from '@/ai/steps'
 import { planHref, planStep } from '@/ai/plan'
 import { findStation, formatPosition, positionInText, systemCodes } from '@/ai/resolve'
@@ -44,14 +44,13 @@ const stations = (await api('public_station/list')).stations
 
 /** 同時問好幾題：每題用自己的連線，提示文件共用一份 */
 async function connect() {
-  const seal = newSeal()
-  const res = await fetch(`${BASE}/txapi/public_info/init?${new URLSearchParams(seal)}`, { headers: HEAD })
+  const res = await fetch(`${BASE}/txapi/public_info/init`, { headers: HEAD })
   const { Ai: info, transports } = (await res.json()).data
   if (!info) throw new Error('後端沒有啟用 AI 助理')
-  if (info.Direct) info.Direct.Seal = seal
   const client = createAiClient(info, {
     hasBus: () => transports.some((x) => x.Transport === 'bus'),
     loadPrompt: async () => ({ data: await api(info.Direct.Prompt.split('/txapi/')[1]) }),
+    loadToken: (signal) => fetchToken(`${BASE}${info.Direct.Token}`, { signal, headers: HEAD }),
     chatUrl: `${BASE}${info.Chat}`,
     headers: HEAD,
   })

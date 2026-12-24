@@ -293,8 +293,7 @@ function appPublicLineDetail()
 function actionPublicInfo()
 {
     appDispatch('public_info', [
-        'init'     => ['appPublicInfoInit', '前端啟動用：已開放且資料庫可用的運具（核心運具一律列出）；AI 助理有設定時帶 Ai。屬於設定類，不快取（no-store），開關一變立即反映',
-                       ['f' => '瀏覽器特徵的 16 進位字串（選填，AI 助理用）', 't' => '時間的 16 進位字串（選填，AI 助理用）'],
+        'init'     => ['appPublicInfoInit', '前端啟動用：已開放且資料庫可用的運具（核心運具一律列出）；AI 助理有設定時帶 Ai。屬於設定類，不快取（no-store），開關一變立即反映', [],
                        txapiUrl('public_info', 'init')],
         'ai_prompt' => ['appPublicInfoAiPrompt', 'AI 助理的提示文件：角色、文件（指令表、網站說明、車站名稱表）、輸出格式。前端直接呼叫聊天機器人服務時用', [],
                        txapiUrl('public_info', 'ai_prompt')],

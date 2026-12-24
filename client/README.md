@@ -225,7 +225,7 @@ cp .env .env.local   # 本機想覆蓋時另存 .env.local（.env.local 不進�
 | 時刻表轉乘方案 | `GET /txapi/app_trip/journeys?from=&to=&week=&start=&end=&by=&sort=&extra=&limit=` |
 | 一次查完的方案（AI 助理的方案卡片；失敗不自動重試） | `GET /txapi/app_trip/plan?from=&to=&to_place=&date=&time=&by=&only=&prefer=&max_transfers=` |
 | 列車停靠站與時刻（停靠站視窗） | `GET /txapi/app_train/stops?train=<RunCode>&week=&pass=1` |
-| AI 助理（直接呼叫聊天機器人服務；網址、加密的金鑰由 `public_info/init` 的 `Ai.Direct` 給） | `GET /txapi/public_info/ai_prompt`、服務的 `convert_to_json` |
+| AI 助理（直接呼叫聊天機器人服務；網址由 `public_info/init` 的 `Ai.Direct` 給，每次送出前換一張短效 token） | `GET /txapi/public_info/ai_prompt`、`POST /txapi/app_ai/token`、服務的 `convert_to_json` |
 | AI 助理（後端設定成由本站轉發時，SSE） | `GET /txapi/app_ai/hello`、`POST /txapi/app_ai/chat` |
 
 查詢限制（後端限制）：同一 IP 每分鐘 60 次、每小時 1000 次；查詢時段最長 3 小時。
@@ -253,7 +253,7 @@ client/
 │  │  ├─ publicLine.js      路線清單與路線站序（載入一次共用、站序有快取）
 │  │  └─ search.js         查詢條件與查詢結果（Pinia）
 │  │  └─ assistant.js      AI 助理：連線、對話紀錄、執行操作指令
-│  ├─ ai/                  AI 助理的純函式：steps（檢查 LLM 的指令）→ plan（換成網址與表單值）、resolve（名稱→代碼）、state（目前畫面→文字）、context（組給 LLM 的情境）、direct（解金鑰）、sse、client
+│  ├─ ai/                  AI 助理的純函式：steps（檢查 LLM 的指令）→ plan（換成網址與表單值）、resolve（名稱→代碼）、state（目前畫面→文字）、context（組給 LLM 的情境）、direct（換 token、連線檢查）、sse、client
 │  ├─ vendor/              別的專案的程式：chang_json_sdk.js（MIT）
 │  ├─ components/
 │  │  ├─ ai/               AssistantDock（可拖動的圓球與視窗）、AssistantChat（對話）、useDrag

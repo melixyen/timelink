@@ -7,7 +7,6 @@
  */
 
 import { config } from '@/config'
-import { newSeal } from '@/ai/direct'
 import { toTaiNames } from '@/utils/tai'
 
 /** API 網址前綴（設定於 .env 的 VITE_TDX_BASE_URL；空字串＝同源 /txapi） */
@@ -110,13 +109,8 @@ async function request(path, params = {}, { retry = true } = {}) {
 }
 
 export const api = {
-  // 前端啟動資料：可用的運具（設定類，後端不快取）。帶兩段字串讓後端加密 AI 助理的金鑰，解開時要用同樣的（ai/direct.js）
-  init: async () => {
-    const seal = newSeal()
-    const res = await request('/txapi/public_info/init', seal)
-    if (res.data?.Ai?.Direct) res.data.Ai.Direct.Seal = seal
-    return res
-  },
+  // 前端啟動資料：可用的運具（設定類，後端不快取）
+  init: () => request('/txapi/public_info/init'),
   /** AI 助理由本站轉發時能不能用（path 是 init 的 Ai.Hello）：後端實際連過聊天機器人服務，成功才顯示圓球 */
   aiHello: (path) => request(path),
   /** AI 助理的提示文件（path 是 init 的 Ai.Direct.Prompt） */

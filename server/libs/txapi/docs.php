@@ -587,9 +587,9 @@ TRA-0950.TRA.local.TRA-1000.TRA.express.TRA-3300                                
 
 設定 `AI_CHAT_DIRECT` 決定由誰呼叫聊天機器人服務：
 
-- **`true`（預設）前端直接呼叫**：`public_info/init` 帶 `f`（瀏覽器特徵）與 `t`（時間）兩段 16 進位字串，`Ai.Direct` 就有 `Url`（服務網址）、`Key`（金鑰）、`Prompt`（提示文件的路徑 `public_info/ai_prompt`，可快取）。
-  `Key` 是 base64（IV 12 位元組＋密文＋驗證碼 16 位元組），以 SHA-256("f.t") 為金鑰的 AES-256-GCM；只是混淆，讓每次的字串都不同。沒帶這兩段字串或來源不符時沒有 `Ai`
-- **`false` 由本站轉發**：金鑰不送出，用下面兩支。`true` 時 `chat` 停用（50322）
+- **`true`（預設）前端直接呼叫**：`Ai.Direct` 有 `Url`（服務網址）、`Token`（`app_ai/token`）、`Prompt`（提示文件的路徑 `public_info/ai_prompt`，可快取）。
+  每次送出前 `POST` 到 `app_ai/token` 換一張短效的對話 token（`{"Token", "ExpiresIn"}`），以 `Authorization: Bearer` 送到服務；金鑰不送出。換不到時回 502（50220）
+- **`false` 由本站轉發**：用下面兩支。`true` 時 `chat` 停用、`false` 時 `token` 停用（50322）
 
 ```
 GET  https://{$host}/txapi/app_ai/hello    連得上聊天機器人服務時回 {"Ready": true}，否則 503（50322）；不會用到 LLM

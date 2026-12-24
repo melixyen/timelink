@@ -11,7 +11,7 @@ import { backToDraft, takeBatch } from '@/ai/queue'
 import { waitTurn } from '@/ai/wait'
 import { createAiClient } from '@/ai/client'
 import { contextText, HANS, HANT, langOf, replyOf, STATE_KEYS } from '@/ai/context'
-import { newSeal, openKey } from '@/ai/direct'
+import { fetchToken } from '@/ai/direct'
 import { api } from '@/api/txapi'
 import { config } from '@/config'
 import { doubtOf, planHref, planStep, railValues } from '@/ai/plan'
@@ -391,22 +391,6 @@ test('停止：中斷連線，之後還能再送', async () => {
 
 // ---------------------------------------------------------------- 直接連聊天機器人服務
 
-test('金鑰：和後端 aiSealKey 的加密對得上，兩段字串不同就解不開', async () => {
-  // 由 ai.php 的 aiSealKey('demo-secret-不是真的', f, t) 產生
-  const f = '6c696e7578'
-  const t = '19b50d1f000'
-  const sealed = 'hC87c5yMv/dzSohmt7XdciwJ0ej4sSH/7BYmsrvbA5Zvt/Cp39p5yrtQEdei/hEQU3Xqug=='
-  assert.equal(await openKey(sealed, { f, t }), 'demo-secret-不是真的')
-  await assert.rejects(openKey(sealed, { f, t: '19b50d1f001' }))
-})
-
-test('金鑰：init 帶的兩段字串後端收得下，每次不同', () => {
-  const a = newSeal(1766585000000)
-  assert.match(a.f, /^[0-9a-f]{2,512}$/)
-  assert.equal(a.t, (1766585000000).toString(16))
-  assert.notEqual(newSeal(1766585000001).t, a.t)
-})
-
 test('情境：台灣時間（和裝置時區無關）、畫面狀態、前面的對話、回話語言', () => {
   // UTC 12/23 16:30＝台灣 12/24 00:30
   const text = contextText('改成<b>下午</b>', { page: '軌道查詢', lang: 'zh-TW', rail_from: '台北', evil: 'x', results: ['1. 甲', 5], auto: false }, [{ role: 'user', text: '太舊' }, { role: 'user', text: '去台中' }, { role: 'assistant', text: '好' }], { now: new Date('2026-12-23T16:30:00Z'), hasBus: false, historyMax: 2 })
@@ -446,11 +430,19 @@ test('前後端兩份對照表相同（context.js、ai.php）', () => {
   assert.deepEqual(STATE_KEYS, [...php.match(/const AI_STATE_KEYS = \[([\s\S]*?)\];/)[1].matchAll(/'(\w+)'/g)].map((m) => m[1]))
 })
 
-test('直接連：金鑰只在標頭、內容和後端轉發時相同；LLM 瞬間失敗自動再試一次；停止後不再送', async () => {
+test('直接連：每次送出（包含再試）都換新 token、只在標頭；內容和後端轉發時相同；停止時換 token 也中斷，之後不再送', async () => {
   const old = globalThis.fetch
   const calls = []
   let answers = []
-  globalThis.fetch = async (url, { headers, body, signal }) => {
+  let tokens = 0
+  let slow = false // 換 token 很慢：停在那裡等中斷
+  let cut = 0
+  globalThis.fetch = async (url, { method, headers, body, signal }) => {
+    if (url.endsWith('/txapi/app_ai/token')) {
+      assert.equal(method, 'POST')
+      if (slow) return new Promise((_, no) => signal.addEventListener('abort', () => (cut++, no(signal.reason))))
+      return Response.json({ ok: true, data: { Token: `cs1.${++tokens}`, ExpiresIn: 30 } })
+    }
     const b = JSON.parse(body)
     calls.push({ url, headers, body: b })
     if (!b.prompt_chat) return Response.json({ success: false, errcode: 5010, errmsg: 'missing' })
@@ -462,8 +454,7 @@ test('直接連：金鑰只在標頭、內容和後端轉發時相同；LLM 瞬�
   const down = { success: false, errcode: 5008, errmsg: 'LLM error' }
   let loads = 0
   try {
-    const Seal = { f: '6c696e7578', t: '19b50d1f000' }
-    const Direct = { Url: 'https://chat.example.com/api.php', Prompt: '/p', Seal, Key: 'hC87c5yMv/dzSohmt7XdciwJ0ej4sSH/7BYmsrvbA5Zvt/Cp39p5yrtQEdei/hEQU3Xqug==' }
+    const Direct = { Url: 'https://chat.example.com/api.php', Prompt: '/p', Token: '/txapi/app_ai/token' }
     const c = createAiClient({ Direct, TimeoutSeconds: 60, HistoryMax: 8 }, { loadPrompt: async () => (loads++, { data: { Role: '角色', Document: '文件', Schema: '{}' } }) })
     assert.equal(await c.hello(), true)
     answers = [ok]
@@ -471,12 +462,16 @@ test('直接連：金鑰只在標頭、內容和後端轉發時相同；LLM 瞬�
     assert.deepEqual(r, { reply: '好', needMore: false, data: ok.data })
     const { url, headers, body } = calls.at(-1)
     assert.equal(url, 'https://chat.example.com/api.php?action=convert_to_json')
-    assert.equal(headers.Authorization, `Bearer ${await openKey(Direct.Key, Seal)}`)
+    // hello 用第一張、這一句用第二張；內容裡沒有 token
+    assert.deepEqual(calls.map((x) => x.headers.Authorization), ['Bearer cs1.1', 'Bearer cs1.2'])
+    assert.equal(headers.Authorization, 'Bearer cs1.2')
+    assert.ok(!JSON.stringify(body).includes('cs1.'))
     assert.deepEqual(Object.keys(body), ['prompt_chat', 'prompt_json', 'role', 'document', 'prompt_next_chat', 'bypass_bot_data', 'disable_memory', 'readonly'])
     assert.ok(body.bypass_bot_data && body.disable_memory && body.readonly)
 
     answers = [down, ok]
     assert.equal((await c.send('再一次', {}, [])).reply, '好')
+    assert.deepEqual(calls.slice(-2).map((x) => x.headers.Authorization), ['Bearer cs1.3', 'Bearer cs1.4'])
     answers = [{ success: false, errcode: 5010, errmsg: 'x' }]
     await assert.rejects(c.send('別種錯誤不重試', {}, []), (e) => e.code === 50220)
     assert.equal(loads, 1)
@@ -493,6 +488,29 @@ test('直接連：金鑰只在標頭、內容和後端轉發時相同；LLM 瞬�
       assert.equal(next.reply, '好')
       assert.deepEqual(calls.slice(n).map((x) => x.body.prompt_chat), ['下一句'])
     }
+
+    // 換 token 時按停止：立刻中斷，沒有送出對話
+    slow = true
+    const n = calls.length
+    const stopped = assert.rejects(c.send('換票中', {}, []))
+    await new Promise((go) => setTimeout(go, 30))
+    c.stop()
+    await stopped
+    assert.equal(cut, 1)
+    assert.equal(calls.length, n)
+    slow = false
+    answers = [ok]
+    assert.equal((await c.send('又可以了', {}, [])).reply, '好')
+  } finally {
+    globalThis.fetch = old
+  }
+})
+
+test('換 token 失敗時說明原因，不送出對話', async () => {
+  const old = globalThis.fetch
+  globalThis.fetch = async () => Response.json({ ok: false, errorCode: 50220, errorMsg: '沒有回應' }, { status: 502 })
+  try {
+    await assert.rejects(fetchToken('/t'), /token HTTP 502 50220 沒有回應/)
   } finally {
     globalThis.fetch = old
   }

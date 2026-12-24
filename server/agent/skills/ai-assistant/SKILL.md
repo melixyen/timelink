@@ -24,16 +24,16 @@ AssistantChat → stores/assistant.js → ai/client.js（CHANG_JSON SDK）
 | | `true` 直接連（預設） | `false` 本站轉發 |
 | --- | --- | --- |
 | 誰呼叫聊天機器人服務 | 瀏覽器 | 本站的 PHP（`app_ai/hello`、`app_ai/chat`） |
-| 金鑰 | `init` 加密後給瀏覽器 | 不離開主機 |
+| 金鑰 | 不離開主機；每次送出前由 `app_ai/token` 換一張短效 token 給瀏覽器 | 不離開主機 |
 | 情境、語言判斷、整理回應 | `client/src/ai/context.js` | `ai.php` 的 `aiContextText()` 等，**兩份內容相同，改一邊要改另一邊** |
 | 提示文件 | `public_info/ai_prompt`（可快取，一個分頁抓一次） | 後端直接讀檔 |
 | 本站的次數限制 `QUERY_AI_CHAT_*` | 管不到 | 有效 |
 
 - 切換只改設定，重新整理網頁就生效；直接連時 `app_ai/chat` 回 50322
-- **金鑰的加密只是混淆**：前端呼叫 `init` 時帶 `f`（瀏覽器特徵）與 `t`（時間）兩段 16 進位字串，後端用 SHA-256("f.t") 做 AES-256-GCM 加密（`aiSealKey`），前端用同樣兩段字串解開（`ai/direct.js`）。
-  每次 `init` 的字串都不同，不檢查時間；解法就在前端程式裡，看得懂的人拿得到金鑰，所以只能放 AI 助理專用的 bot secret
-- 直接連的條件：聊天機器人服務要允許跨網域呼叫（CORS，含 `Authorization` 標頭），網頁要用 https 或 localhost 開（瀏覽器只在這時提供解密功能）。不符合時圓球不出現
-- 沒有回應或圓球不出現時，原因寫在瀏覽器主控台（`[ai] hello`、`[ai] chat`：錯誤種類、HTTP 狀態、服務的錯誤碼）；本站轉發時寫在 PHP 的錯誤紀錄
+- **短效 token**：後端用 `AI_CHAT_SECRET` 向服務的 `issue_chat_token` 換（有效 `AI_TOKEN_SECONDS` 秒），前端每次送出都換新的（包含 LLM 失敗再試的那次、開網頁的連線檢查）。
+  服務只在請求開始時檢查，所以回答很久也不會中途失效；token 只能對話，不能改設定、讀紀錄。`app_ai/token` 只給本站的網頁，還沒有次數限制
+- 直接連的條件：聊天機器人服務要允許跨網域呼叫（CORS，含 `Authorization` 標頭）。不符合時圓球不出現
+- 沒有回應或圓球不出現時，原因寫在瀏覽器主控台（`[ai] hello`、`[ai] chat`：錯誤種類、HTTP 狀態、服務的錯誤碼）；換 token 失敗的詳細原因、本站轉發時的錯誤寫在 PHP 的錯誤紀錄
 - 開網頁時前端會先送一個缺欄位的請求確認連得上（不會用到 LLM），這一次也算在聊天機器人服務的請求次數裡
 
 ### 要改次數限制與上限時，改哪裡
@@ -128,7 +128,7 @@ AssistantChat → stores/assistant.js → ai/client.js（CHANG_JSON SDK）
 
 ## 測試
 
-- `cd client && npm test`：指令檢查、連線（解金鑰、情境、語言、重試、停止、SSE）、操作計畫（不連網路）
+- `cd client && npm test`：指令檢查、連線（換 token、情境、語言、重試、停止、SSE）、操作計畫（不連網路）
 - `cd server && php agent/skills/ai-assistant/scripts/plan_test.php`：挑方案的規則（假資料，不讀離線資料、不連網路）。改了 `plan.php` 就跑
 - 真的 LLM 來回：`TDX_BASE=<本機後端> TDX_PAT=<後臺 PAT> node --import ./tests/bus/_setup/register.mjs tests/ai/ask_llm.mjs`（在 `client/` 執行）。
   題目在 `client/tests/ai/questions.mjs`，每題寫明最後的網址、表單值或回話條件；`--only=r,b` 只跑部分、`--jobs=3` 同時幾題、`--save=檔案` 存原始回應。

@@ -2,8 +2,8 @@
 /**
  * AI 助理（前端聊天圓球）的後端。兩種連法，由設定 AI_CHAT_DIRECT 決定：
  *
- *   直接連（true，預設）：前端自己呼叫聊天機器人服務。public_info/init 給網址與加密過的金鑰（aiDirectInfo），
- *     public_info/ai_prompt 給提示文件，組情境、呼叫、整理回應都在前端（client/src/ai/direct.js、context.js）
+ *   直接連（true，預設）：前端自己呼叫聊天機器人服務。public_info/init 給網址，每次送出前由 app_ai/token 換一張
+ *     短效 token，public_info/ai_prompt 給提示文件，組情境、呼叫、整理回應都在前端（client/src/ai/direct.js、context.js）
  *   轉發（false）：前端呼叫 app_ai，由這裡組提示、加金鑰。直接連的時候 app_ai/chat 停用，程式留著，改設定就能切回來
  *
  *   app_ai/hello  連線檢查：設定齊全、聊天機器人服務連得上而且金鑰有效 → {"Ready": true}。不呼叫 LLM，結果暫存
@@ -11,7 +11,7 @@
  *
  * LLM 由 changbot 的 JSON 轉換 API（convert_to_json）提供；網址與 bot secret 只放在 custom/libs/config.json
  * （AI_CHAT_API_URL、AI_CHAT_SECRET）。public_info/init 只在設定齊全時帶 Ai，前端沒拿到就不顯示圓球。
- * 直接連時金鑰會到瀏覽器：加密只是混淆（每次 init 的字串都不同），解法就在前端程式裡，看得懂的人拿得到。
+ * 兩種連法金鑰都不離開主機；直接連時瀏覽器拿到的 token 只能對話，幾十秒就失效。
  *
  * 送給 LLM 的角色、網站說明、指令表、輸出格式在 prompt/ 底下，兩種連法用同一份。
  * aiContextText、aiLangText、aiLangOf、aiScriptOf、aiText、aiReply 在 client/src/ai/context.js 有同樣的一份，改一邊要改另一邊。
@@ -27,7 +27,8 @@
 const AI_PROMPT_DIR = __DIR__ . '/prompt';
 const AI_HELLO_FILE = TDX_CACHE_DIR . '/ai_hello.json';
 const AI_HELLO_FAIL_SECONDS = 30;       // 連線檢查失敗的結果最多保留幾秒
-const AI_HELLO_TIMEOUT = 8;             // 連線檢查最多等幾秒
+const AI_HELLO_TIMEOUT = 8;             // 連線檢查、換對話 token 最多等幾秒
+const AI_TOKEN_SECONDS = 30;            // 對話 token 的有效秒數（服務收 30～180）：只在請求開始時檢查，換到就馬上用，取最短
 const AI_PING_SECONDS = 1;              // 等 LLM 時每隔幾秒送一個註解行，讓中間的主機不會因為沒有資料而切斷；用戶按停止（斷線）也要送了才會發現，間隔越短停得越快
 const AI_ERRCODE_LLM = 5008;             // 聊天機器人服務：LLM 供應商呼叫失敗
 const AI_RETRY_SECONDS = 3;             // 上面這種失敗停幾秒再試一次
@@ -66,8 +67,8 @@ function aiDirect()
 }
 
 /**
- * public_info/init 的 Ai：前端初始化連線用的資訊；沒有設定好，或直接連但給不了金鑰時回 null（前端不顯示圓球）。
- * 直接連時多一個 Direct：Url（聊天機器人服務）、Key（加密過的金鑰）、Prompt（提示文件的路徑）
+ * public_info/init 的 Ai：前端初始化連線用的資訊；沒有設定好，或直接連但不是本站的網頁時回 null（前端不顯示圓球）。
+ * 直接連時多一個 Direct：Url（聊天機器人服務）、Token（換對話 token 的路徑）、Prompt（提示文件的路徑）
  */
 function aiInitInfo()
 {
@@ -78,25 +79,8 @@ function aiInitInfo()
         return aiInitBase();
     }
     // 和 app_ai 同一個條件：只給本站的網頁
-    $key = aiOriginOk() ? aiSealKey(trim((string) AI_CHAT_SECRET), $_GET['f'] ?? null, $_GET['t'] ?? null) : null;
-    return $key === null ? null : aiInitBase() + ['Direct' => [
-        'Url' => rtrim(trim((string) AI_CHAT_API_URL), '?'), 'Key' => $key, 'Prompt' => txapiUrl('public_info', 'ai_prompt')]];
-}
-
-/**
- * 把金鑰加密給前端：$f 是瀏覽器特徵、$t 是時間，都是前端在 init 帶來的 16 進位字串。
- * 用 SHA-256("$f.$t") 當 AES-256-GCM 的金鑰，回傳 base64(IV 12 位元組＋密文＋驗證碼 16 位元組)；前端用同樣兩段字串解開（client/src/ai/direct.js）。
- * 目的只是讓每次 init 看到的字串都不同，不檢查時間。字串不合規格或主機沒有 openssl 時回 null
- */
-function aiSealKey($secret, $f, $t)
-{
-    if (!is_string($f) || !is_string($t) || !preg_match('/^[0-9a-f]{2,1024}$/D', $f) || !preg_match('/^[0-9a-f]{1,16}$/D', $t) || !function_exists('openssl_encrypt')) {
-        return null;
-    }
-    $iv = random_bytes(12);
-    $tag = '';
-    $out = openssl_encrypt($secret, 'aes-256-gcm', hash('sha256', $f . '.' . $t, true), OPENSSL_RAW_DATA, $iv, $tag);
-    return $out === false ? null : base64_encode($iv . $out . $tag);
+    return !aiOriginOk() ? null : aiInitBase() + ['Direct' => [
+        'Url' => rtrim(trim((string) AI_CHAT_API_URL), '?'), 'Token' => txapiUrl('app_ai', 'token'), 'Prompt' => txapiUrl('public_info', 'ai_prompt')]];
 }
 
 /** 兩種連法都有的部分 */
@@ -114,6 +98,7 @@ function actionAppAi()
         'chat'  => ['appAiChat', 'AI 助理對話（POST JSON，SSE 回應）：回一段話與給前端執行的操作指令 steps。只提供本站的網頁使用',
                     ['message' => '用戶的一句話（必填）', 'state' => '目前畫面狀態（選填）', 'history' => '前幾則對話 [{role, text}]（選填）'],
                     txapiUrl('app_ai', 'chat')],
+        'token' => ['appAiToken', '前端直接連時，每次送出前換一張短效的對話 token（POST）。只提供本站的網頁使用', [], txapiUrl('app_ai', 'token')],
     ]);
 }
 
@@ -143,9 +128,9 @@ function aiGate()
 }
 
 /** 建立呼叫聊天機器人服務的 curl（POST JSON） */
-function aiCurl(array $payload, $timeout)
+function aiCurl(array $payload, $timeout, $action = 'convert_to_json')
 {
-    $ch = curl_init(rtrim(trim((string) AI_CHAT_API_URL), '?') . '?action=convert_to_json');
+    $ch = curl_init(rtrim(trim((string) AI_CHAT_API_URL), '?') . '?action=' . $action);
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_POST           => true,
@@ -195,6 +180,37 @@ function aiReady()
         @file_put_contents(AI_HELLO_FILE, json_encode(['key' => $key, 'at' => time(), 'ok' => $ok]), LOCK_EX);
     }
     return $ok;
+}
+
+// ================================================================
+// token
+
+/**
+ * POST app_ai/token：用金鑰向聊天機器人服務換一張短效 token 給前端（{"Token", "ExpiresIn"}），前端拿它直接送出一次對話。
+ * token 只能對話，不含金鑰；服務的原始回應不轉出
+ */
+function appAiToken()
+{
+    if (strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+        appFail(40501);
+    }
+    aiGate();
+    if (!aiDirect()) {
+        appFail(50322);   // 由本站轉發時不需要
+    }
+    $ch = aiCurl(['ttl' => AI_TOKEN_SECONDS], AI_HELLO_TIMEOUT, 'issue_chat_token');
+    $body = curl_exec($ch);
+    $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+    $err = $body === false ? curl_error($ch) : '';
+    curl_close($ch);
+    $j = json_decode((string) $body, true);
+    $token = is_array($j) && !empty($j['success']) && is_string($j['token'] ?? null) ? $j['token'] : '';
+    if ($status !== 200 || $token === '') {
+        error_log('[tdx-proxy] ai token: HTTP ' . $status . ' ' . $err . ' errcode=' . (is_array($j) ? ($j['errcode'] ?? $j['error_code'] ?? '-') : 'not json')
+            . ' ' . mb_substr(is_array($j) && is_string($j['errmsg'] ?? null) ? $j['errmsg'] : '', 0, 200));
+        appFail(50220);
+    }
+    appSend(['Token' => $token, 'ExpiresIn' => (int) ($j['expires_in'] ?? 0)]);
 }
 
 // ================================================================

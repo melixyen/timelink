@@ -727,7 +727,7 @@
             "group": "AI 助理",
             "level": "public",
             "default": true,
-            "desc": "true＝前端直接呼叫聊天機器人服務：金鑰加密後由 public_info/init 給瀏覽器（只是混淆，看得懂前端程式的人拿得到），聊天機器人服務要允許跨網域呼叫（CORS），本站的 AI 助理次數限制管不到。false＝由本站轉發（app_ai/chat），金鑰不離開主機"
+            "desc": "true＝前端直接呼叫聊天機器人服務：每次送出前由本站換一張短效的對話 token 給瀏覽器（app_ai/token），金鑰不離開主機；聊天機器人服務要允許跨網域呼叫（CORS），本站的 AI 助理次數限制管不到。false＝由本站轉發（app_ai/chat）"
         },
         "AI_CHAT_API_URL": {
             "group": "AI 助理",
