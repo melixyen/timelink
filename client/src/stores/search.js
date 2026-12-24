@@ -81,6 +81,8 @@ export const useSearchStore = defineStore('search', () => {
   const tags = ref({})
   const meta = ref(null)
   const loading = ref(false)
+  /** 第幾次查詢。查到一半又查別的、或清掉結果（reset）時加一，先前那次晚到的結果就不用 */
+  let runSeq = 0
   const error = ref('')
   /** 查詢失敗（後端回錯誤、連不上）的原因（各語言，apiErrorText）：結果區顯示「出現異常，請稍後再試」＋原因，不再同時顯示「找不到列車」 */
   const failure = ref('')
@@ -244,6 +246,8 @@ export const useSearchStore = defineStore('search', () => {
   }
 
   function reset() {
+    runSeq += 1
+    loading.value = false
     journeys.value = []
     picks.value = {}
     tags.value = {}
@@ -311,6 +315,7 @@ export const useSearchStore = defineStore('search', () => {
     }
   }
 
+  /** 回傳方案；失敗是 null；查到一半被新的查詢或 reset 取代是 false（呼叫的地方不要再動畫面與網址） */
   async function run() {
     if (!canSearch.value) {
       error.value = t('search.error.noStation')
@@ -318,6 +323,7 @@ export const useSearchStore = defineStore('search', () => {
     }
     // 起訖站或不搭的列車改了，原本指定的路由就不適用，回到一般查詢
     if (pickedRoutes.value.length && pickedFor !== routeKey()) pickedRoutes.value = []
+    const seq = ++runSeq
     loading.value = true
     error.value = ''
     failure.value = ''
@@ -352,6 +358,7 @@ export const useSearchStore = defineStore('search', () => {
     try {
       let res = await api.journeys(params)
       if (routed && !res.meta?.fixed) res = await fetchByRouteTrains(params)
+      if (seq !== runSeq) return false
       journeys.value = res.data?.journeys || []
       picks.value = res.data?.picks || {}
       tags.value = res.data?.tags || {}
@@ -359,13 +366,14 @@ export const useSearchStore = defineStore('search', () => {
       searched.value = true
       return journeys.value
     } catch (e) {
+      if (seq !== runSeq) return false
       failure.value = apiErrorText(e)
       journeys.value = []
       meta.value = null
       searched.value = true
       return null
     } finally {
-      loading.value = false
+      if (seq === runSeq) loading.value = false
     }
   }
 

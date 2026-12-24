@@ -13,7 +13,7 @@
  * 網址：查詢條件同第二版（m a b w time by startTime endTime r noe noh）；card、train 是畫面狀態，不觸發重新查詢
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { i18n, setLocale } from '@/i18n'
 import SearchForm from '@/components/SearchForm.vue'
@@ -107,17 +107,48 @@ function syncUrl(keepView = false, push = false) {
  */
 let resultPushed = false
 
+/**
+ * 查詢要等後端，等的時候用戶可能已經換頁：離開後不能再改網址，否則會被拉回這一頁。
+ * leaving：正在換到別頁（新頁面的 chunk 可能還在下載，這一頁還在畫面上），這時改網址會取消那次換頁；
+ * 換頁沒成功、留在這一頁時（載不到、取消）再補做 onStay
+ */
+let gone = false
+let leaving = false
+let onStay = null
+function settleLeave() {
+  leaving = false
+  const fn = onStay
+  onStay = null
+  if (fn && !gone && router.currentRoute.value.name === 'search') fn()
+}
+onBeforeRouteLeave(() => {
+  leaving = true
+})
+const offLeave = [router.afterEach(settleLeave), router.onError(settleLeave)]
+onBeforeUnmount(() => {
+  gone = true
+  offLeave.forEach((off) => off())
+})
+/** 查完要改網址、捲動畫面的事：還在這一頁才做 */
+function ifHere(fn) {
+  if (gone || router.currentRoute.value.name !== 'search') return
+  if (leaving) onStay = fn
+  else fn()
+}
+
 /** 查詢（表單的「尋找」、篩選的「套用」、換時間列共用） */
 async function doSearch(keepView = false) {
   // 少了起訖站時留著表單，錯誤訊息在表單裡
   if (search.canSearch) formOpen.value = false
   const fromStart = isMobile.value && keepView !== true && !route.query.a && !route.query.b
-  await search.run()
+  if ((await search.run()) === false) return
   rememberSearch()
-  const push = fromStart && search.searched
-  syncUrl(keepView === true, push)
-  if (push) resultPushed = true
-  afterSearch(keepView === true)
+  ifHere(() => {
+    const push = fromStart && search.searched
+    syncUrl(keepView === true, push)
+    if (push) resultPushed = true
+    afterSearch(keepView === true)
+  })
 }
 
 /* ---------- 常用路線、最近查詢（只存在這台裝置） ---------- */
@@ -162,9 +193,11 @@ function backToForm() {
 /** 以「選擇路由」視窗勾選的路由重新查詢（空陣列＝回到全部路由） */
 async function searchRoutes(codes, keepView = false) {
   formOpen.value = false
-  await search.searchWithRoutes(codes)
-  syncUrl(keepView === true)
-  afterSearch(keepView === true)
+  if ((await search.searchWithRoutes(codes)) === false) return
+  ifHere(() => {
+    syncUrl(keepView === true)
+    afterSearch(keepView === true)
+  })
 }
 
 /** 查出結果後：選中第 1 張（分享連結帶 card 時選那張）；1280 版面預設打開右側的路由圖表 */
@@ -495,6 +528,7 @@ async function applyQuery() {
 onMounted(async () => {
   // 公共資料只載入一次，之後切路由不再重新請求
   await stationStore.ensureLoaded().catch(() => {})
+  if (gone) return
   lineStore.ensureLoaded().catch(() => {})
   await applyQuery()
 })
