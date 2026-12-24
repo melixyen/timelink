@@ -371,7 +371,7 @@ client/
 ### AI 助理（`components/ai/`、`stores/assistant.js`）
 
 - `public_info/init` 有 `Ai` 才下載聊天元件，再呼叫 `app_ai/hello`，成功才出現圓球；後端沒設定、連不上時什麼都不顯示，其他功能不受影響
-- 圓球可以拖到任何地方（位置記在 `localStorage` 的 `timelink.ai.ball`），沒讀過的回覆顯示紅色數字與內容預覽；聊天室電腦是可拖動的視窗、手機占滿畫面，回覆動了網頁時手機自動縮回圓球；手機的返回鍵只關聊天室
+- 圓球可以拖到任何地方（位置記在 `localStorage` 的 `timelink.ai.ball`），沒讀過的回覆顯示紅色數字與內容預覽；聊天室是從圓球長出來的懸浮彈窗（電腦貼著離圓球最近的螢幕角落、可以拖標題列移動；手機四周留 10px 遮罩，點遮罩或收合鈕變回圓球），回覆動了網頁時手機自動縮回圓球；聊天室和網址、瀏覽紀錄無關，返回鍵照平常換頁（聊天室開著時頁面退一頁，聊天室保持開著）
 - 對話只存在 `sessionStorage`（`timelink.ai.chat`）
 - LLM 回的 `data.steps` 先經過 `ai/steps.js` 檢查（不認得的一律丟掉），`ai/plan.js` 換成網址、表單值；網址的寫法變了要一起改。指令表與測試方式見 `server/agent/skills/ai-assistant/SKILL.md`
 

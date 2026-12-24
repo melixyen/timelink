@@ -65,7 +65,7 @@ export const useAssistantStore = defineStore('assistant', () => {
   const draft = ref('')
   /** 請用戶注意的地方（元件負責捲過去並閃一下）：{ target: 'railForm', n } */
   const highlight = ref(null)
-  /** 這一則回覆動了網頁：手機的聊天室蓋住整個畫面，元件看到它變了就縮回圓球讓用戶看結果；
+  /** 這一則回覆動了網頁：手機的懸浮彈窗幾乎遮住整個網頁（四周只留 10px），元件看到它變了就縮回圓球讓用戶看結果；
    *  stay：用戶還在打字、或還有話等著送出，先不要縮 */
   const acted = ref({ n: 0, stay: false })
   const maxLength = computed(() => Number(info.value?.MessageMax) || 300)
