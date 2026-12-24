@@ -12,6 +12,32 @@ foreach (['config.php', 'http.php', 'sqlite.php', 'tdx.php', 'proxy.php', 'ratel
     require $root . '/libs/' . $l;
 }
 
+// 子程序：把 API 真的跑一次，印出「HTTP 狀態碼 回應」（回錯誤時程式會直接結束，不能在同一個程序裡測）
+if (($argv[1] ?? '') === '--call') {
+    list(, , $case, $query) = $argv;
+    parse_str($query, $_GET);
+    $_SERVER['REMOTE_ADDR'] = '203.0.113.' . getmypid() % 250;
+    register_shutdown_function(function () {
+        echo "\n", http_response_code() ?: 200;
+    });
+    $env = ['stations' => [], 'max' => 10000, 'bus' => true, 'now' => new DateTime('now'), 'until' => $case === 'timeout' ? 1.0 : null,
+            'stops' => function () { throw new RuntimeException('down'); }, 'nearest' => function () { throw new RuntimeException('down'); }];
+    if ($case === 'busy') {
+        $hold = queryRunSlot('plan', 1);
+        for ($i = 1; $i < (int) QUERY_PLAN_IP_RUNNING; $i++) {
+            $more[] = queryRunSlot('plan', $i + 1);
+        }
+        appTripPlan();
+    } elseif ($case === 'params') {
+        appPlanParams();
+        echo '{}';
+    } else {
+        ini_set('error_log', '/dev/null');
+        echo json_encode(appPlanAnswer(appPlanParams(), $env));
+    }
+    exit;
+}
+
 $fail = 0;
 $count = 0;
 function same($what, $got, $want)
@@ -305,7 +331,9 @@ same('首班車：從地標出發時，接得上頭一班公車的才算', [$ask
 $d = $from([50 => ['*' => [[600, 600]]]], [trip('10:55', '12:30', 1460, $thsr)], ['by' => 'arr', 'time' => 780]);
 same('要幾點前到：從火車往前找最晚的公車', [$asked, $d['Cards'][0]['Start']['Minutes']], [['13:00'], 55]);
 $d = $from([50 => ['*' => [[700, 700]]]], [trip('10:55', '12:30', 1460, $thsr)], ['by' => 'arr', 'time' => 780]);
-same('要幾點前到：公車趕不上那班火車時不當成接得到', $d['Cards'][0]['Start']['Bus'] ?? null, null);
+same('要幾點前到：公車都趕不上那班火車時不列', [$d['Cards'], $d['Reason']], [[], 'noPlan']);
+$d = $from([50 => ['*' => [[600, 600]]]], [trip('10:40', '12:00', 1460, $thsr), trip('10:55', '12:30', 1460, $thsr)], ['by' => 'arr', 'time' => 780]);
+same('起點是地標：火車 10:40 開、公車 10:50 才到，只列趕得上的那班', array_column(array_column($d['Cards'], 'Journey'), 'DepartureTime'), ['10:55']);
 $to = function (array $table, array $trips, array $q) use ($runs, $temple, &$asked) {
     $asked = [];
     return plan($q + ['to' => at(null, '佛光山'), 'only' => 'hsr', 'by' => 'arr'], env(['busPlan' => function ($a) { return $a[0] === 22.6874 ? [busTrip(50, 0)] : []; }, 'busRuns' => $runs($table),
@@ -350,6 +378,30 @@ $c = queryRunSlot('plan_test', 1);
 same('同時：同一 IP 第二個要等，別的 IP 不受影響，0＝不限制', [is_resource($a), $b, is_resource($c), queryRunSlot('plan_test', 0)], [true, false, true, null]);
 preg_match_all('/\b(?:APP|QUERY)_PLAN_[A-Z_]+/', file_get_contents($root . '/libs/txapi/app/plan.php'), $m);
 same('設定：plan.php 用到的數值都在 config.json', array_values(array_diff(array_unique($m[0]), array_keys(configItems()), ['APP_PLAN_FIRST', 'APP_PLAN_LAST'])), []);
+
+// ---------------------------------------------------------------- HTTP 層：參數檢查與錯誤代碼
+
+/** 跑一次 API → [HTTP 狀態碼, errorCode, 出錯的參數]；沒有錯誤時是 [200, null, null] */
+$http = function ($query, $case = 'params') {
+    $out = explode("\n", trim((string) shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' --call ' . $case . ' ' . escapeshellarg($query))));
+    $status = (int) array_pop($out);
+    $d = json_decode(implode("\n", $out), true);
+    return [$status, $d['errorCode'] ?? null, $d['errorVars']['param'] ?? null];
+};
+$ends = 'from_lat=25&from_lon=121.5&to_place=' . urlencode('佛光山');
+foreach ([
+    '正確的' => ['', [200, null, null]], '時刻 now、first、last' => ['&time=last&date=2026-12-25&by=arr&only=hsr&prefer=cheapest&max_transfers=0', [200, null, null]],
+    '時刻格式' => ['&time=25:00', [400, 40020, 'time']], '日期不存在' => ['&date=2026-02-30', [400, 40020, 'date']], 'by' => ['&by=x', [400, 40020, 'by']], 'only' => ['&only=ship', [400, 40020, 'only']],
+    'prefer' => ['&prefer=x', [400, 40020, 'prefer']], '轉乘次數' => ['&max_transfers=99', [400, 40020, 'max_transfers']], '只搭高鐵又不搭高鐵' => ['&only=hsr&no_hsr=1', [400, 40020, 'no_hsr']],
+    '縣市代碼' => ['&to_scope=ZZZ', [400, 40020, 'to_scope']], '座標和地點只能給一種' => ['&from_place=x', [400, 40020, 'from_place']], '座標超出範圍' => ['&from_lat=95', [400, 40020, 'from_lat']],
+    '座標少一半' => ['&from_lon=', [400, 40020, 'from_lon']], '地點名稱太長' => ['&to_place=' . str_repeat('a', (int) APP_PLAN_NAME_MAX + 1), [400, 40020, 'to_place']],
+] as $what => $x) {
+    same('參數：' . $what, $http($ends . $x[0]), $x[1]);
+}
+same('參數：沒給起點、沒給終點', [$http('to_place=x'), $http('from_place=x')], [[400, 40021, 'from'], [400, 40021, 'to']]);
+same('錯誤代碼：算太久', array_slice($http($ends, 'timeout'), 0, 2), [503, 50324]);
+same('錯誤代碼：資料查不成、一個方案都沒有', array_slice($http('from_lat=25&from_lon=121.5&to_lat=24&to_lon=121', 'down'), 0, 2), [503, 50323]);
+same('錯誤代碼：同一 IP 前一個還沒算完', array_slice($http($ends, 'busy'), 0, 2), (int) QUERY_PLAN_IP_RUNNING > 0 ? [429, 42905] : [200, null]);
 
 echo $count - $fail, ' 項通過、', $fail, " 項失敗\n";
 exit($fail ? 1 : 0);

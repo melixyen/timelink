@@ -45,15 +45,21 @@ function appTripPlan()
     if ($q['only'] === 'bus' && !$env['bus']) {
         appFail(50321, ['title' => TRANSPORTS['bus']['title']], ['transport' => 'bus']);
     }
+    $data = appPlanAnswer($q, $env);
+    appSend($data, ['max_meters' => $env['max'], 'seconds' => round(microtime(true) - $t0, 3)]);
+}
+
+/** 算方案；算太久、資料查不成時回各自的錯誤代碼 */
+function appPlanAnswer(array $q, array $env)
+{
     try {
-        $data = appPlanCompute($q, $env);
+        return appPlanCompute($q, $env);
     } catch (AppPlanTimeout $e) {
         appFail(50324, ['seconds' => (int) APP_PLAN_SECONDS]);
     } catch (AppPlanFailed $e) {
         error_log('[app_trip/plan] ' . $e->getPrevious());
         appFail(50323);
     }
-    appSend($data, ['max_meters' => $env['max'], 'seconds' => round(microtime(true) - $t0, 3)]);
 }
 
 /** 讀參數：['from' => 端點, 'to' => 端點, date, week, time, by, only, prefer, extra, max_transfers] */
@@ -907,6 +913,10 @@ function appPlanRail(array $runs, array $from, array $at, array $q, $guess, arra
             $dep = $back ? $asked - $wait - $ride : $asked + $wait;
             // 從地標出發：說了幾點出發，就搭那時候以後最早的公車，而且要在火車開車前到；否則從火車時刻往前找最晚的一班
             $go = $at['timed'] && !$back ? appPlanMeet($start, $at['minute'], false, $dep, $env) : appPlanMeet($start, $dep, true, null, $env);
+            // 有公車到車站，但沒有一班趕得上這班火車：不列
+            if (!$go[1]) {
+                continue;
+            }
             $end = appPlanMeet($goal, $dep + $ride, false, $at['timed'] && $back ? $at['minute'] : null, $env);
             $x = [$j, $go[0], $end[0]];
             // 前後接不起來的不列：到車站時火車已經開了，或下車後趕不上說好的時刻
@@ -916,7 +926,7 @@ function appPlanRail(array $runs, array $from, array $at, array $q, $guess, arra
             if ($q['max_transfers'] !== null && appPlanChanges($j) + appPlanLead($x[1])[1] + count($x[2]['bus']['routes'] ?? []) > $q['max_transfers']) {
                 continue;
             }
-            $ok = $go[1] && $end[1];
+            $ok = $end[1];
             $met = $met || $ok;
             $found[$i][] = [$ok, $x];
         }
