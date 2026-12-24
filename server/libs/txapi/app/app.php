@@ -23,6 +23,7 @@
  *   bus.php         公車（離線資料 sqlite/bus.sqlite）：public_bus_route、public_bus_stop；運具未開放回 50321
  *   busfare.php     公車票價：public_bus_fare（段次、起迄、計費站區間等計費模組的查詢）
  *   busod.php       公車起訖：public_bus_od（直達與一次轉乘，不看時刻）
+ *   ../ai/ai.php    AI 助理：app_ai（連線檢查、SSE 對話；提示文件在 ../ai/prompt/）
  */
 
 require_once __DIR__ . '/../names.php';   // 補充名稱 txapiName()
@@ -39,6 +40,8 @@ require_once __DIR__ . '/journey.php';
 require_once __DIR__ . '/line.php';
 require_once __DIR__ . '/fare.php';
 require_once __DIR__ . '/bus.php';
+require_once __DIR__ . '/plan.php';   // 一次查完的方案 app_trip/plan（鐵路＋公車）
+require_once __DIR__ . '/../ai/ai.php';   // AI 助理 app_ai
 
 /** 會員 token 的前綴（會員系統還沒做；後臺 PAT 是 ADMIN_PAT_PREFIX） */
 const APP_MEMBER_TOKEN_PREFIX = 'tlm_';
@@ -53,6 +56,41 @@ const APP_EXTRA_MAX = 3;
 
 /** 前端要讀得到的回應標頭（CORS） */
 const APP_EXPOSE_HEADERS = 'X-Auth, X-Tier, ETag, X-Query-Limit-Minute, X-Query-Remaining-Minute, X-Query-Limit-Hour, X-Query-Remaining-Hour, X-TDX-Credential';
+
+/** 超過呼叫端給的時間上限（appTick） */
+class AppTimeout extends RuntimeException
+{
+}
+
+/** 記憶體快用完了（appTick） */
+class AppMemoryLow extends RuntimeException
+{
+}
+
+/** 查詢的迴圈裡用：超過 $until（microtime 的秒數，INF＝不限時間）丟 AppTimeout、記憶體快用完丟 AppMemoryLow 停下來。null＝都不檢查 */
+function appTick($until)
+{
+    if ($until === null) {
+        return;
+    }
+    if (microtime(true) > $until) {
+        throw new AppTimeout('timeout');
+    }
+    $max = appMemoryMax();
+    // 看向系統要的量（true）：PHP 判斷有沒有超過上限用的是這個
+    if ($max > 0 && memory_get_usage(true) > $max) {
+        throw new AppMemoryLow('記憶體用了 ' . intdiv(memory_get_usage(true), 1048576) . ' MB，超過上限 ' . ini_get('memory_limit') . ' 的 ' . (int) APP_PLAN_MEMORY_PERCENT . '%');
+    }
+}
+
+/** 記憶體用到多少位元組就停：memory_limit 的 APP_PLAN_MEMORY_PERCENT%；主機不限制（-1）或設定是 0 時回 0 */
+function appMemoryMax()
+{
+    if (!preg_match('/^(\d+)\s*([KMG]?)/i', (string) ini_get('memory_limit'), $m)) {
+        return 0;
+    }
+    return (int) ($m[1] * ['' => 1, 'K' => 1024, 'M' => 1048576, 'G' => 1073741824][strtoupper($m[2])] * (int) APP_PLAN_MEMORY_PERCENT / 100);
+}
 
 /**
  * 這次請求的身分：['tier' => guest|member|admin, 'auth' => none|invalid|member|admin]
@@ -139,6 +177,13 @@ function appDataUpdatedAt(?SqliteDao $db = null, $t = null)
  */
 function appSend($data, array $meta = [])
 {
+    appWrite($data, $meta);
+    exit;
+}
+
+/** appSend 的輸出，不結束程式（程式結束時的收尾函式裡用：那裡 exit 會讓後面的收尾都不執行） */
+function appWrite($data, array $meta = [])
+{
     $ctx = appContext();
     $public = strpos($ctx['action'], 'public_') === 0;
     appHeaders($public);
@@ -154,14 +199,13 @@ function appSend($data, array $meta = [])
         $inm = trim((string) ($_SERVER['HTTP_IF_NONE_MATCH'] ?? ''));
         if ($inm !== '' && in_array($etag, array_map('trim', explode(',', $inm)), true)) {
             http_response_code(304);
-            exit;
+            return;
         }
     } else {
         header('Cache-Control: no-store');
     }
     http_response_code(200);
     echo $body;
-    exit;
 }
 
 /** 錯誤回應（errors.php 的代碼）；加上客端共用標頭 */

@@ -140,6 +140,18 @@ class SqliteDao
         return $this->run($sql, $params)->fetchAll();
     }
 
+    /** 用一批代碼查所有列：SQL 的 {in} 換成問號清單，代碼去重複、分批（一批最多 500 個）查；代碼是空的就回空陣列 */
+    public function allIn($sql, array $ids)
+    {
+        $out = [];
+        foreach (array_chunk(array_values(array_unique($ids)), 500) as $chunk) {
+            foreach ($this->all(str_replace('{in}', implode(',', array_fill(0, count($chunk), '?')), $sql), $chunk) as $r) {
+                $out[] = $r;
+            }
+        }
+        return $out;
+    }
+
     /** 第一列；沒有資料回 null */
     public function row($sql, array $params = [])
     {

@@ -79,6 +79,19 @@ defineProps({
       <circle cx="12" cy="12" r="9" />
       <path d="M12 7v5l3 2" />
     </template>
+    <template v-else-if="name === 'chat'">
+      <path d="M5 4.5h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7l-4.5 3.5V17.5H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2z" />
+      <path stroke-width="2.6" d="M8 11h.01M12 11h.01M16 11h.01" />
+    </template>
+    <path v-else-if="name === 'send'" stroke-width="2.4" d="M12 20V5M5.5 11.5 12 5l6.5 6.5" />
+    <rect v-else-if="name === 'stop'" x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" />
+    <path v-else-if="name === 'trash'" d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13M10 11v5M14 11v5" />
+    <template v-else-if="name === 'locate'">
+      <circle cx="12" cy="12" r="6.5" />
+      <circle cx="12" cy="12" r="2" fill="currentColor" stroke="none" />
+      <path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3" />
+    </template>
+    <path v-else-if="name === 'min'" stroke-width="2.4" d="M5 18h14" />
     <path v-else-if="name === 'swap'" stroke-width="2.4" d="M7 4v16M3 8l4-4 4 4M17 20V4m4 12-4 4-4-4" />
     <path v-else-if="name === 'star' || name === 'starf'" :fill="name === 'starf' ? 'currentColor' : 'none'" stroke-width="2" d="m12 3.5 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z" />
     <template v-else-if="name === 'sliders'">

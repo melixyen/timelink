@@ -293,8 +293,10 @@ function appPublicLineDetail()
 function actionPublicInfo()
 {
     appDispatch('public_info', [
-        'init'     => ['appPublicInfoInit', '前端啟動用：已開放且資料庫可用的運具（核心運具一律列出）。屬於設定類，不快取（no-store），開關一變立即反映', [],
+        'init'     => ['appPublicInfoInit', '前端啟動用：已開放且資料庫可用的運具（核心運具一律列出）；AI 助理有設定時帶 Ai。屬於設定類，不快取（no-store），開關一變立即反映', [],
                        txapiUrl('public_info', 'init')],
+        'ai_prompt' => ['appPublicInfoAiPrompt', 'AI 助理的提示文件：角色、文件（指令表、網站說明、車站名稱表）、輸出格式。前端直接呼叫聊天機器人服務時用', [],
+                       txapiUrl('public_info', 'ai_prompt')],
         'systems'  => ['appPublicInfoSystems', '系統清單：營運單位、路線與車站數、時刻資料的性質、慢車／快車分類與排除用的 extra 位元', [],
                        txapiUrl('public_info', 'systems')],
         'calendar' => ['appPublicInfoCalendar', '營運日的定義、可查詢的日期寫法、各項離線資料的更新時間', [],
@@ -322,7 +324,9 @@ function appPublicInfoInit()
         }
         $list[] = ['Transport' => $t, 'Title' => $cfg['title'], 'Core' => $core, 'DataUpdatedAt' => appDataUpdatedAt(null, $t)];
     }
-    appSend(['transports' => $list]);
+    // Ai：AI 助理有設定（網址與金鑰都有填、沒關閉）才帶；沒有這一項時前端完全不顯示聊天圓球
+    $ai = aiInitInfo();
+    appSend(['transports' => $list] + ($ai ? ['Ai' => $ai] : []));
 }
 
 /** 系統的時刻資料性質 */

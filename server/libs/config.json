@@ -102,6 +102,30 @@
             "default": 1,
             "desc": "journeys full_search 同一 IP 在 QUERY_FULL_SEARCH_IP_SECONDS 秒的時間窗內最多執行幾次。0＝不限制"
         },
+        "QUERY_PLAN_IP_SECONDS": {
+            "group": "查詢限制",
+            "level": "public",
+            "default": 60,
+            "desc": "app_trip/plan（一次查完的方案查詢，AI 助理的方案卡片用）同一 IP 的時間窗秒數：時間窗內最多執行 QUERY_PLAN_IP_TIMES 次，超過回 HTTP 429（錯誤代碼 42904）；執行標記 REQUEST_APP_TRIP__PLAN_LIMIT_IP。每次另外算 1 次一般查詢。0＝不限制；後臺身分不受限"
+        },
+        "QUERY_PLAN_IP_TIMES": {
+            "group": "查詢限制",
+            "level": "public",
+            "default": 20,
+            "desc": "app_trip/plan 同一 IP 在 QUERY_PLAN_IP_SECONDS 秒的時間窗內最多執行幾次。0＝不限制"
+        },
+        "QUERY_PLAN_IP_RUNNING": {
+            "group": "查詢限制",
+            "level": "public",
+            "default": 1,
+            "desc": "app_trip/plan 同一 IP 同時最多算幾個；前一個還沒算完就再查時回 HTTP 429（錯誤代碼 42905，附 Retry-After）。0＝不限制；後臺身分不受限"
+        },
+        "QUERY_PLAN_RETRY_SECONDS": {
+            "group": "查詢限制",
+            "level": "public",
+            "default": 3,
+            "desc": "app_trip/plan 回 42905（前一個還沒算完）時，請對方過幾秒再試"
+        },
         "QUERY_MIRROR_IP_SECONDS": {
             "group": "查詢限制",
             "level": "public",
@@ -257,6 +281,174 @@
             "level": "public",
             "default": 1000,
             "desc": "public_bus_stop/nearby 的 radius 上限（公尺）"
+        },
+        "APP_NEAREST_MAX_METERS": {
+            "group": "查詢限制",
+            "level": "public",
+            "default": 10000,
+            "desc": "用座標找最近的車站、站牌時，直線距離最遠幾公尺：public_bus_stop/nearest 與 AI 助理的方案（public_info/init 的 Ai.NearestMax）都用這個，超過就當成附近沒有站"
+        },
+        "APP_PLAN_SECONDS": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 12,
+            "desc": "app_trip/plan 最多算幾秒（找地標、接駁公車、班次都算）：超過就停下來，回 HTTP 503（錯誤代碼 50324），不回算到一半的方案。查資料前與班次、公車查詢的迴圈裡都會檢查。0＝不限制"
+        },
+        "APP_PLAN_MEMORY_PERCENT": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 85,
+            "desc": "app_trip/plan 用到主機 PHP 記憶體上限（memory_limit）的百分之幾就停下來，當成沒有方案；多試車站時才超過的，照列已經算好的方案。不會調高主機的上限。0＝不檢查"
+        },
+        "APP_PLAN_WALK_MPM": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 75,
+            "desc": "app_trip/plan：走路的速度（公尺／分）"
+        },
+        "APP_PLAN_ROAD_PERCENT": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 130,
+            "desc": "app_trip/plan：直線距離換成實際走的路，是直線的百分之幾（130＝1.3 倍）"
+        },
+        "APP_PLAN_WALK_MAX": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 1500,
+            "desc": "app_trip/plan：直線距離幾公尺以內當成用走的；再遠就當成搭車或騎車過去"
+        },
+        "APP_PLAN_RIDE_MPM": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 330,
+            "desc": "app_trip/plan：走不到、又沒有公車資料時，搭車或騎車的速度（公尺／分）"
+        },
+        "APP_PLAN_RIDE_WAIT": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 5,
+            "desc": "app_trip/plan：同上，另外加幾分鐘等車"
+        },
+        "APP_PLAN_BUS_WAIT": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 10,
+            "desc": "app_trip/plan：公車只知道一段時間內有車（班距、首末班）或沒有班表時，每搭一次多算幾分鐘等車；班表有發車時刻的照時刻"
+        },
+        "APP_PLAN_TRAIN_MPM": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 4500,
+            "desc": "app_trip/plan：挑車站時還不知道火車幾點到，用這個速度（公尺／分，要比高鐵快）估最早幾點；之後還有公車的車站先留著，查了班次再對時刻"
+        },
+        "APP_PLAN_SAME_PLACE": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 300,
+            "desc": "app_trip/plan：幾公尺內的車站當成同一個地方（台北車站的台鐵、高鐵、捷運）"
+        },
+        "APP_PLAN_TIE": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 200,
+            "desc": "app_trip/plan：離起點差不多遠（最多差幾公尺）的車站依系統順序挑，台鐵、高鐵在捷運前面"
+        },
+        "APP_PLAN_RAIL_PLACES": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 2,
+            "desc": "app_trip/plan：從座標出發時，最近的幾個地方的車站各查一次；都不是台鐵、高鐵時再加一個最近的台鐵或高鐵站"
+        },
+        "APP_PLAN_THSR": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 2,
+            "desc": "app_trip/plan：起點或終點不是車站時，另外考慮幾個最近的高鐵站"
+        },
+        "APP_PLAN_MORE_STATIONS": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 2,
+            "desc": "app_trip/plan：地標最近的車站都接不上時，最多再試幾個公車開得到的車站（火車班次多的先）；起點、終點都是地標時兩頭合計。0＝不試"
+        },
+        "APP_PLAN_MORE_PERCENT": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 50,
+            "desc": "app_trip/plan：剩下的時間不到時間上限（APP_PLAN_SECONDS）的這個百分比時，不再試別的車站"
+        },
+        "APP_PLAN_JOURNEYS": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 10,
+            "desc": "app_trip/plan：每一組起訖查幾個班次方案來挑；公車方案也是"
+        },
+        "APP_PLAN_RAIL_CARDS": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 4,
+            "desc": "app_trip/plan：最多列幾個鐵路方案"
+        },
+        "APP_PLAN_BUS_CARDS": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 2,
+            "desc": "app_trip/plan：最多列幾個公車方案"
+        },
+        "APP_PLAN_BUS_HERE": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 500,
+            "desc": "app_trip/plan：站牌在幾公尺內就直接用座標查公車；目的地、車站旁邊的站牌也找這個範圍（公尺）"
+        },
+        "APP_PLAN_BUS_STOP": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 300,
+            "desc": "app_trip/plan：附近沒有站牌時改用最近的站牌，找它周圍幾公尺"
+        },
+        "APP_PLAN_PLACE_MERGE": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 300,
+            "desc": "app_trip/plan：找地標：同名的站位相距幾公尺內算同一個地點"
+        },
+        "APP_PLAN_PLACE_ZONE": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 1000,
+            "desc": "app_trip/plan：找地標：同名的地方有好幾處時，挑周圍幾公尺內站牌最多的那一帶"
+        },
+        "APP_PLAN_SAME_SPOT": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 600,
+            "desc": "app_trip/plan：地標離車站幾公尺內就不另外說明下車後怎麼接"
+        },
+        "APP_PLAN_STOPS": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 100,
+            "desc": "app_trip/plan：找地標：一次最多看幾個站位"
+        },
+        "APP_PLAN_STOPS_LOOSE": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 20,
+            "desc": "app_trip/plan：找地標：沒有名稱完全相同的站位時，只看前幾個"
+        },
+        "APP_PLAN_NAME_MAX": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 40,
+            "desc": "app_trip/plan：地標名稱最多幾個字"
+        },
+        "APP_PLAN_MORNING": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 480,
+            "desc": "app_trip/plan：指定了別的日子、沒說時刻時用幾點：當天 0 時起的分鐘數（480＝08:00）"
         },
         "APP_MAX_TRANSFERS_MAX": {
             "group": "查詢限制",
@@ -524,6 +716,78 @@
             "level": "public",
             "default": 30,
             "desc": "查 TDX 剩餘額度時，最近一次觀測比這個秒數新就不再額外探測"
+        },
+        "AI_CHAT_ENABLED": {
+            "group": "AI 助理",
+            "level": "public",
+            "default": true,
+            "desc": "是否提供 AI 助理（前端的聊天圓球，/txapi/app_ai）。AI_CHAT_API_URL 與 AI_CHAT_SECRET 都有填才會啟用；要暫時關掉時改成 false，不必清掉金鑰"
+        },
+        "AI_CHAT_DIRECT": {
+            "group": "AI 助理",
+            "level": "public",
+            "default": true,
+            "desc": "true＝前端直接呼叫聊天機器人服務：每次送出前由本站換一張短效的對話 token 給瀏覽器（app_ai/token），金鑰不離開主機；聊天機器人服務要允許跨網域呼叫（CORS），本站的 AI 助理次數限制管不到。false＝由本站轉發（app_ai/chat）"
+        },
+        "AI_CHAT_API_URL": {
+            "group": "AI 助理",
+            "level": "private",
+            "default": "",
+            "desc": "聊天機器人服務（changbot 的 JSON 轉換 API）的網址，不含 ?action=，例如 https://chat.example.com/api.php。空白＝不提供 AI 助理"
+        },
+        "AI_CHAT_SECRET": {
+            "group": "AI 助理",
+            "level": "secret",
+            "default": "",
+            "desc": "聊天機器人服務的 bot secret（以 Authorization: Bearer 送出）。空白＝不提供 AI 助理"
+        },
+        "AI_CHAT_TIMEOUT": {
+            "group": "AI 助理",
+            "level": "public",
+            "default": 60,
+            "desc": "一次對話最多等聊天機器人服務幾秒"
+        },
+        "AI_CHAT_HELLO_SECONDS": {
+            "group": "AI 助理",
+            "level": "public",
+            "default": 300,
+            "desc": "由本站轉發（AI_CHAT_DIRECT 是 false）時，連線檢查（app_ai/hello）成功的結果保留幾秒，期間不再向聊天機器人服務確認；失敗的結果只保留 30 秒以內"
+        },
+        "AI_CHAT_MESSAGE_MAX": {
+            "group": "AI 助理",
+            "level": "public",
+            "default": 300,
+            "desc": "用戶一句話最多幾個字"
+        },
+        "AI_CHAT_HISTORY_MAX": {
+            "group": "AI 助理",
+            "level": "public",
+            "default": 8,
+            "desc": "每次對話最多帶前面幾則訊息給聊天機器人參考（用戶與助理各算一則）"
+        },
+        "QUERY_AI_CHAT_IP_SECONDS": {
+            "group": "AI 助理",
+            "level": "public",
+            "default": 60,
+            "desc": "由本站轉發（AI_CHAT_DIRECT 是 false）時，AI 助理對話（app_ai/chat）同一 IP 的短時間窗秒數：時間窗內最多對話 QUERY_AI_CHAT_IP_TIMES 次。0＝不限制"
+        },
+        "QUERY_AI_CHAT_IP_TIMES": {
+            "group": "AI 助理",
+            "level": "public",
+            "default": 10,
+            "desc": "由本站轉發時，AI 助理同一 IP 在 QUERY_AI_CHAT_IP_SECONDS 秒內最多對話幾次。0＝不限制"
+        },
+        "QUERY_AI_CHAT_DAY_SECONDS": {
+            "group": "AI 助理",
+            "level": "public",
+            "default": 86400,
+            "desc": "由本站轉發時，AI 助理對話同一 IP 的長時間窗秒數（預設一天）：時間窗內最多對話 QUERY_AI_CHAT_DAY_TIMES 次。0＝不限制"
+        },
+        "QUERY_AI_CHAT_DAY_TIMES": {
+            "group": "AI 助理",
+            "level": "public",
+            "default": 1000,
+            "desc": "由本站轉發時，AI 助理同一 IP 在 QUERY_AI_CHAT_DAY_SECONDS 秒內最多對話幾次。0＝不限制"
         }
     }
 }

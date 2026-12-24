@@ -1,0 +1,249 @@
+#!/usr/bin/env node
+/**
+ * AI 助理的實測：每一題用前端同一份連線程式（ai/client.js）真的問 LLM，再用同一份程式解析指令、查站碼、算出網址與表單值，和 questions.mjs 的預期比對。
+ *
+ *   TDX_BASE=http://127.0.0.1:8098 [TDX_PAT=<後臺 PAT，不受次數限制>] node --import ./tests/bus/_setup/register.mjs tests/ai/ask_llm.mjs [選項]
+ *   --only=r01,b0   只跑代號符合開頭的題目
+ *   --jobs=4        同時幾題（預設 4）
+ *   --repeat=1      每題問幾次（LLM 每次回答不一定相同）
+ *   --save=檔案     把每題的原始回應與結果存成 JSON
+ * 怎麼連看後端的設定 AI_CHAT_DIRECT，和網頁一樣：true＝每題換一張短效 token、直接呼叫聊天機器人服務；false＝經過 /txapi/app_ai/chat。
+ * 要經過 HTTP 代理才能對外時，加上環境變數 NODE_USE_ENV_PROXY=1
+ * 會用到 LLM 的額度，不放進 npm test；改了提示文件、指令表或解析程式後跑一次。結束碼：有題目不符合時 1
+ */
+import { writeFileSync } from 'node:fs'
+import { createAiClient } from '@/ai/client'
+import { fetchToken } from '@/ai/direct'
+import { normalizeSteps } from '@/ai/steps'
+import { planHref, planStep } from '@/ai/plan'
+import { findStation, formatPosition, positionInText, systemCodes } from '@/ai/resolve'
+import { nextSlot } from '@/utils/nextSlot'
+import { QUESTIONS } from './questions.mjs'
+
+const args = Object.fromEntries(process.argv.slice(2).map((a) => a.replace(/^--/, '').split('=')))
+const BASE = (process.env.TDX_BASE || '').replace(/\/+$/, '')
+if (!BASE) {
+  console.error('要設定 TDX_BASE')
+  process.exit(2)
+}
+const HEAD = { Origin: process.env.AI_ORIGIN || 'http://localhost', ...(process.env.TDX_PAT ? { Authorization: `Bearer ${process.env.TDX_PAT}` } : {}) }
+
+const cache = new Map()
+function api(path, params) {
+  const url = `${BASE}/txapi/${path}?${new URLSearchParams(params || {})}`
+  if (!cache.has(url)) {
+    cache.set(url, fetch(url, { headers: HEAD }).then(async (r) => {
+      const j = await r.json()
+      if (!j.ok) throw new Error(`${path}: ${j.errorMsg}`)
+      return j.data
+    }))
+  }
+  return cache.get(url)
+}
+const stations = (await api('public_station/list')).stations
+
+/** 同時問好幾題：每題用自己的連線，提示文件共用一份 */
+async function connect() {
+  const res = await fetch(`${BASE}/txapi/public_info/init`, { headers: HEAD })
+  const { Ai: info, transports } = (await res.json()).data
+  if (!info) throw new Error('後端沒有啟用 AI 助理')
+  const client = createAiClient(info, {
+    hasBus: () => transports.some((x) => x.Transport === 'bus'),
+    loadPrompt: async () => ({ data: await api(info.Direct.Prompt.split('/txapi/')[1]) }),
+    loadToken: (signal) => fetchToken(`${BASE}${info.Direct.Token}`, { signal, headers: HEAD }),
+    chatUrl: `${BASE}${info.Chat}`,
+    headers: HEAD,
+  })
+  if (info.Direct && !(await client.hello())) throw new Error('聊天機器人服務連不上')
+  return client
+}
+
+/** '@台鐵/台北' → StationUID（系統裡站名完全相同的那一站） */
+function code(v) {
+  if (typeof v !== 'string' || !v.startsWith('@')) return v
+  const [sys, ...rest] = v.slice(1).split('/')
+  const name = rest.join('/')
+  const s = findStation(stations.filter((x) => systemCodes(sys).includes(x.System)), name)
+  if (!s) throw new Error(`題目的站名找不到：${v}`)
+  return s.StationUID
+}
+const matches = (want, got) => {
+  if (want === null) return got === undefined || got === ''
+  if (Array.isArray(want)) return want.some((w) => matches(w, got))
+  if (want instanceof RegExp) return want.test(String(got ?? ''))
+  return String(code(want)) === String(got ?? '')
+}
+
+/** 方案查詢打了幾次：一句話最多一次 */
+function envOf(ctx = {}, trips = { n: 0 }) {
+  const now = new Date()
+  const slot = nextSlot(now)
+  const form = { mode: 'traveler', from: 'TRA-1000', to: 'TRA-0960', week: slot.week, time: slot.time, start: '07:00', end: '09:00', by: 'dep', sort: 'arrival', extra: 0 }
+  for (const [k, v] of Object.entries(ctx.form || {})) form[k] = code(v)
+  return {
+    now, form, searched: !!ctx.searched, hasBus: true, maxRange: 180,
+    stations: async () => stations,
+    stationSearch: async (q) => (await api('public_station/search', { q, limit: 5 })).stations,
+    busRoutes: async (q) => (await api('public_bus_route/search', { q, limit: 100 })).Routes || [],
+    busStops: async (q) => (await api('public_bus_stop/search', { q, limit: 100 })).Groups || [],
+    busRoute: async (uid) => api('public_bus_route/detail', { route: uid }),
+    position: ctx.position ? { lat: ctx.position[0], lon: ctx.position[1] } : null,
+    nearestMax: 10000,
+    tripPlan: async (q) => (trips.n++, api('app_trip/plan', JSON.parse(JSON.stringify(q)))),
+  }
+}
+function stateOf(ctx, env) {
+  const extra = { ...(env.position && { position: `已取得（${formatPosition(env.position)}）` }), ...(ctx.plans && { plans: ctx.plans }), ...(ctx.auto && { auto: true }) }
+  const langs = { ...extra, lang: ctx.noLang ? undefined : ctx.lang || 'zh-TW', browser_lang: ctx.browser || 'zh-TW' }
+  // 還沒查過：表單上的起訖是預設站，不是用戶選的，不送（和 stores/assistant.js 一樣）
+  if (!ctx.searched) return { page: '軌道查詢', ...langs }
+  const name = (uid) => stations.find((s) => s.StationUID === uid)?.StationName?.Zh_tw
+  const d = new Date(env.now)
+  d.setDate(d.getDate() + ((((env.form.week - d.getDay()) % 7) + 7) % 7))
+  const ymd = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  return {
+    page: '軌道查詢', ...langs, rail_from: name(env.form.from), rail_to: name(env.form.to), rail_date: ymd, rail_time: env.form.time, rail_by: env.form.by,
+    results: ctx?.results || [],
+  }
+}
+
+let retried = 0
+async function ask(item, tries = 0) {
+  const ctx = { ...item.ctx }
+  const given = positionInText(item.q)
+  if (given) ctx.position = [given.lat, given.lon]
+  const trips = { n: 0 }
+  const env = { ...envOf(ctx, trips), text: item.q }
+  const started = Date.now()
+  const client = await connect()
+  let body
+  try {
+    const res = await client.send(item.q, stateOf(ctx, env), ctx.history || [])
+    body = { success: true, reply_chat: res.reply, data: res.data }
+  } catch (e) {
+    body = { success: false, errorCode: e.code, errorMsg: e.message, wait: Number(e.vars?.retry) || 0 }
+  }
+  const ms = Date.now() - started
+  // 聊天機器人服務本身暫時失敗（LLM 供應商限流）：不是答錯，停一下再問，最多兩次；次數最後會列出來
+  if (!body.success && [50220, 42906].includes(body.errorCode) && tries < 2) {
+    retried += 1
+    await new Promise((r) => setTimeout(r, Math.max(8000 * (tries + 1), body.wait * 1000)))
+    return ask(item, tries + 1)
+  }
+  if (!body.success) return { ms, bad: [`沒有回應：${body.errorCode} ${body.errorMsg || ''}`], body }
+  const steps = normalizeSteps(body.data)
+  const effects = []
+  let error = null
+  let choices = []
+  let need = null
+  let cards = []
+  let note = null
+  let options = []
+  for (const s of steps) {
+    const p = await planStep(s, env)
+    effects.push(...p.effects)
+    if (p.error) error = p.error
+    if (p.choices) choices = p.choices
+    if (p.ask?.key === 'locate') need = p.ask.step
+    if (p.cards) cards = p.cards
+    if (p.note) note = p.note
+    if (p.options) options = p.options
+  }
+  const out = { ms, body, trips: trips.n, steps, effects, error, choices, need, cards, note, options, href: planHref(effects) }
+  out.bad = check(item.expect, { q: item.q, ...out })
+  if (item.then) {
+    // 用戶按了按鈕：帶著剛才真的對話，把座標代送出去
+    const history = [...(ctx.history || []), { role: 'user', text: item.q }, { role: 'assistant', text: body.reply_chat || '' }]
+    out.next = await ask({ q: `我現在的座標位置是 ${item.then.at.map((x) => x.toFixed(4)).join(', ')}`, ctx: { ...item.ctx, history, auto: true }, expect: item.then.expect })
+    out.bad.push(...out.next.bad.map((b) => `給位置後：${b}`))
+  }
+  return out
+}
+
+function check(x, r) {
+  const bad = []
+  const route = [...r.effects].reverse().find((e) => e.type === 'route')
+  const reply = r.body.reply_chat || ''
+  if (!reply) bad.push('沒有回話')
+  // 用繁體中文問的，不能夾簡體字
+  if (/[這從點樣們嗎麼會請車東灣]/.test(r.q) && /[这从发车点东么样时国铁钟请问给应该们个为会说话边过还进远运达转预计钱费买换语设开关网页询机场务两见现实际长电处报书让认识谢听读较轻轨]/.test(reply)) bad.push('回話夾雜簡體字')
+  if (x.none && r.effects.length) bad.push('不該有動作')
+  if (r.trips > 1) bad.push(`方案查了 ${r.trips} 次`)
+  if (x.plan) {
+    const p = r.steps.find((s) => s.method === 'trip_plan')?.params
+    if (!p) bad.push('沒有用 trip_plan')
+    else for (const [k, v] of Object.entries(x.plan)) if (!matches(v, p[k])) bad.push(`trip_plan ${k}=${p[k]}（應為 ${v}）`)
+  }
+  if (x.reply && !x.reply.test(reply)) bad.push(`回話不符 ${x.reply}`)
+  if (x.notReply && x.notReply.test(reply)) bad.push(`回話不該有 ${x.notReply}`)
+  if (x.ask !== undefined) {
+    if (!!x.ask !== !!r.need) bad.push(x.ask ? '沒有請用戶提供位置' : '不該再要位置')
+    else for (const [k, v] of Object.entries(x.ask || {})) if (!matches(v, r.need.params[k])) bad.push(`記住的目的地 ${k}=${r.need.params[k]}（應為 ${v}）`)
+  } else if (r.need) bad.push('不該要位置')
+  for (const k of ['rail', 'bus']) {
+    const n = r.cards.filter((c) => c.Kind.toLowerCase() === k).length
+    const want = x.cards?.[k]
+    if (want === 0 ? n : want && n < want) bad.push(`${k} 卡片 ${n} 張（應為 ${want}）`)
+  }
+  for (const [k, v] of Object.entries(x.cards?.first || {})) if (!matches(v, r.cards[0]?.open.query[k])) bad.push(`第一張卡片 ${k}=${r.cards[0]?.open.query[k]}（應為 ${v}）`)
+  if (x.options && r.options.length < x.options) bad.push(`選項 ${r.options.length} 個（至少 ${x.options}）`)
+  if (x.busOnly && !(r.cards.length ? r.cards.every((c) => c.Kind === 'bus') : route?.query?.m === 'od')) bad.push('不是只有公車')
+  const goal = r.cards.find((c) => c.Kind === 'rail')?.Goal.Station.StationUID
+  if (x.goal !== undefined && !matches(x.goal, goal)) bad.push(`坐到 ${goal}（應為 ${x.goal}）`)
+  if (x.by && r.cards.some((c) => c.Kind === 'rail' && c.Query.by !== x.by)) bad.push(`卡片不是用 ${x.by} 查的`)
+  const rails = r.cards.filter((c) => c.Kind === 'rail')
+  const worth = { cheapest: (c) => c.Journey.Fare?.Total ?? Infinity, transfers: (c) => c.Journey.Legs.filter((l) => l.Type === 'ride').length }[x.prefer]
+  if (worth && (!rails.length || worth(rails[0]) > Math.min(...rails.map(worth)))) bad.push(`第一張不是 ${x.prefer}`)
+  if (x.noHsr && (!rails.length || rails.some((c) => !(c.Query.extra & 2) || c.Journey.Legs.some((l) => l.System === 'THSR')))) bad.push('沒有排除高鐵')
+  if (x.noExpress && (!rails.length || rails.some((c) => !(c.Query.extra & 1)))) bad.push('沒有排除對號車')
+  if (x.unsure && r.note?.key !== 'guess' && r.error?.key !== 'placeNotFound') bad.push('沒有說找不到，也沒有標明車站是推測的')
+  if (x.none && r.cards.length) bad.push('不該有方案')
+  if (!x.unsure && (Array.isArray(x.error) ? !x.error.includes(r.error?.key) : (x.error || null) !== (r.error?.key || null))) bad.push(`錯誤 ${r.error?.key || '無'}（應為 ${x.error || '無'}）`)
+  if (x.path && !(x.path instanceof RegExp ? x.path.test(route?.path || '') : x.path === route?.path)) bad.push(`頁面 ${route?.path}（應為 ${x.path}）`)
+  for (const [k, v] of Object.entries(x.query || {})) if (!matches(v, route?.query?.[k])) bad.push(`網址 ${k}=${route?.query?.[k]}（應為 ${v}）`)
+  if (x.form) {
+    const f = r.effects.find((e) => e.type === 'railForm')?.values || {}
+    for (const [k, v] of Object.entries(x.form)) if (!matches(v, f[k])) bad.push(`表單 ${k}=${f[k]}（應為 ${v}）`)
+  }
+  if (x.sort && !matches(x.sort, r.effects.find((e) => e.type === 'railSort')?.value)) bad.push(`排序 ${r.effects.find((e) => e.type === 'railSort')?.value}（應為 ${x.sort}）`)
+  if (x.locale && r.effects.find((e) => e.type === 'locale')?.lang !== x.locale) bad.push('沒有切換語言')
+  if (x.pref !== undefined && r.effects.find((e) => e.type === 'pref')?.value !== x.pref) bad.push('沒有改偏好')
+  if (x.choices && r.choices.length < x.choices) bad.push(`選項 ${r.choices.length} 個（至少 ${x.choices}）`)
+  if (x.routeOrList && !(route?.path.startsWith('/bus/route/') || route?.query?.q === x.routeOrList)) bad.push(`不是路線 ${x.routeOrList}`)
+  if (x.stopName && !(route?.path.startsWith('/bus/stop/') || (route?.query?.m === 'stop' && x.stopName.test(route.query.q)))) bad.push('不是那個站牌')
+  return bad
+}
+
+const only = args.only ? args.only.split(',') : null
+const list = QUESTIONS.filter((x) => !only || only.some((o) => x.id.startsWith(o))).flatMap((x) => Array(Number(args.repeat) || 1).fill(x))
+const out = new Array(list.length)
+let next = 0
+await Promise.all(Array.from({ length: Number(args.jobs) || 4 }, async () => {
+  while (next < list.length) {
+    const i = next++
+    out[i] = await ask(list[i]).catch((e) => ({ bad: [`例外 ${e.message}`] }))
+  }
+}))
+let fail = 0
+out.forEach((r, i) => {
+  const x = list[i]
+  if (r.bad.length) fail += 1
+  console.log(`${r.bad.length ? '✗' : '✓'} ${x.id} ${x.q}`)
+  console.log(`    ${r.steps?.map((s) => `${s.method} ${JSON.stringify(s.params)}`).join(' ＋ ') || '（只回話）'}`)
+  console.log(`    ${r.href ? `#${r.href}　` : ''}「${r.body?.reply_chat || ''}」`)
+  for (let n = r; n; n = n.next) {
+    if (n !== r) console.log(`    給位置後 ${n.steps?.map((s) => `${s.method} ${JSON.stringify(s.params)}`).join(' ＋ ')}　「${n.body?.reply_chat || ''}」${n.error ? `　${n.error.key}` : ''}`)
+    if (n.note?.key === 'guess') console.log(`      推測：${n.note.place} → ${n.note.station.StationName.Zh_tw} ${n.note.station.StationUID}`)
+    const link = (x) => (x.Bus ? `公車 ${x.Bus.Routes.map((r) => r.Zh_tw).join('→')} ${x.Bus.Minutes} 分` : `直線 ${(x.Meters / 1000).toFixed(1)} 公里`)
+    for (const c of n.cards || []) {
+      const j = c.Journey
+      if (c.Kind === 'bus') console.log(`      ・公車 ${j.Legs.filter((l) => l.RouteName).map((l) => l.RouteName.Zh_tw).join('→')} 約 ${j.EstMinutes} 分 $${j.Fare?.Total}`)
+      else console.log(`      ・${c.Start.Place ? `${c.Start.Place}（${link(c.Start)}）→` : ''}${c.Station.StationUID} ${c.Meters}m ${j.DepartureTime}→${j.ArrivalTime} 轉乘 ${j.TransferCount} $${j.Fare?.Total}${c.Goal.Place ? ` →${c.Goal.Station.StationUID}→${c.Goal.Place}（${link(c.Goal)}）` : ''}`)
+    }
+  }
+  for (const b of r.bad) console.log(`    → ${b}`)
+})
+const ms = out.map((r) => r.ms || 0).sort((a, b) => a - b)
+console.log(`\n${list.length} 題，${list.length - fail} 題符合，${fail} 題不符合；回應時間中位數 ${ms[ms.length >> 1]} ms，最長 ${ms[ms.length - 1]} ms；服務暫時失敗重問 ${retried} 次`)
+if (args.save) writeFileSync(args.save, JSON.stringify(out.map((r, i) => ({ id: list[i].id, q: list[i].q, ...r })), null, 1))
+process.exit(fail ? 1 : 0)

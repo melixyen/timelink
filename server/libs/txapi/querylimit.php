@@ -9,6 +9,8 @@
  * - 計數要即時才擋得準，所以不像流量紀錄那樣累積後再寫；每次查詢一個交易（synchronous=NORMAL）
  * - 每個回應帶 X-Query-Limit-Minute／X-Query-Remaining-Minute／X-Query-Limit-Hour／X-Query-Remaining-Hour
  *
+ * 同時執行（queryRunSlot）：重的功能另外限制「同一 IP 同時最多跑幾個」，用檔案鎖，請求結束就放開；超過回 429（42905）。
+ *
  * 執行標記（queryLimitMark）：特定的重功能另外限制「同一 IP 在一段時間內最多執行幾次」，每個標記的時間與次數在 QUERY_LIMIT_MARKS 設定
  * （秒數、次數都是 libs/config.json 的設定項目，可在 custom/libs/config.json 調整）。
  * 同一個資料庫的 marks 表：每個 IP、每個標記一列（主鍵 k＝IP 雜湊＋mark），start＝這個時間窗的開始、cnt＝時間窗內執行了幾次；一般 API 不寫。
@@ -133,11 +135,17 @@ function queryLimitCheck($action)
  *                                              本來就要 PAT，所以後臺身分也受限
  *   REQUEST_DOWNLOAD__DOWNLOAD_LIMIT_IP        download 的 download（公開的離線資料檔案下載；每個檔案各算一次）；
  *                                              比照 mirror（使用者規則 2026-12），後臺身分也受限
+ *   REQUEST_APP_TRIP__PLAN_LIMIT_IP            app_trip 的 plan（一次做好幾組班次與公車查詢，比一般查詢重）；後臺身分不受限
+ *   REQUEST_APP_AI__CHAT_LIMIT_IP、REQUEST_APP_AI__CHAT_DAY_LIMIT_IP
+ *                                              app_ai 的 chat（每次都用到 LLM）；短時間與一天各一道，後臺身分不受限
  */
 const QUERY_LIMIT_MARKS = [
     'REQUEST_JOURNEYS__FULL_SEARCH_LIMIT_IP'  => ['QUERY_FULL_SEARCH_IP_SECONDS', 'QUERY_FULL_SEARCH_IP_TIMES', 'full_search', true],
     'REQUEST_ADMIN_DOWNLOAD__MIRROR_LIMIT_IP' => ['QUERY_MIRROR_IP_SECONDS', 'QUERY_MIRROR_IP_TIMES', 'mirror', false],
     'REQUEST_DOWNLOAD__DOWNLOAD_LIMIT_IP'     => ['QUERY_DOWNLOAD_IP_SECONDS', 'QUERY_DOWNLOAD_IP_TIMES', 'download', false],
+    'REQUEST_APP_TRIP__PLAN_LIMIT_IP'         => ['QUERY_PLAN_IP_SECONDS', 'QUERY_PLAN_IP_TIMES', 'plan', true],
+    'REQUEST_APP_AI__CHAT_LIMIT_IP'           => ['QUERY_AI_CHAT_IP_SECONDS', 'QUERY_AI_CHAT_IP_TIMES', 'AI', true],
+    'REQUEST_APP_AI__CHAT_DAY_LIMIT_IP'       => ['QUERY_AI_CHAT_DAY_SECONDS', 'QUERY_AI_CHAT_DAY_TIMES', 'AI', true],
 ];
 
 /** 標記的 [時間窗秒數, 可執行次數, 功能名稱, 後臺身分是否不受限]（秒數、次數讀設定檔） */
@@ -197,4 +205,37 @@ function queryLimitMark($mark)
             $pdo->rollBack();
         }
     }
+}
+
+/**
+ * 同一 IP 同時最多跑幾個（重的功能用，例如 app_trip/plan）：拿得到位置回鎖住的檔案（呼叫端留著，請求結束、程式中斷時自動放開），滿了回 false。
+ * 不限制（$max 是 0、後臺身分）或沒辦法建檔時回 null，照常執行
+ */
+function queryRunSlot($feature, $max)
+{
+    if ($max <= 0 || (function_exists('downloadAdminOk') && downloadAdminOk())) {
+        return null;
+    }
+    if (!is_dir(TDX_CACHE_DIR)) {
+        @mkdir(TDX_CACHE_DIR, 0755, true);
+    }
+    $key = substr(hash('sha256', 'querylimit|' . (string) ($_SERVER['REMOTE_ADDR'] ?? '') . '|' . __DIR__), 0, 32);
+    for ($i = 0; $i < $max; $i++) {
+        $file = TDX_CACHE_DIR . '/run_' . $feature . '_' . $key . '_' . $i . '.lock';
+        $fp = @fopen($file, 'c');
+        if (!$fp) {
+            return null;
+        }
+        // nlink＝0：剛好被前一個用完刪掉的檔案，鎖到也沒有用，當成還在用
+        if (flock($fp, LOCK_EX | LOCK_NB) && (fstat($fp)['nlink'] ?? 1) > 0) {
+            // 用完就刪，不留下每個 IP 一個檔案
+            register_shutdown_function(function () use ($fp, $file) {
+                @unlink($file);
+                @fclose($fp);
+            });
+            return $fp;
+        }
+        fclose($fp);
+    }
+    return false;
 }

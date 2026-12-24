@@ -31,3 +31,9 @@ php server/agent/skills/data-pipeline/scripts/pipeline.php mirror --transport=al
 [server/agent/skills/rail-fare/SKILL.md](server/agent/skills/rail-fare/SKILL.md)。票價很少變動，只在票價改版時跑，不要反覆執行。
 
 查詢測試可以不經網頁伺服器，直接在命令列載入 `server/libs/` 呼叫函式（例如 `appCoreRoutes`、`appTripJourneys`）。
+
+## 要改次數限制、上限、逾時這類數值
+
+所有可調的數值都在 `server/libs/config.json`（每項有分組、說明與預設值）；某一站要用不同的值時寫在該站的 `custom/libs/config.json` 或後臺「設定管理」，不改程式。
+AI 助理（聊天圓球）的每分鐘與每日次數是 `QUERY_AI_CHAT_IP_TIMES`、`QUERY_AI_CHAT_DAY_TIMES`，對照表見
+[server/agent/skills/ai-assistant/SKILL.md](server/agent/skills/ai-assistant/SKILL.md)「要改次數限制與上限時，改哪裡」。

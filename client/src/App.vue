@@ -6,7 +6,7 @@
  *   桌機：藍色標題列（品牌＋導航＋語言），深藍頁尾
  * 整頁捲動（不再用中間的獨立捲動區），查詢頁的黏住、捲動跟隨都以視窗為準
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import V3Icon from '@/components/V3Icon.vue'
@@ -16,7 +16,7 @@ import { SUPPORTED_LOCALES, localeResetKey, setLocale } from '@/i18n'
 import { usePublicInfoStore } from '@/stores/publicInfo'
 import { usePublicStationStore } from '@/stores/publicStation'
 import { usePublicLineStore } from '@/stores/publicLine'
-import { hasTransport } from '@/stores/transports'
+import { hasTransport, useTransportStore } from '@/stores/transports'
 import { useLayout, useReducedMotion } from '@/utils/media'
 
 const { t, locale } = useI18n()
@@ -91,6 +91,10 @@ onMounted(() => {
 onBeforeUnmount(() => window.removeEventListener('scroll', onScroll))
 
 const isSearch = computed(() => route.name === 'search')
+
+// AI 助理：init 帶 Ai（後端有設定）才下載聊天元件；元件再向後端確認連得上，成功才出現圓球
+const transports = useTransportStore()
+const AssistantDock = defineAsyncComponent(() => import('@/components/ai/AssistantDock.vue'))
 </script>
 
 <template>
@@ -208,6 +212,9 @@ const isSearch = computed(() => route.name === 'search')
         </p>
       </div>
     </V3Sheet>
+
+    <!-- AI 助理：可拖動的圓球與聊天室 -->
+    <AssistantDock v-if="transports.ai" :info="transports.ai" :mobile="isMobile" />
 
     <!-- 載入遮罩（下載頁面 chunk、語言包時；train_ui_frame/loading.js 的 trainLoading 控制），整個網站只有這一個 -->
     <train-loading-mask

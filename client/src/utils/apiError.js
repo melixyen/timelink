@@ -8,6 +8,8 @@ import { i18n } from '@/i18n'
  * - 其他沒有代碼的：後端訊息是英文就直接顯示；只有中文的換成 error.unknown
  */
 const WHAT = { 車站: 'station', 路線: 'line' }
+/** 有次數、同時數限制的功能（42904、42905 的 feature）要翻譯的 */
+const FEATURES = ['plan']
 
 export function apiErrorText(e) {
   const g = i18n.global
@@ -21,6 +23,7 @@ export function apiErrorText(e) {
       const key = String(vars.what).startsWith('班次') ? 'train' : WHAT[vars.what]
       if (key) vars.what = g.t(`error.what.${key}`)
     }
+    if (FEATURES.includes(vars.feature)) vars.feature = g.t(`error.what.${vars.feature}`)
     return g.t(`error.code.${code}`, vars)
   }
   const msg = String((e && e.message) || '')
