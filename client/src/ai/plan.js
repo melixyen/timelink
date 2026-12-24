@@ -194,14 +194,34 @@ export function railQuery(v) {
 /** 不知道起站：沒說、畫面上沒有查過的結果、表單的起站也沒人選過。這時表單上的是預設站，不能拿來查 */
 const noOrigin = (p, env) => !p.from && !env.searched && !env.fromChosen
 
-async function planRail(p, env) {
+/**
+ * LLM 有時把地標寫在站名的位置（rail_search 的 to「九份」）：不是車站的改當地點，和 trip_plan 一樣由後端用站牌資料找。
+ * 起點是地標時表單填不進去，只有能直接列方案（$direct）而且知道要去哪裡時才改；其他情況照樣說找不到車站
+ */
+async function asPlaces(p, direct, env) {
+  const isStation = (name, system) => pickStation(name, system, env).then(() => true, (e) => {
+    if (e instanceof PlanError) return false
+    throw e
+  })
+  const q = { ...p }
+  if (p.to && !p.place && !(await isStation(p.to, p.to_system))) Object.assign(q, { place: p.to, to: undefined, to_system: undefined })
+  if (direct && (p.to || p.place || env.searched) && p.from && p.from !== HERE && !(await isStation(p.from, p.from_system))) Object.assign(q, { from_place: p.from, from: undefined, from_system: undefined })
+  return q
+}
+
+async function planRail(step, env) {
+  let p = step
   // 只說要去哪裡：和 ask_location 一樣，先問能不能用目前的位置
   if ((p.to || p.place) && p.submit !== false && p.mode !== 'research' && noOrigin(p, env)) {
     const { submit: _a, mode: _b, end: _c, ...trip } = p
     return planAskLocation(trip, env)
   }
+  const direct = p.submit !== false && p.mode !== 'research'
+  p = await asPlaces(p, direct, env)
+  // 起點是地標：查詢頁沒有地標可以選，直接列方案；沒說的條件和目的地沿用表單
+  if (p.from_place) return planTrip(p.to || p.place ? p : { ...tripOfForm(env), to: env.form.to, ...p }, env)
   // 目的地是地標：直接列方案（查詢頁顯示不出下車後的公車）；只要填表單、看一段時段的班次時，用同一支查詢挑出下車的車站再往下做
-  if (p.place && p.submit !== false && p.mode !== 'research' && (p.from || !env.searched || env.form.mode !== 'research')) return planTrip(p.from ? p : { ...tripOfForm(env), ...p }, env)
+  if (p.place && direct && (p.from || !env.searched || env.form.mode !== 'research')) return planTrip(p.from ? p : { ...tripOfForm(env), ...p }, env)
   const from = p.from ? await pickStation(p.from, p.from_system, env) : null
   const end = p.place ? await landmarkGoal(p, from, env) : null
   const to = end ? end.station : p.to ? await pickStation(p.to, p.to_system, env) : null

@@ -125,7 +125,7 @@ test('軌道：LLM 漏寫系統時，看原句站名前面寫的系統', async (
 })
 
 test('軌道：找不到站、同一站、定位失敗都回原因，不亂查', async () => {
-  assert.deepEqual((await planStep(step('rail_search', { from: '台北', to: '火星', submit: true }), env())).error, { key: 'stationNotFound', name: '火星' })
+  assert.deepEqual((await planStep(step('station', { name: '火星' }), env())).error, { key: 'stationNotFound', name: '火星' })
   const same = await planStep(step('rail_search', { from: '台北', to: '台北', submit: true }), env())
   assert.equal(same.error.key, 'sameStation')
   assert.deepEqual(route(same).query, {})
@@ -275,6 +275,27 @@ test('地標：查軌道時說的是地標就列方案；只說改去哪裡時�
   const form = { ...FORM, week: 5, time: '15:00', by: 'arr', extra: 2 }
   const [, more] = await ask('rail_search', { place: '佛光山', submit: true }, { Cards: [railCard()] }, { searched: true, form })
   assert.deepEqual(more, [{ from: 'TRA-1000', to_place: '佛光山', date: '2026-12-25', time: '15:00', by: 'arr', no_hsr: 1 }])
+})
+
+test('地標：LLM 用 rail_search 卻把地標寫在站名的位置，一樣當成地點查，不說找不到車站', async () => {
+  const sent = async (p, o) => (await ask('rail_search', { submit: true, ...p }, { Cards: [railCard()] }, o))[1]
+  assert.deepEqual(await sent({ from: '台中', to: '九份' }), [{ from: 'TRA-3300', to_place: '九份' }])
+  assert.deepEqual(await sent({ from: '九份', to: '台中', time: '15:00' }), [{ from_place: '九份', to: 'TRA-3300', time: '15:00' }])
+  assert.deepEqual(await sent({ from: '九份', to: '佛光山' }), [{ from_place: '九份', to_place: '佛光山' }])
+  // 接著問、只換一頭：另一頭和時刻沿用表單
+  const on = { searched: true, form: { ...FORM, from: 'TRA-1000', to: 'TRA-3300', week: 5, time: '15:00', by: 'dep', extra: 0 } }
+  const rest = { date: '2026-12-25', time: '15:00', by: 'dep' }
+  assert.deepEqual(await sent({ to: '九份' }, on), [{ from: 'TRA-1000', to_place: '九份', ...rest }])
+  assert.deepEqual(await sent({ from: '九份' }, on), [{ from_place: '九份', to: 'TRA-3300', ...rest }])
+  // 都是車站的照原本的查詢頁，不查方案
+  assert.deepEqual(await sent({ from: '台北', to: '台中' }), [])
+  // 真的沒有這個地方
+  assert.deepEqual((await ask('rail_search', { from: '台北', to: '火星', submit: true }, { Reason: 'placeNotFound', Missing: 'to' }))[0].error, { key: 'placeNotFound', name: '火星', km: 10 })
+  // 只填表單：目的地換成附近的車站；起點是地標時表單填不進去，照樣說找不到
+  const fill = await ask('rail_search', { from: '台北', to: '佛光山', submit: false }, { Goals: [ZUOYING_GOAL] })
+  assert.equal(fill[0].effects[0].values.to, 'THSR-1070')
+  const [no, none] = await ask('rail_search', { from: '九份', to: '台中', submit: false }, {})
+  assert.deepEqual([no.error, none], [{ key: 'stationNotFound', name: '九份' }, []])
 })
 
 test('地標：只填表單、看一段時段時，用查到的下車站，換掉了要說', async () => {
