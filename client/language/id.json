@@ -484,6 +484,7 @@
   "error.code.42902": "Terlalu banyak pencarian (maksimal {limit} per jam). Coba lagi dalam {retry} detik.",
   "error.code.42904": "{feature}: maksimal {times} kali per {seconds} detik. Coba lagi dalam {retry} detik.",
   "error.code.42905": "{feature}: pencarian sebelumnya belum selesai. Coba lagi dalam {retry} detik",
+  "error.code.42906": "Asisten AI sedang sibuk. Silakan coba lagi dalam sekitar {retry} detik",
   "error.code.50320": "Data offline belum siap",
   "error.code.50321": "Layanan pencarian untuk moda transportasi ini belum tersedia",
   "error.code.50323": "Pencarian rute gagal karena sebagian data sedang tidak tersedia. Coba lagi nanti",

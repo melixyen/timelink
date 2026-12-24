@@ -30,11 +30,12 @@ AssistantChat → stores/assistant.js → ai/client.js（CHANG_JSON SDK）
 | 本站的次數限制 `QUERY_AI_CHAT_*` | 管不到 | 有效 |
 
 - 切換只改設定，重新整理網頁就生效；直接連時 `app_ai/chat` 回 50322
-- **短效 token**：後端用 `AI_CHAT_SECRET` 向服務的 `issue_chat_token` 換（有效 `AI_TOKEN_SECONDS` 秒），前端每次送出都換新的（包含 LLM 失敗再試的那次、開網頁的連線檢查）。
+- **短效 token**：後端用 `AI_CHAT_SECRET` 向服務的 `issue_chat_token` 換（有效 `AI_TOKEN_SECONDS` 秒），前端每次送出都換新的（包含再試的那次）；萬一送到時已過期（`TOKEN_EXPIRED`），換一張重送一次。
   服務只在請求開始時檢查，所以回答很久也不會中途失效；token 只能對話，不能改設定、讀紀錄。`app_ai/token` 只給本站的網頁，還沒有次數限制
 - 直接連的條件：聊天機器人服務要允許跨網域呼叫（CORS，含 `Authorization` 標頭）。不符合時圓球不出現
 - 沒有回應或圓球不出現時，原因寫在瀏覽器主控台（`[ai] hello`、`[ai] chat`：錯誤種類、HTTP 狀態、服務的錯誤碼）；換 token 失敗的詳細原因、本站轉發時的錯誤寫在 PHP 的錯誤紀錄
-- 開網頁時前端會先送一個缺欄位的請求確認連得上（不會用到 LLM），這一次也算在聊天機器人服務的請求次數裡
+- 開網頁的連線檢查只確認換得到 token，不呼叫對話，所以不佔對話的每分鐘上限（仍算一次換 token）
+- **服務的每分鐘上限到了**（429 `RATE_LIMITED`，換 token 和對話都可能）：聊天室說「忙碌中，請約 N 秒後再試」（42906），不自動重試。token 和金鑰共用對話的上限，換新的不會多出額度
 
 ### 要改次數限制與上限時，改哪裡
 
@@ -87,7 +88,8 @@ AssistantChat → stores/assistant.js → ai/client.js（CHANG_JSON SDK）
 - 前一句失敗時不接著送（可能是次數限制），排隊的放回輸入框
 - 停止鈕：前端立刻停，還沒做的操作（換頁、查詢）不做，晚到的回覆丟掉；排隊的放回輸入框；停掉的那句標「已停止」、可以重試，之後不當成對話內容。已經做完的操作不會還原
 - 本站轉發時，後端也跟著斷：PHP 要送出資料才會發現對方離線，所以等 LLM 時每 `AI_PING_SECONDS` 秒送一個註解行，斷線後一兩秒內中斷對聊天機器人服務的連線
-- **聊天機器人服務（changbot）不會因此停止對 LLM 的呼叫**：它要等 LLM 回完才有輸出，不知道我們斷線了，那一次仍會跑完並計費；按停止的那一句也照算次數限制
+- **直接連時，聊天機器人服務會停掉對 LLM 的呼叫**：SDK 每次請求都帶一個 `cancel_token`，按停止或逾時時另外送 `cancel_request`（同一個 `cancel_token`、送出時的那張 token）。`client.js` 的 `onRequest` 改寫內容時一定要保留 `cancel_token`，`kind` 是 `cancel` 的請求不能改寫。已經產生的內容仍會計費
+- 本站轉發時沒有這個通知：服務不知道我們斷線了，那一次仍會跑完並計費。按停止的那一句都照算次數限制
 
 ## 位置、方案卡片與問答
 
@@ -128,7 +130,7 @@ AssistantChat → stores/assistant.js → ai/client.js（CHANG_JSON SDK）
 
 ## 測試
 
-- `cd client && npm test`：指令檢查、連線（換 token、情境、語言、重試、停止、SSE）、操作計畫（不連網路）
+- `cd client && npm test`：指令檢查、連線（換 token、情境、語言、重試、忙碌、停止、SSE）、操作計畫（不連網路）
 - `cd server && php agent/skills/ai-assistant/scripts/plan_test.php`：挑方案的規則（假資料，不讀離線資料、不連網路）。改了 `plan.php` 就跑
 - 真的 LLM 來回：`TDX_BASE=<本機後端> TDX_PAT=<後臺 PAT> node --import ./tests/bus/_setup/register.mjs tests/ai/ask_llm.mjs`（在 `client/` 執行）。
   題目在 `client/tests/ai/questions.mjs`，每題寫明最後的網址、表單值或回話條件；`--only=r,b` 只跑部分、`--jobs=3` 同時幾題、`--save=檔案` 存原始回應。

@@ -430,11 +430,12 @@ test('前後端兩份對照表相同（context.js、ai.php）', () => {
   assert.deepEqual(STATE_KEYS, [...php.match(/const AI_STATE_KEYS = \[([\s\S]*?)\];/)[1].matchAll(/'(\w+)'/g)].map((m) => m[1]))
 })
 
-test('直接連：每次送出（包含再試）都換新 token、只在標頭；內容和後端轉發時相同；停止時換 token 也中斷，之後不再送', async () => {
+test('直接連：每次送出（包含再試）都換新 token、只在標頭；內容和後端轉發時相同；停止時通知服務取消、換 token 也中斷，之後不再送', async () => {
   const old = globalThis.fetch
   const calls = []
   let answers = []
   let tokens = 0
+  const cancels = []
   let slow = false // 換 token 很慢：停在那裡等中斷
   let cut = 0
   globalThis.fetch = async (url, { method, headers, body, signal }) => {
@@ -444,8 +445,11 @@ test('直接連：每次送出（包含再試）都換新 token、只在標頭�
       return Response.json({ ok: true, data: { Token: `cs1.${++tokens}`, ExpiresIn: 30 } })
     }
     const b = JSON.parse(body)
+    if (url.endsWith('?action=cancel_request')) {
+      cancels.push({ url, headers, body: b })
+      return Response.json({ success: true })
+    }
     calls.push({ url, headers, body: b })
-    if (!b.prompt_chat) return Response.json({ success: false, errcode: 5010, errmsg: 'missing' })
     const a = answers.shift()
     if (a === 'wait') return new Promise((_, no) => signal.addEventListener('abort', () => no(signal.reason)))
     return Response.json(a)
@@ -457,16 +461,17 @@ test('直接連：每次送出（包含再試）都換新 token、只在標頭�
     const Direct = { Url: 'https://chat.example.com/api.php', Prompt: '/p', Token: '/txapi/app_ai/token' }
     const c = createAiClient({ Direct, TimeoutSeconds: 60, HistoryMax: 8 }, { loadPrompt: async () => (loads++, { data: { Role: '角色', Document: '文件', Schema: '{}' } }) })
     assert.equal(await c.hello(), true)
+    assert.equal(calls.length, 0) // 只換 token，不呼叫服務
     answers = [ok]
     const r = await c.send('去公車頁', { lang: 'zh-TW' }, [])
     assert.deepEqual(r, { reply: '好', needMore: false, data: ok.data })
     const { url, headers, body } = calls.at(-1)
     assert.equal(url, 'https://chat.example.com/api.php?action=convert_to_json')
     // hello 用第一張、這一句用第二張；內容裡沒有 token
-    assert.deepEqual(calls.map((x) => x.headers.Authorization), ['Bearer cs1.1', 'Bearer cs1.2'])
     assert.equal(headers.Authorization, 'Bearer cs1.2')
     assert.ok(!JSON.stringify(body).includes('cs1.'))
-    assert.deepEqual(Object.keys(body), ['prompt_chat', 'prompt_json', 'role', 'document', 'prompt_next_chat', 'bypass_bot_data', 'disable_memory', 'readonly'])
+    assert.deepEqual(Object.keys(body), ['prompt_chat', 'prompt_json', 'role', 'document', 'prompt_next_chat', 'bypass_bot_data', 'disable_memory', 'readonly', 'cancel_token'])
+    assert.match(body.cancel_token, /^[\w-]{8,64}$/)
     assert.ok(body.bypass_bot_data && body.disable_memory && body.readonly)
 
     answers = [down, ok]
@@ -482,7 +487,11 @@ test('直接連：每次送出（包含再試）都換新 token、只在標頭�
       const stopped = assert.rejects(c.send('停', {}, []))
       await new Promise((go) => setTimeout(go, 30))
       const n = calls.length
+      const { headers: h, body: b } = calls.at(-1)
+      cancels.length = 0
       c.stop()
+      // 還在等 LLM 的才要取消：同一個 cancel_token、送出時的那張 token，內容只有代號
+      assert.deepEqual(cancels, first === 'wait' ? [{ url: 'https://chat.example.com/api.php?action=cancel_request', headers: h, body: { cancel_token: b.cancel_token } }] : [])
       const next = await c.send('下一句', {}, [])
       await stopped
       assert.equal(next.reply, '好')
@@ -510,7 +519,55 @@ test('換 token 失敗時說明原因，不送出對話', async () => {
   const old = globalThis.fetch
   globalThis.fetch = async () => Response.json({ ok: false, errorCode: 50220, errorMsg: '沒有回應' }, { status: 502 })
   try {
-    await assert.rejects(fetchToken('/t'), /token HTTP 502 50220 沒有回應/)
+    await assert.rejects(fetchToken('/t'), (e) => e.code === 50220 && e.status === 502 && /沒有回應/.test(e.message))
+  } finally {
+    globalThis.fetch = old
+  }
+})
+
+test('每分鐘上限到了：說約幾秒後再試、不自動重試；token 過期換一張重送一次', async () => {
+  const old = globalThis.fetch
+  const sent = []
+  let tokens = 0
+  let answers = []
+  let tokenReply = null
+  globalThis.fetch = async (url, { headers }) => {
+    if (url.endsWith('/txapi/app_ai/token')) return tokenReply || Response.json({ ok: true, data: { Token: `cs1.${++tokens}` } })
+    sent.push(headers.Authorization)
+    const [status, body] = answers.shift()
+    return Response.json(body, { status })
+  }
+  const ok = [200, { success: true, errcode: 0, reply_chat: '好', data: { steps: [] } }]
+  const expired = [403, { success: false, errcode: 403, error_code: 'TOKEN_EXPIRED', errmsg: 'expired' }]
+  const c = createAiClient({ Direct: { Url: 'https://chat.example.com/api.php', Token: '/txapi/app_ai/token' }, TimeoutSeconds: 60 }, { loadPrompt: async () => ({ data: {} }) })
+  const fails = async (list, code, vars) => {
+    answers = list
+    sent.length = 0
+    await assert.rejects(c.send('x', {}, []), (e) => {
+      // apiErrorText 用 payload.errorCode 與 vars 找語言檔的訊息
+      assert.equal(e.payload.errorCode, code)
+      assert.deepEqual(e.vars, vars)
+      return true
+    })
+  }
+  try {
+    await fails([[429, { success: false, error_code: 'RATE_LIMITED', error: 'x', retry_after: 17 }]], 42906, { retry: 17 })
+    assert.equal(sent.length, 1)
+    await fails([[429, { success: false, error_code: 'RATE_LIMITED', error: 'x' }]], 42906, { retry: 60 })
+    answers = [expired, ok]
+    sent.length = 0
+    assert.equal((await c.send('x', {}, [])).reply, '好')
+    assert.equal(sent.length, 2)
+    assert.notEqual(sent[0], sent[1])
+    await fails([expired, expired], 50220, {})
+    assert.equal(sent.length, 2)
+    // 金鑰錯誤也是 403，但沒有這個代碼：不重送
+    await fails([[403, { success: false, errcode: 403, errmsg: 'x' }]], 50220, {})
+    assert.equal(sent.length, 1)
+    // 換 token 時就太頻繁：後端回 42906
+    tokenReply = Response.json({ ok: false, errorCode: 42906, errorMsg: 'x', errorVars: { retry: 9 }, retryAfter: 9 }, { status: 429 })
+    await fails([], 42906, { retry: 9 })
+    assert.equal(sent.length, 0)
   } finally {
     globalThis.fetch = old
   }

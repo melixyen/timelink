@@ -484,6 +484,7 @@
   "error.code.42902": "Demasiadas búsquedas (hasta {limit} por hora). Inténtelo de nuevo en {retry} segundos.",
   "error.code.42904": "{feature}: hasta {times} veces cada {seconds} segundos. Inténtelo de nuevo en {retry} segundos.",
   "error.code.42905": "{feature}: la búsqueda anterior aún no ha terminado. Inténtalo de nuevo en {retry} segundos",
+  "error.code.42906": "El asistente de IA está ocupado. Inténtelo de nuevo en unos {retry} segundos",
   "error.code.50320": "Los datos sin conexión aún no están listos",
   "error.code.50321": "El servicio de consulta de este medio de transporte aún no está disponible",
   "error.code.50323": "La búsqueda de rutas ha fallado porque algunos datos no están disponibles ahora. Inténtalo más tarde",

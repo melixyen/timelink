@@ -588,7 +588,7 @@ TRA-0950.TRA.local.TRA-1000.TRA.express.TRA-3300                                
 設定 `AI_CHAT_DIRECT` 決定由誰呼叫聊天機器人服務：
 
 - **`true`（預設）前端直接呼叫**：`Ai.Direct` 有 `Url`（服務網址）、`Token`（`app_ai/token`）、`Prompt`（提示文件的路徑 `public_info/ai_prompt`，可快取）。
-  每次送出前 `POST` 到 `app_ai/token` 換一張短效的對話 token（`{"Token", "ExpiresIn"}`），以 `Authorization: Bearer` 送到服務；金鑰不送出。換不到時回 502（50220）
+  每次送出前 `POST` 到 `app_ai/token` 換一張短效的對話 token（`{"Token", "ExpiresIn"}`），以 `Authorization: Bearer` 送到服務；金鑰不送出。換不到時回 502（50220）；服務說太頻繁時回 429（42906）與 `Retry-After`
 - **`false` 由本站轉發**：用下面兩支。`true` 時 `chat` 停用、`false` 時 `token` 停用（50322）
 
 ```

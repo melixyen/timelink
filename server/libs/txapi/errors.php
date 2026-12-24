@@ -55,6 +55,8 @@ const APP_ERRORS = [
               'msg' => '{feature}：同一 IP {seconds} 秒內最多執行 {times} 次，請 {retry} 秒後再試'],
     42905 => ['http' => 429, 'name' => 'RUNNING',
               'msg' => '{feature}：同一 IP 的前一個查詢還沒算完，請 {retry} 秒後再試'],
+    42906 => ['http' => 429, 'name' => 'AI_BUSY',
+              'msg' => 'AI 助理忙碌中，請約 {retry} 秒後再試'],
     // 403／502／503：AI 助理（app_ai）
     40304 => ['http' => 403, 'name' => 'AI_ORIGIN_NOT_ALLOWED',
               'msg' => 'AI 助理只提供本站的網頁使用'],

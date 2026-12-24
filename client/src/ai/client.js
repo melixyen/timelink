@@ -4,16 +4,18 @@
  *   直接連：先向本站後端換一張短效 token（app_ai/token），自己組提示，呼叫聊天機器人服務的 convert_to_json（ai/direct.js、ai/context.js）
  *   本站轉發：送到 /txapi/app_ai/chat，提示與金鑰都在後端；回應是 SSE（ai/sse.js）
  */
-import { CHANG_JSON } from '@/vendor/chang_json_sdk'
+import { CHANG_JSON, ERROR_CODE } from '@/vendor/chang_json_sdk'
 import { API_BASE, api, TxApiError } from '@/api/txapi'
 import { cleanText, contextText, langOf, replyOf } from '@/ai/context'
-import { convertUrl, directHello, fetchToken } from '@/ai/direct'
+import { fetchToken } from '@/ai/direct'
 import { sseFetch } from '@/ai/sse'
 
 const SDK_OPTIONS = { authMode: 'header', errorMode: 'throw', concurrency: 'queue', dedupeWindow: 0, autoNextChat: false }
 /** 聊天機器人服務說 LLM 供應商呼叫失敗（瞬間限流或故障，很快就回）：停幾秒再試一次，用戶不必自己重送 */
 const LLM_FAILED = 5008
 const RETRY_MS = 3000
+/** 服務說太頻繁卻沒說要等幾秒時，請用戶等幾秒（上限是以每分鐘算的） */
+const BUSY_SECONDS = 60
 
 export function createAiClient(info, options = {}) {
   return info.Direct ? directClient(info, options) : proxyClient(info, options)
@@ -25,9 +27,7 @@ function directClient(info, {
   loadPrompt = () => api.aiPrompt(info.Direct.Prompt),
   loadToken = (signal) => fetchToken(`${API_BASE}${info.Direct.Token}`, { signal }),
 } = {}) {
-  const { Url } = info.Direct
   const total = (Number(info.TimeoutSeconds) || 60) * 1000
-  let sdk = null
   let body = null
   let docs = null
   let turn = 0
@@ -42,21 +42,28 @@ function directClient(info, {
     })
     return docs
   }
-  const failed = () => new TxApiError('', 50220, null, 'api')
+  // cancel_token 是 SDK 給每次請求的代號，按停止時它另外送 cancel_request（kind 為 cancel，原樣送出），服務才會停掉 LLM。
+  // 紀錄簿不留：每一筆都有整份提示文件
+  const sdk = new CHANG_JSON({
+    ...SDK_OPTIONS,
+    url: info.Direct.Url,
+    recordsMax: 0,
+    onRequest: (req) => (req.kind === 'cancel' ? null : { body: { ...body, cancel_token: req.body.cancel_token } }),
+  })
+  const problem = (errorCode, errorVars = {}) => new TxApiError('', errorCode, { errorCode, errorVars })
+  const failed = () => problem(50220)
   /** 失敗的原因寫在主控台（畫面上只說暫時沒有回應）；不含 token 與內容 */
-  const log = (what, e) => console.warn(`[ai] ${what}:`, e?.type || e?.name || '', e?.httpStatus ?? '', e?.errcode ?? e?.code ?? '', String(e?.message || e).slice(0, 200))
+  const log = (what, e) => console.warn(`[ai] ${what}:`, e?.type || e?.name || '', e?.httpStatus ?? e?.status ?? '', e?.code || (e?.errcode ?? ''), String(e?.message || e).slice(0, 200))
 
   return {
+    /** 換得到 token 就算連得上；不另外呼叫服務，開網頁不佔對話的每分鐘上限 */
     async hello() {
       try {
-        await directHello(Url, await loadToken())
+        return !!(await loadToken())
       } catch (e) {
         log('hello', e)
         return false
       }
-      // 紀錄簿不留：每一筆都有整份提示文件
-      sdk = new CHANG_JSON({ ...SDK_OPTIONS, url: Url, recordsMax: 0, onRequest: () => ({ url: convertUrl(Url), body }) })
-      return true
     },
     async send(message, state, history) {
       const mine = ++turn
@@ -74,7 +81,10 @@ function directClient(info, {
         disable_memory: true,
         readonly: true,
       }
-      for (let retry = true; ; retry = false) {
+      // 各再試一次：token 剛好過期的換一張馬上重送；LLM 供應商瞬間失敗的停幾秒
+      let expired = false
+      let llmFailed = false
+      for (;;) {
         if (mine !== turn) throw failed() // 用戶按了停止
         try {
           // token 只有幾十秒，每次送出（包含再試的那次）都換新的
@@ -85,9 +95,18 @@ function directClient(info, {
           body = req
           return replyOf(await sdk.send(text, { timeout: Math.max(5000, until - Date.now()) }), langOf(text, state, history)[0] === '繁體中文')
         } catch (e) {
-          if (mine === turn) log('chat', e)
+          if (mine !== turn) throw failed()
+          log('chat', e)
+          // 每分鐘上限到了：告訴用戶要等幾秒，不自動重試
+          if (e?.status === 429) throw e // 換 token 時（後端已經附上秒數）
+          if (e?.httpStatus === 429 || e?.code === ERROR_CODE.RATE_LIMITED) throw problem(42906, { retry: Math.ceil(e.retryAfter) || BUSY_SECONDS })
+          if (e?.code === ERROR_CODE.TOKEN_EXPIRED && !expired) {
+            expired = true
+            continue
+          }
           // 前後加起來不超過 TimeoutSeconds
-          if (!retry || e?.errcode !== LLM_FAILED || until - Date.now() < (total * 2) / 3) throw failed()
+          if (llmFailed || e?.errcode !== LLM_FAILED || until - Date.now() < (total * 2) / 3) throw failed()
+          llmFailed = true
         }
         await new Promise((r) => {
           wake = r
@@ -99,7 +118,7 @@ function directClient(info, {
       turn += 1
       wake?.()
       asking?.abort()
-      sdk?.abortAll('user')
+      sdk.abortAll('user')
     },
   }
 }
@@ -112,6 +131,7 @@ function proxyClient(info, { onAccepted, chatUrl, headers } = {}) {
     ...SDK_OPTIONS,
     url,
     secret: '-', // SDK 的必填欄位；實際的金鑰在後端，這個值不會送出（見 onRequest）
+    serverCancel: false, // 後端不轉送 cancel_request；中斷連線它就會停
     // 後端等 LLM 最多 TimeoutSeconds 秒，這裡多留一點讓後端先回錯誤原因
     timeout: (Number(info.TimeoutSeconds) || 60) * 1000 + 5000,
     onRequest: (req) => ({ url, headers: { 'Content-Type': 'application/json', ...headers }, body: { ...body, message: req.body.prompt_chat } }),

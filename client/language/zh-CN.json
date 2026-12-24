@@ -484,6 +484,7 @@
   "error.code.42902": "查询太频繁：同一 IP 每小时最多 {limit} 次，请 {retry} 秒后再试",
   "error.code.42904": "{feature}：同一 IP {seconds} 秒内最多执行 {times} 次，请 {retry} 秒后再试",
   "error.code.42905": "{feature}：前一个查询还没算完，请 {retry} 秒后再试",
+  "error.code.42906": "AI 助手正忙，请约 {retry} 秒后再试",
   "error.code.50320": "离线资料还没准备好：{detail}",
   "error.code.50321": "这个交通工具的查询服务还没开放",
   "error.code.50323": "方案查询没有成功，有些数据暂时查不到，请稍后再试",

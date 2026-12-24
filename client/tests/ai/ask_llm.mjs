@@ -121,13 +121,13 @@ async function ask(item, tries = 0) {
     const res = await client.send(item.q, stateOf(ctx, env), ctx.history || [])
     body = { success: true, reply_chat: res.reply, data: res.data }
   } catch (e) {
-    body = { success: false, errorCode: e.code, errorMsg: e.message }
+    body = { success: false, errorCode: e.code, errorMsg: e.message, wait: Number(e.vars?.retry) || 0 }
   }
   const ms = Date.now() - started
   // 聊天機器人服務本身暫時失敗（LLM 供應商限流）：不是答錯，停一下再問，最多兩次；次數最後會列出來
-  if (!body.success && body.errorCode === 50220 && tries < 2) {
+  if (!body.success && [50220, 42906].includes(body.errorCode) && tries < 2) {
     retried += 1
-    await new Promise((r) => setTimeout(r, 8000 * (tries + 1)))
+    await new Promise((r) => setTimeout(r, Math.max(8000 * (tries + 1), body.wait * 1000)))
     return ask(item, tries + 1)
   }
   if (!body.success) return { ms, bad: [`沒有回應：${body.errorCode} ${body.errorMsg || ''}`], body }

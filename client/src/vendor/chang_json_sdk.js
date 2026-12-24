@@ -6,9 +6,14 @@
  * CHANG_JSON SDK
  * 以 ESModule 格式封裝，處理轉換對話為 JSON 格式的邏輯。
  *
- * @version 20261224
+ * @version 20261226
  *
  * ── 版本紀錄（細節見 chang_json_sdk.skill.md §版本紀錄）──────────────────
+ *   20261226  新增 ERROR_CODE.TOKEN_EXPIRED：短效期對話 token（後端 action=issue_chat_token 換發）
+ *             過期時後端回傳的代碼，收到後換發新 token 再送即可（type 仍為 'auth'）
+ *   20261225  後端中斷：abort() / 逾時時另外通知後端（action=cancel_request）停止 LLM 呼叫，
+ *             請求自動帶 cancel_token；config.serverCancel = false 可關閉。
+ *             新增 ERRCODE.JSON_CONVERT_CANCELLED（5011，type 'aborted'）
  *   20261224  流量控管回應支援：ChangJsonError 新增 code（後端 error_code，
  *             例如 BOT_DISABLED / RATE_LIMITED）與 retryAfter（秒）；
  *             重試遇到 retryAfter 時改等後端指定的秒數（retry.maxRetryAfter 上限）
@@ -29,10 +34,10 @@
  */
 
 /** SDK 版本（日期版號，可直接字串比大小） @since 20260823 */
-export const CHANG_JSON_VERSION = '20261224';
+export const CHANG_JSON_VERSION = '20261226';
 
 /** 歷史版本列表 @since 20260823 */
-export const CHANG_JSON_VERSIONS = ['20260503', '20260525', '20260823', '20261224'];
+export const CHANG_JSON_VERSIONS = ['20260503', '20260525', '20260823', '20261224', '20261225', '20261226'];
 
 /**
  * 後端錯誤碼對照（來源：backend/core/error_code.php）
@@ -45,7 +50,9 @@ export const ERRCODE = {
     JSON_CONVERT_TIMEOUT: 5007,
     JSON_CONVERT_LLM_EXCEPTION: 5008,
     JSON_CONVERT_INVALID_JSON: 5009,
-    JSON_CONVERT_MISSING_PARAMS: 5010
+    JSON_CONVERT_MISSING_PARAMS: 5010,
+    /** 請求已被 cancel_request 中斷，後端停止了 LLM 呼叫 @since 20261225 */
+    JSON_CONVERT_CANCELLED: 5011
 };
 
 /**
@@ -57,8 +64,27 @@ export const ERROR_CODE = {
     /** bot 已被系統停用（HTTP 403，type 仍為 'auth'） */
     BOT_DISABLED: 'BOT_DISABLED',
     /** 同一組 secret 每分鐘請求數超過系統上限（HTTP 429，type 為 'rate_limit'，通常帶 retryAfter） */
-    RATE_LIMITED: 'RATE_LIMITED'
+    RATE_LIMITED: 'RATE_LIMITED',
+    /** 短效期對話 token 已過期（HTTP 403，type 為 'auth'），換發新 token 再送即可 @since 20261226 */
+    TOKEN_EXPIRED: 'TOKEN_EXPIRED'
 };
+
+/**
+ * 產生 cancel_token（後端要求 8~64 個 A-Z a-z 0-9 _ -）
+ * @since 20261225
+ */
+function makeCancelToken() {
+    try {
+        if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+            const a = new Uint8Array(16);
+            crypto.getRandomValues(a);
+            return 'c' + Array.from(a, b => b.toString(16).padStart(2, '0')).join('');
+        }
+    } catch (e) { /* 改用 Math.random */ }
+    let t = 'c';
+    while (t.length < 25) t += Math.random().toString(36).slice(2);
+    return t.slice(0, 33);
+}
 
 /** 遇到 retryAfter 時，重試最多願意等待的毫秒數預設值 @since 20261224 */
 const DEFAULT_MAX_RETRY_AFTER = 30000;
@@ -87,7 +113,9 @@ const KNOWN_CONFIG_KEYS = [
     'stripDebug', 'retry', 'history', 'authMode', 'headers', 'fetchImpl',
     'onRequest', 'onResponse', 'onValidate', 'onBeforeAction',
     'validate', 'permissionThreshold', 'offlineCheck', 'tickInterval',
-    'debug', 'compat', 'instance', 'recordsMax'
+    'debug', 'compat', 'instance', 'recordsMax',
+    // @since 20261225
+    'serverCancel'
 ];
 
 /** config 名稱 → 實例內部欄位名（其餘同名） @since 20260823 */
@@ -346,6 +374,7 @@ export class CHANG_JSON {
         this.retry = null;                // null = 不重試
         this.history = null;              // null = 不管理對話歷史
         this.authMode = 'body';           // 'body'（同舊版）| 'header' | 'both'
+        this.serverCancel = true;         // abort / 逾時時通知後端停止 LLM 呼叫 @since 20261225
         this.headers = {};
         this.fetchImpl = null;
         this.onRequestHook = null;
@@ -502,6 +531,7 @@ export class CHANG_JSON {
             this.authMode = ['body', 'header', 'both'].indexOf(c.authMode) >= 0 ? c.authMode : 'body';
         }
         if (c.headers !== undefined) this.headers = { ...this.headers, ...c.headers };
+        if (c.serverCancel !== undefined) this.serverCancel = c.serverCancel !== false;
         if (c.fetchImpl !== undefined) this.fetchImpl = c.fetchImpl;
         if (c.onRequest !== undefined) this.onRequestHook = c.onRequest;
         if (c.onResponse !== undefined) this.onResponseHook = c.onResponse;
@@ -727,7 +757,9 @@ export class CHANG_JSON {
 
     /**
      * 中斷指定請求。
-     * ⚠ 僅中斷瀏覽器端的等待；後端 PHP 仍會跑完兩段 LLM 呼叫並照常計費。
+     * 20261225 起：請求已送出時，另外送 action=cancel_request 通知後端停止 LLM 呼叫
+     *   （切斷與 LLM 供應商的連線、不再呼叫第二段與備援模型）；中斷前已產生的 token 仍會計費。
+     *   後端尚未升級時這個通知會被忽略，行為與舊版相同。config.serverCancel = false 可關閉。
      * @since 20260823
      * @param {String} requestId
      * @returns {Boolean} 是否有找到對應的進行中請求
@@ -754,10 +786,42 @@ export class CHANG_JSON {
         if (ctx.aborted) return;
         ctx.aborted = true;
         ctx.abortReason = reason || null;
-        this._emit('abort', { requestId: ctx.requestId, kind: ctx.kind, reason: ctx.abortReason });
+        const serverCancel = !!(this.serverCancel && ctx.sentToServer && ctx.cancelToken);
+        this._emit('abort', { requestId: ctx.requestId, kind: ctx.kind, reason: ctx.abortReason, serverCancel });
         try {
             ctx.controller.abort();
         } catch (e) { /* 舊環境無 AbortController 時忽略 */ }
+        if (serverCancel) this._sendServerCancel(ctx);
+    }
+
+    /**
+     * 通知後端停止這個請求的 LLM 呼叫（fire-and-forget，任何錯誤都忽略）。
+     * 認證方式與 convert_to_json 相同（authMode / headers / onRequest 皆套用，onRequest 收到的 kind 為 'cancel'）。
+     * 使用 keepalive，頁面關閉時也盡量送出。
+     * @since 20261225
+     */
+    _sendServerCancel(ctx) {
+        if (ctx.cancelSent) return;
+        ctx.cancelSent = true;
+        try {
+            const fetchFn = this._resolveFetch();
+            const body = { cancel_token: ctx.cancelToken };
+            const headers = { 'Content-Type': 'application/json', ...this.headers };
+            const secret = ctx.authSecret || this.secret;
+            if (this.authMode === 'header' || this.authMode === 'both') headers['Authorization'] = 'Bearer ' + secret;
+            if (this.authMode !== 'header') body.secret = secret;
+            let req = { url: `${this.url}?action=cancel_request`, headers, body, requestId: ctx.requestId, kind: 'cancel' };
+            if (this.onRequestHook) {
+                try {
+                    const patched = this.onRequestHook(req);
+                    if (patched && typeof patched === 'object') req = { ...req, ...patched };
+                } catch (e) {
+                    this._warn('onRequest hook 發生例外（cancel）：' + e.message);
+                }
+            }
+            const p = fetchFn(req.url, { method: 'POST', headers: req.headers, body: JSON.stringify(req.body), keepalive: true });
+            if (p && typeof p.catch === 'function') p.catch(() => { /* 舊版後端沒有 cancel_request，忽略 */ });
+        } catch (e) { /* 忽略 */ }
     }
 
     // ────────────────────────────────────────────────────────────────
@@ -1078,6 +1142,9 @@ export class CHANG_JSON {
             kind, seq, requestId, timeout,
             controller: this._createController(),
             resultMode,
+            cancelToken: makeCancelToken(),
+            sentToServer: false,
+            cancelSent: false,
             queuedAt: Date.now(),
             startedAt: 0,
             httpStatus: null,
@@ -1270,6 +1337,7 @@ export class CHANG_JSON {
 
         // 確保 payload 包含 secret，如果 hello() 沒帶會自動補
         const secret = body.secret || this.secret;
+        ctx.authSecret = secret; // cancel_request 使用同一個 secret
         const headers = { 'Content-Type': 'application/json', ...this.headers };
         if (this.authMode === 'header' || this.authMode === 'both') {
             headers['Authorization'] = 'Bearer ' + secret;
@@ -1278,6 +1346,10 @@ export class CHANG_JSON {
             delete body.secret;
         } else {
             body.secret = secret;
+        }
+        // 讓後端能被 cancel_request 中斷；舊版後端會忽略這個欄位 @since 20261225
+        if (this.serverCancel && ctx.cancelToken && body.cancel_token === undefined) {
+            body.cancel_token = ctx.cancelToken;
         }
 
         let req = { url, headers, body, requestId: ctx.requestId, kind: ctx.kind };
@@ -1312,6 +1384,7 @@ export class CHANG_JSON {
         let response;
         let text;
         try {
+            ctx.sentToServer = true;
             response = await fetchFn(req.url, {
                 method: 'POST',
                 headers: req.headers,
@@ -1462,6 +1535,7 @@ export class CHANG_JSON {
             case ERRCODE.JSON_CONVERT_MISSING_PARAMS: return 'validation';
             case ERRCODE.JSON_CONVERT_TIMEOUT: return 'timeout';
             case ERRCODE.JSON_CONVERT_INVALID_JSON: return 'invalid_json';
+            case ERRCODE.JSON_CONVERT_CANCELLED: return 'aborted';
             case ERRCODE.JSON_CONVERT_LLM_EXCEPTION:
                 if (msg.indexOf('json parse error') >= 0) return 'invalid_json';
                 if (msg.indexOf('timed out') >= 0 || msg.indexOf('timeout') >= 0) return 'timeout';
@@ -1746,7 +1820,9 @@ CHANG_JSON.FEATURES = [
     'authHeader', 'interceptors', 'fetchImpl', 'stripDebug', 'tick', 'compat',
     'records', 'config', 'pure',
     // @since 20261224
-    'errorCode', 'retryAfter'
+    'errorCode', 'retryAfter',
+    // @since 20261225
+    'serverCancel'
 ];
 
 /**

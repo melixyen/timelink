@@ -30,6 +30,7 @@ const AI_HELLO_FAIL_SECONDS = 30;       // 連線檢查失敗的結果最多保�
 const AI_HELLO_TIMEOUT = 8;             // 連線檢查、換對話 token 最多等幾秒
 const AI_TOKEN_SECONDS = 30;            // 對話 token 的有效秒數（服務收 30～180）：只在請求開始時檢查，換到就馬上用，取最短
 const AI_PING_SECONDS = 1;              // 等 LLM 時每隔幾秒送一個註解行，讓中間的主機不會因為沒有資料而切斷；用戶按停止（斷線）也要送了才會發現，間隔越短停得越快
+const AI_BUSY_SECONDS = 60;             // 服務說太頻繁（每分鐘上限）卻沒說要等幾秒時，請用戶等幾秒
 const AI_ERRCODE_LLM = 5008;             // 聊天機器人服務：LLM 供應商呼叫失敗
 const AI_RETRY_SECONDS = 3;             // 上面這種失敗停幾秒再試一次
 const AI_BODY_MAX = 32768;              // 請求內容的上限（位元組）
@@ -204,6 +205,12 @@ function appAiToken()
     $err = $body === false ? curl_error($ch) : '';
     curl_close($ch);
     $j = json_decode((string) $body, true);
+    if ($status === 429) {   // 服務的每分鐘上限到了：不是故障，請用戶等一下
+        $retry = is_array($j) ? (int) ($j['retry_after'] ?? 0) : 0;
+        $retry = $retry > 0 ? $retry : AI_BUSY_SECONDS;
+        header('Retry-After: ' . $retry);
+        appFail(42906, ['retry' => $retry], ['retryAfter' => $retry]);
+    }
     $token = is_array($j) && !empty($j['success']) && is_string($j['token'] ?? null) ? $j['token'] : '';
     if ($status !== 200 || $token === '') {
         error_log('[tdx-proxy] ai token: HTTP ' . $status . ' ' . $err . ' errcode=' . (is_array($j) ? ($j['errcode'] ?? $j['error_code'] ?? '-') : 'not json')
