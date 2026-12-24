@@ -1,0 +1,84 @@
+---
+name: ai-assistant
+description: 前端 AI 助理（聊天圓球）的維護：後端 app_ai、給 LLM 的提示文件、操作指令表、前端執行指令、用真的 LLM 測試問句。改了網站的頁面、網址參數、表單條件、說明頁文字，或要調整助理的回答範圍、語言時照做。
+---
+
+# AI 助理
+
+用戶在聊天室說一句話，LLM 回「一段話＋操作指令」，由網頁換頁、填表單、組網址查詢。LLM 不知道任何時刻與票價，一律讓網頁去查。
+
+```
+AssistantChat → stores/assistant.js → ai/client.js（CHANG_JSON SDK，網址指到自己的 PHP）
+  → POST /txapi/app_ai/chat（libs/txapi/ai/ai.php：組提示、加金鑰、SSE）→ 聊天機器人服務 → LLM
+  ← reply_chat ＋ data.steps ← ai/steps.js 檢查 → ai/plan.js 換成網址與表單值 → stores/assistant.js 執行
+```
+
+## 設定
+
+`AI_CHAT_API_URL`（聊天機器人服務的 api.php 網址）、`AI_CHAT_SECRET` 只填在 `custom/libs/config.json` 或後臺「設定管理」，兩個都有值才啟用。
+金鑰只在後端；`public_info/init` 的 `Ai` 只告訴前端「有啟用」與連線路徑。前端和後端不同網域時，前端網域要在 `ALLOWED_ORIGINS`。
+
+### 要改次數限制與上限時，改哪裡
+
+項目、說明與預設值都在 `server/libs/config.json` 的「AI 助理」群組（以那裡為準，程式裡沒有另外的預設值）：
+
+| 要改什麼 | 設定項目 |
+| --- | --- |
+| 同一 IP 短時間（每分鐘）最多幾句 | `QUERY_AI_CHAT_IP_TIMES`，時間窗秒數 `QUERY_AI_CHAT_IP_SECONDS` |
+| 同一 IP 一天最多幾句 | `QUERY_AI_CHAT_DAY_TIMES`，時間窗秒數 `QUERY_AI_CHAT_DAY_SECONDS` |
+| 一句話最多幾個字、帶幾則前面的對話 | `AI_CHAT_MESSAGE_MAX`、`AI_CHAT_HISTORY_MAX` |
+| 等 LLM 最多幾秒、連線檢查的結果留幾秒 | `AI_CHAT_TIMEOUT`、`AI_CHAT_HELLO_SECONDS` |
+| 暫時關掉助理 | `AI_CHAT_ENABLED` 設成 `false`（不必清掉金鑰） |
+
+- **只改某一站**：在該站的 `custom/libs/config.json` 寫同名項目，或在後臺「設定管理」改（同一個檔案）。不要為了一個站去改 `libs/config.json`，更新程式時會被蓋掉
+- **改所有站的預設值**：改 `server/libs/config.json` 該項目的 `default` 後 commit；已經在 `custom/` 覆蓋過的站不受影響
+- 次數設 0＝不限制；後臺身分（帶 PAT）不受次數限制。限制的程式在 `libs/txapi/querylimit.php` 的 `QUERY_LIMIT_MARKS`，只有要增減限制的種類時才動
+
+## 提示文件（`libs/txapi/ai/prompt/`）
+
+| 檔案 | 內容 |
+| --- | --- |
+| `role.md` | 身分、可以回答的範圍（業務／業務以外的專業問題／閒聊／替用戶做決定）、回話語言、寫法、不能被改掉的規則 |
+| `commands.md` | 操作指令表與範例。**和 `client/src/ai/steps.js` 的 `SPEC` 一起改** |
+| `site.md` | 各頁面的操作位置、網站沒有的功能。改介面時一起改 |
+| `about.md` | 說明頁的內容，由 `client/language/zh-TW.json` 的 `about.*` 產生，不要手改：改說明頁後跑 `node server/agent/skills/ai-assistant/scripts/build_about.mjs`（`--check` 只檢查是不是最新） |
+| `schema.json` | 要 LLM 輸出的 JSON 樣子 |
+
+情境（現在時刻、日期對照表、目前畫面、查詢結果前幾列、前面的對話、回話語言）由 `aiContextText()` 每次組；軌道車站名稱表由 `aiStationsText()` 從離線資料產生。
+
+## 已定案的規則
+
+- **範圍**：業務以外的專業或技術問題一律不回答內容；閒聊可以幽默聊一兩句、附和用戶，但不替用戶做決定
+- **語言**：以用戶這句話的內容為主，介面語言次之，瀏覽器語言只當輔助。文字種類由 `aiLangText()` 先判斷再告訴 LLM（繁簡、中英夾雜時 LLM 自己判斷不穩定）；拉丁字母的語言由 LLM 分辨。繁體回話裡夾的簡體字由 `aiReply()` 換回來
+- LLM 只給站名、路線名，代碼由前端查；找不到時顯示前端的說明，不用 LLM 事先寫的「我幫你查」
+- 只知道起站時只填表單；只知道目的地時請用戶提供位置；都不拿表單的預設站去查；末班車用「隔天 03:55 前抵達」、首班車用「04:00 後出發」查
+- LLM 供應商瞬間限流時後端自己再試一次，還是失敗才回錯誤（聊天室有「重試」）
+
+## 位置、方案卡片與問答
+
+```
+「我要到台北車站」→ ask_location → 聊天室出現「取得所在位置」按鈕 → 瀏覽器授權 → 網頁代送「我現在的座標位置是 25.0136, 121.4628」
+→ LLM 看前面的對話知道目的地 → plans {from:"@here", to:"台北"} → 前端查詢 → 左右滑的方案卡片 → 點了到查詢頁
+```
+
+- 指令：`ask_location`（要位置）、`plans`（整理方案）、`ask_options`（給 2～6 個可以點的回答）。說明在 `commands.md`
+- **座標由前端從對話裡讀**（`positionInText`），LLM 只寫 `@here`，不讓它抄數字。取到小數 4 位、30 分鐘內有效；一律由用戶按按鈕才定位，不會自己跳授權詢問
+- 用戶給了位置而 LLM 沒有下查詢指令時，前端照要位置時記下的指令做（`stores/assistant.js` 的 `then`）
+- 挑方案在 `client/src/ai/suggest.js`，都用既有 API，由前端同時查：最近的車站用車站清單算，班次用 `app_trip/journeys`，公車用 `public_bus_od/plan`；只有「最近的站牌」是 `public_bus_stop/nearest`
+- 規則：鐵路排前面（最早到目的地的先列），公車有直達或轉乘一次的才列；出發時刻加上走到車站的估計時間；別的車站又晚又貴又要多轉的不列
+- 卡片（`client/src/ai/cards.js`）的重點是**在哪一站上車和搭法**，時刻只是範例：每種搭法只列最快的一班，標「建議班次」；「預估 HH:MM 走到站」就是帶去查詢頁的時刻。文字要短，時刻用大字
+  - 搭法：直達寫車次或路線；轉一次寫公司與線、在哪一站轉車；轉兩次以上寫公司與線、要轉幾次
+  - **推估的都要寫明**：走到站的時間寫「預估」；捷運、輕軌推算的時刻加「約」並註明哪一個是推估（看 `DepartureSource`／`ArrivalSource`）；公車只有車程，註明依站間距離推估、不含等車
+- **目的地不是車站時**：LLM 把地點寫在 `place`、它認為的車站寫在 `to`；前端用站牌資料查地點的座標（`plan.js` 的 `planGoal`），再由 `suggest.js` 的 `placeGoals` 挑下車站：
+  候選是最近的車站、LLM 說的車站、最近的高鐵站，各查一次到目的地的公車，沒有公車可接的不用；最後比「到站時刻＋公車時間」。最近的車站不一定最快（佛光山最近的是六塊厝，但沒有公車，左營有直達的）。
+  站牌資料裡查不到時，只能用 LLM 說的車站，標明是 AI 推測的；LLM 也沒給車站就說找不到。公車沒開放時沒有站牌資料可以核對，一律標推測
+- **用戶明說的條件優先，沒說才用預設**（現在出發、最早到目的地的先列）：
+  「幾點前要到」→ `by=arr`（下車後還要的時間先扣掉）；最便宜、少轉乘、車程短 → `prefer`；不搭高鐵、只搭區間車 → `no_hsr`、`no_express`；只搭公車、鐵路、指名高鐵 → `only`
+- 離最近的車站與站牌都超過 `APP_NEAREST_MAX_METERS`（`libs/config.json`，經 `public_info/init` 的 `Ai.NearestMax` 給前端）→「離任何車站都還很遠」；有站但到不了（離島）→「沒有找到方案」
+
+## 測試
+
+- `cd client && npm test`：指令檢查、SSE、操作計畫（不連網路）
+- 真的 LLM 來回：`TDX_BASE=<本機後端> TDX_PAT=<後臺 PAT> node --import ./tests/bus/_setup/register.mjs tests/ai/ask_llm.mjs`（在 `client/` 執行）。
+  題目在 `client/tests/ai/questions.mjs`，每題寫明最後的網址、表單值或回話條件；`--only=r,b` 只跑部分、`--jobs=3` 同時幾題、`--save=檔案` 存原始回應。
+  沒帶 PAT 會碰到每分鐘次數限制。改了提示文件、指令表或 `plan.js` 之後跑一次；LLM 每次回答不同，偶爾一兩題不符合時先用 `--only` 重問幾次再判斷

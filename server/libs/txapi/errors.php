@@ -53,6 +53,13 @@ const APP_ERRORS = [
               'msg' => '登入失敗太多次：同一 IP 15 分鐘內最多 {max} 次，請 {retry} 秒後再試'],
     42904 => ['http' => 429, 'name' => 'RATE_LIMIT_MARK',
               'msg' => '{feature}：同一 IP {seconds} 秒內最多執行 {times} 次，請 {retry} 秒後再試'],
+    // 403／502／503：AI 助理（app_ai）
+    40304 => ['http' => 403, 'name' => 'AI_ORIGIN_NOT_ALLOWED',
+              'msg' => 'AI 助理只提供本站的網頁使用'],
+    50220 => ['http' => 502, 'name' => 'AI_UPSTREAM_FAILED',
+              'msg' => 'AI 助理暫時沒有回應，請稍後再試'],
+    50322 => ['http' => 503, 'name' => 'AI_NOT_AVAILABLE',
+              'msg' => 'AI 助理目前沒有開放'],
     // 503：後臺無法初始化
     50301 => ['http' => 503, 'name' => 'ADMIN_SECRET_MISSING',
               'msg' => '後臺需要 APP_SECRET_KEY，但無法寫入 custom/libs/config.json；請手動加上這一項後再試'],

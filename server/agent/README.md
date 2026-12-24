@@ -39,6 +39,7 @@ PAT 在後臺頁面（網址見 custom/agent/README.md）登入後的「我的�
 
 | skill | 用途 |
 | --- | --- |
+| [ai-assistant](skills/ai-assistant/SKILL.md) | 前端的 AI 助理（聊天圓球）：後端 `app_ai` 與提示文件、操作指令表、前端怎麼把指令變成換頁與填表單、用真的 LLM 測試問句（`client/tests/ai/`）；改說明頁文字後重建提示文件 `scripts/build_about.mjs`（Node.js） |
 | [bus-data](skills/bus-data/SKILL.md) | 公車客運離線資料：下載（DataVersion、內容指紋、票價只在指定時抓）、抽取中間檔、建 `sqlite/bus.sqlite` 與檢查、換回；票價模組與設定檔 `bus_fare.json`；查詢 API `public_bus_*` 與票價計算規則；開發規格 `DEV_SPEC_BUS_INITIAL.md`、驗證腳本 `scripts/verify.mjs`、驗收腳本 `scripts/query_check.mjs`、`scripts/transport_check.mjs`（運具開放與關閉；Node.js）、本機回歸 `scripts/local_check.php`；後臺「離線資料」頁與運具開關 |
 | [data-pipeline](skills/data-pipeline/SKILL.md) | 資料更新流程：離線資料下載（TDX 同步、重建各運具的資料庫，`--transport` 必帶）與轉乘群組、里程重建，可分段或串接執行；本機新環境同步線上的離線資料（`mirror`）；腳本 `scripts/pipeline.php`，排程方式 |
 | [metro-travel-time](skills/metro-travel-time/SKILL.md) | 捷運站間行駛時間（TDX S2STravelTime）存成路線站距表或原始起訖矩陣；獨立驗證腳本 `scripts/s2s_to_offsets.php` |

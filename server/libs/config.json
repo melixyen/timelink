@@ -258,6 +258,12 @@
             "default": 1000,
             "desc": "public_bus_stop/nearby 的 radius 上限（公尺）"
         },
+        "APP_NEAREST_MAX_METERS": {
+            "group": "查詢限制",
+            "level": "public",
+            "default": 10000,
+            "desc": "用座標找最近的車站、站牌時，直線距離最遠幾公尺：public_bus_stop/nearest 與 AI 助理的方案（public_info/init 的 Ai.NearestMax）都用這個，超過就當成附近沒有站"
+        },
         "APP_MAX_TRANSFERS_MAX": {
             "group": "查詢限制",
             "level": "public",
@@ -524,6 +530,72 @@
             "level": "public",
             "default": 30,
             "desc": "查 TDX 剩餘額度時，最近一次觀測比這個秒數新就不再額外探測"
+        },
+        "AI_CHAT_ENABLED": {
+            "group": "AI 助理",
+            "level": "public",
+            "default": true,
+            "desc": "是否提供 AI 助理（前端的聊天圓球，/txapi/app_ai）。AI_CHAT_API_URL 與 AI_CHAT_SECRET 都有填才會啟用；要暫時關掉時改成 false，不必清掉金鑰"
+        },
+        "AI_CHAT_API_URL": {
+            "group": "AI 助理",
+            "level": "private",
+            "default": "",
+            "desc": "聊天機器人服務（changbot 的 JSON 轉換 API）的網址，不含 ?action=，例如 https://chat.example.com/api.php。空白＝不提供 AI 助理"
+        },
+        "AI_CHAT_SECRET": {
+            "group": "AI 助理",
+            "level": "secret",
+            "default": "",
+            "desc": "聊天機器人服務的 bot secret（以 Authorization: Bearer 送出）。空白＝不提供 AI 助理"
+        },
+        "AI_CHAT_TIMEOUT": {
+            "group": "AI 助理",
+            "level": "public",
+            "default": 60,
+            "desc": "一次對話最多等聊天機器人服務幾秒"
+        },
+        "AI_CHAT_HELLO_SECONDS": {
+            "group": "AI 助理",
+            "level": "public",
+            "default": 300,
+            "desc": "連線檢查（app_ai/hello）成功的結果保留幾秒，期間不再向聊天機器人服務確認；失敗的結果只保留 30 秒以內"
+        },
+        "AI_CHAT_MESSAGE_MAX": {
+            "group": "AI 助理",
+            "level": "public",
+            "default": 300,
+            "desc": "用戶一句話最多幾個字"
+        },
+        "AI_CHAT_HISTORY_MAX": {
+            "group": "AI 助理",
+            "level": "public",
+            "default": 8,
+            "desc": "每次對話最多帶前面幾則訊息給聊天機器人參考（用戶與助理各算一則）"
+        },
+        "QUERY_AI_CHAT_IP_SECONDS": {
+            "group": "AI 助理",
+            "level": "public",
+            "default": 60,
+            "desc": "AI 助理對話（app_ai/chat）同一 IP 的短時間窗秒數：時間窗內最多對話 QUERY_AI_CHAT_IP_TIMES 次。0＝不限制"
+        },
+        "QUERY_AI_CHAT_IP_TIMES": {
+            "group": "AI 助理",
+            "level": "public",
+            "default": 10,
+            "desc": "AI 助理同一 IP 在 QUERY_AI_CHAT_IP_SECONDS 秒內最多對話幾次。0＝不限制"
+        },
+        "QUERY_AI_CHAT_DAY_SECONDS": {
+            "group": "AI 助理",
+            "level": "public",
+            "default": 86400,
+            "desc": "AI 助理對話同一 IP 的長時間窗秒數（預設一天）：時間窗內最多對話 QUERY_AI_CHAT_DAY_TIMES 次。0＝不限制"
+        },
+        "QUERY_AI_CHAT_DAY_TIMES": {
+            "group": "AI 助理",
+            "level": "public",
+            "default": 1000,
+            "desc": "AI 助理同一 IP 在 QUERY_AI_CHAT_DAY_SECONDS 秒內最多對話幾次。0＝不限制"
         }
     }
 }

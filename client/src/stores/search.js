@@ -5,27 +5,13 @@ import { api } from '@/api/txapi'
 import { t } from '@/i18n'
 import { config } from '@/config'
 import { buildRouteText } from '@/utils/format'
+import { nextSlot } from '@/utils/nextSlot'
 import { usePublicStationStore } from '@/stores/publicStation'
 import { usePublicLineStore } from '@/stores/publicLine'
 
 /** 星期幾（依目前語言） */
 export function weekNames() {
   return Array.from({ length: 7 }, (_, i) => t(`week.${i}`))
-}
-
-/** 排列順序選項（依目前語言） */
-/**
- * 現在之後最近的一個 5 分鐘刻度（時刻下拉以 5 分鐘為單位）：12:03 → 12:05、12:00 → 12:00；
- * 23:58 進位到隔天 00:00，星期也跟著換成隔天。回傳 { time: 'HH:MM', week }
- */
-export function nextSlot(now = new Date()) {
-  const d = new Date(now.getTime())
-  d.setSeconds(0, 0)
-  const m = Math.ceil((d.getMinutes() + (now.getSeconds() || now.getMilliseconds() ? 1 : 0)) / 5) * 5
-  d.setMinutes(0)
-  d.setMinutes(m)
-  const pad = (n) => String(n).padStart(2, '0')
-  return { time: `${pad(d.getHours())}:${pad(d.getMinutes())}`, week: d.getDay() }
 }
 
 /**
@@ -42,6 +28,7 @@ export function journeyKeys(list) {
   })
 }
 
+/** 排列順序選項（依目前語言） */
 export function sortOptions() {
   return [
     { value: 'arrival', label: t('sort.arrival') },

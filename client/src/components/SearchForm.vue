@@ -12,7 +12,8 @@ import FlipTime from '@/components/FlipTime.vue'
 import V3Icon from '@/components/V3Icon.vue'
 import { usePublicStationStore } from '@/stores/publicStation'
 import { usePublicLineStore } from '@/stores/publicLine'
-import { nextSlot, sortOptions, useSearchStore } from '@/stores/search'
+import { sortOptions, useSearchStore } from '@/stores/search'
+import { nextSlot } from '@/utils/nextSlot'
 import { textOn } from '@/utils/format'
 
 const props = defineProps({

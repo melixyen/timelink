@@ -86,6 +86,10 @@ MD;
     $qHour = queryLimitText($ql['hour']);
     $qRange = queryLimitText($ql['range'], 'minutes');
     $depCount = APP_DEPARTURES_COUNT_DEFAULT;
+    $aiMin = (int) QUERY_AI_CHAT_IP_TIMES;
+    $aiMinSec = (int) QUERY_AI_CHAT_IP_SECONDS;
+    $aiDay = (int) QUERY_AI_CHAT_DAY_TIMES;
+    $aiDaySec = (int) QUERY_AI_CHAT_DAY_SECONDS;
     $journeyRoutes = APP_JOURNEY_ROUTES;
     $fullSec = APP_JOURNEY_FULL_SECONDS;
     $fullIp = (int) QUERY_FULL_SEARCH_IP_SECONDS;
@@ -115,6 +119,7 @@ MD;
     $busLimitMax = (int) APP_BUS_SEARCH_LIMIT_MAX;
     $busRadiusDef = (int) APP_BUS_NEARBY_RADIUS_DEFAULT;
     $busRadiusMax = (int) APP_BUS_NEARBY_RADIUS_MAX;
+    $nearestMax = (int) APP_NEAREST_MAX_METERS;
     $busTitle = TRANSPORTS['bus']['title'];
     $coreTitles = implode('、', array_map(function ($c) { return $c['title']; }, array_filter(TRANSPORTS, function ($c) { return !empty($c['core']); })));
     $busOpen = transportOpen('bus') ? '**已開放**' : '**未開放**（回 503，`errorCode` 50321；後臺身分照常可查，回應不快取）';
@@ -415,6 +420,7 @@ GET https://{$host}/txapi/public_bus_stop/search?q=市政府&scope=TPE          
 GET https://{$host}/txapi/public_bus_stop/detail?stop=TPE15325                           站牌與經過的路線（stop 可多個）
 GET https://{$host}/txapi/public_bus_stop/station?stop=TPE15325                          站位合併：同範圍同 StationID 的所有站牌與經過路線（或 station=<StationID>&scope=TPE）
 GET https://{$host}/txapi/public_bus_stop/nearby?lat=25.0478&lon=121.5170&radius={$busRadiusDef}       附近站位（由近到遠）
+GET https://{$host}/txapi/public_bus_stop/nearest?lat=25.0478&lon=121.5170&limit=3        最近的站位（直線 {$nearestMax} 公尺內，不必給半徑；沒有就 Total 0）
 GET https://{$host}/txapi/public_bus_fare/pair?subroute=TPE157462&direction=1&from=TPE15294&to=TPE15325   兩站間全票
 GET https://{$host}/txapi/public_bus_fare/route?route=TPE16111                          各子路線的計費方式
 GET https://{$host}/txapi/public_bus_fare/from?subroute=TPE157462&direction=1&from=TPE15300   從上車站到後面每一站的全票（一次回整條路線）
@@ -532,6 +538,21 @@ TRA-0950.TRA.local.TRA-1000.TRA.express.TRA-3300                                
 
 `extra=0`（預設）不排除；`1` 臺鐵只搭區間車與區間快；`2` 不搭高鐵；`3` 兩者都不搭。捷運、輕軌一律可搭。慢車與快車的分法在
 `libs/txapi/transfer/data/transfer_seed.json` 的 `ClassChange`（臺鐵依車種代碼；高鐵、機捷依停靠站，起訖之間每站都停的是慢車）；快慢車換車站、區間車接力站在補充資料 `transfer_route_supplements.json` 的 `Meta`。
+
+### AI 助理 `app_ai`
+
+給本站前端的聊天圓球用，不是公開查詢 API：只收同網域或 `ALLOWED_ORIGINS` 列出的網站（其他來源回 403，`errorCode` 40304；後臺身分不限）。
+設定檔的 `AI_CHAT_API_URL` 與 `AI_CHAT_SECRET` 都有填、`AI_CHAT_ENABLED` 沒有關掉時才啟用；啟用時 `public_info/init` 的 `data` 多一個 `Ai`（連線路徑與上限，**不含網址與金鑰**），沒有啟用時沒有這個欄位。
+
+```
+GET  https://{$host}/txapi/app_ai/hello    連得上聊天機器人服務時回 {"Ready": true}，否則 503（50322）；不會用到 LLM
+POST https://{$host}/txapi/app_ai/chat     送出一句話，以 SSE 回覆
+```
+
+- `chat` 的內容是 JSON：`message`（用戶的一句話）、`state`（目前畫面的文字描述，只收固定欄位）、`history`（前幾則 `{role: user|assistant, text}`）。角色設定、文件、操作指令表都由後端組，前端不能改
+- SSE 事件：`accepted`（收到了）→ 每隔幾秒一行 `: ping` → `reply`（`reply_chat` 回話、`is_need_next_chat`、`data.steps` 操作指令）或 `error`（50220）→ `done`。還沒開始串流就失敗的（參數錯誤、次數限制）回一般的 JSON 錯誤
+- 次數限制：同一 IP 的短時間窗與一天各一道（目前 {$aiMin} 次／{$aiMinSec} 秒、{$aiDay} 次／{$aiDaySec} 秒），超過回 429。要改值：各站在 `custom/libs/config.json` 或後臺「設定管理」設 `QUERY_AI_CHAT_IP_TIMES`、`QUERY_AI_CHAT_DAY_TIMES`，預設值在 `libs/config.json`
+- 對話內容不存在本站。用戶在聊天室按「取得所在位置」並允許瀏覽器定位後，座標（取到小數 4 位，約 11 公尺）會放在那句話裡送到聊天機器人服務；附近車站、班次、公車方案由網頁用既有的查詢 API 取得（`public_bus_stop/nearest`、`app_trip/journeys`、`public_bus_od/plan`），距離上限是 `Ai.NearestMax`
 
 ## 後臺（`admin_` 開頭的 action）
 

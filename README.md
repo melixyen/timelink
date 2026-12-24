@@ -28,6 +28,7 @@ API 說明在網站的 `/txapi/readme`（內容由 `server/libs/txapi/docs.php` 
 
 1. 把 `server/` 的內容放到網站根目錄
 2. 建立 `custom/libs/config.json`，只寫要覆蓋預設值的項目（完整清單與說明在 `libs/config.json`），至少要有 `TDX_CLIENT_ID`、`TDX_CLIENT_SECRET`、`APP_SECRET_KEY`、`SITE_HOST`、`ALLOWED_ORIGINS`
+   - AI 助理（選用）：再填 `AI_CHAT_API_URL`、`AI_CHAT_SECRET` 才會出現聊天圓球，沒填就完全不顯示；前端和 `server/` 不同網域時，前端的網域要列在 `ALLOWED_ORIGINS`
 3. 第一次執行時會自動建立 `custom/`、`download/`、`sqlite/`（預設在網站根目錄，要放到別處見下面「資料目錄的位置」）；後臺的第一個管理者帳號在首次執行後限定時間內建立（細節見 `/txapi/readme` 的「後臺」一節）
 4. 下載離線資料、建立資料庫與轉乘群組：見 `server/agent/skills/data-pipeline/SKILL.md`
    - 本機開發環境要和線上用同一份離線資料時，不必自己向 TDX 下載：`TDX_BASE=<線上主機> TDX_PAT=<後臺 PAT> php server/agent/skills/data-pipeline/scripts/pipeline.php mirror --transport=all --build`（見 [AGENTS.md](AGENTS.md)）

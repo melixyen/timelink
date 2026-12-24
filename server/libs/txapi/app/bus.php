@@ -652,6 +652,10 @@ function actionPublicBusStop()
                       'radius' => '半徑公尺 1～' . APP_BUS_NEARBY_RADIUS_MAX . '（預設 ' . APP_BUS_NEARBY_RADIUS_DEFAULT . '）',
                       'limit' => '站位數 1～' . APP_BUS_SEARCH_LIMIT_MAX . '（預設 ' . APP_BUS_SEARCH_LIMIT_DEFAULT . '）'],
                      txapiUrl('public_bus_stop', 'nearby', ['lat' => '25.0478', 'lon' => '121.5170', 'radius' => 300])],
+        'nearest' => ['appPublicBusStopNearest', '最近的站位：不必知道半徑，直線距離 ' . APP_NEAREST_MAX_METERS . ' 公尺內由近到遠；超過就沒有（Total 0）',
+                      ['lat' => '緯度（必填）', 'lon' => '經度（必填）',
+                       'limit' => '站位數 1～' . APP_BUS_SEARCH_LIMIT_MAX . '（預設 ' . APP_BUS_SEARCH_LIMIT_DEFAULT . '；只列最近一圈半徑內的）'],
+                      txapiUrl('public_bus_stop', 'nearest', ['lat' => '25.0478', 'lon' => '121.5170', 'limit' => 3])],
     ]);
 }
 
@@ -931,6 +935,30 @@ function appPublicBusStopStation()
 
 function appPublicBusStopNearby()
 {
+    list($lat, $lon) = appBusLatLonParam();
+    $radius = appParamInt('radius', APP_BUS_NEARBY_RADIUS_DEFAULT, 1, APP_BUS_NEARBY_RADIUS_MAX);
+    $limit = appBusLimitParam();
+    appSend(appBusStationsNear($lat, $lon, $radius, $limit), ['lat' => $lat, 'lon' => $lon, 'radius' => $radius, 'limit' => $limit]);
+}
+
+/** 半徑一圈一圈放大，有站就停：市區只查一小塊，偏遠地方才查到上限 */
+function appPublicBusStopNearest()
+{
+    list($lat, $lon) = appBusLatLonParam();
+    $limit = appBusLimitParam();
+    $max = max(1, (int) APP_NEAREST_MAX_METERS);
+    $radius = min($max, 500);
+    $r = appBusStationsNear($lat, $lon, $radius, $limit);
+    while (!$r['Total'] && $radius < $max) {
+        $radius = min($max, $radius * 2);
+        $r = appBusStationsNear($lat, $lon, $radius, $limit);
+    }
+    appSend($r, ['lat' => $lat, 'lon' => $lon, 'radius' => $radius, 'max' => $max, 'limit' => $limit]);
+}
+
+/** lat、lon 參數 → [緯度, 經度] */
+function appBusLatLonParam()
+{
     $lat = appParamRequired('lat', '緯度，例如 25.0478');
     $lon = appParamRequired('lon', '經度，例如 121.5170');
     foreach (['lat' => [$lat, -90, 90], 'lon' => [$lon, -180, 180]] as $n => $v) {
@@ -938,10 +966,12 @@ function appPublicBusStopNearby()
             appFail(40020, ['param' => $n, 'detail' => '要是 ' . $v[1] . '～' . $v[2] . ' 的數字']);
         }
     }
-    $lat = (float) $lat;
-    $lon = (float) $lon;
-    $radius = appParamInt('radius', APP_BUS_NEARBY_RADIUS_DEFAULT, 1, APP_BUS_NEARBY_RADIUS_MAX);
-    $limit = appBusLimitParam();
+    return [(float) $lat, (float) $lon];
+}
+
+/** 座標半徑內的站位，由近到遠：['Total' => 站位數, 'StopTotal' => 站牌數, 'Stations' => 前 limit 個] */
+function appBusStationsNear($lat, $lon, $radius, $limit)
+{
     $dLat = $radius / 111320;
     $dLon = $radius / (111320 * max(0.01, cos(deg2rad($lat))));
     $rows = appBusDb()->all('SELECT * FROM stop WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?',
@@ -973,8 +1003,7 @@ function appPublicBusStopNearby()
     foreach (appBusExpandStations(array_slice($groups, 0, $limit)) as $g) {
         $out[] = appBusStationBasic($g) + ['Distance' => (int) round($g['distance'])];
     }
-    appSend(['Total' => count($groups), 'StopTotal' => count($hits), 'Stations' => $out],
-            ['lat' => $lat, 'lon' => $lon, 'radius' => $radius, 'limit' => $limit]);
+    return ['Total' => count($groups), 'StopTotal' => count($hits), 'Stations' => $out];
 }
 
 /** 兩點距離（公尺） */

@@ -23,6 +23,7 @@
  *   bus.php         公車（離線資料 sqlite/bus.sqlite）：public_bus_route、public_bus_stop；運具未開放回 50321
  *   busfare.php     公車票價：public_bus_fare（段次、起迄、計費站區間等計費模組的查詢）
  *   busod.php       公車起訖：public_bus_od（直達與一次轉乘，不看時刻）
+ *   ../ai/ai.php    AI 助理：app_ai（連線檢查、SSE 對話；提示文件在 ../ai/prompt/）
  */
 
 require_once __DIR__ . '/../names.php';   // 補充名稱 txapiName()
@@ -39,6 +40,7 @@ require_once __DIR__ . '/journey.php';
 require_once __DIR__ . '/line.php';
 require_once __DIR__ . '/fare.php';
 require_once __DIR__ . '/bus.php';
+require_once __DIR__ . '/../ai/ai.php';   // AI 助理 app_ai
 
 /** 會員 token 的前綴（會員系統還沒做；後臺 PAT 是 ADMIN_PAT_PREFIX） */
 const APP_MEMBER_TOKEN_PREFIX = 'tlm_';

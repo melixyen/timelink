@@ -133,11 +133,15 @@ function queryLimitCheck($action)
  *                                              本來就要 PAT，所以後臺身分也受限
  *   REQUEST_DOWNLOAD__DOWNLOAD_LIMIT_IP        download 的 download（公開的離線資料檔案下載；每個檔案各算一次）；
  *                                              比照 mirror（使用者規則 2026-12），後臺身分也受限
+ *   REQUEST_APP_AI__CHAT_LIMIT_IP、REQUEST_APP_AI__CHAT_DAY_LIMIT_IP
+ *                                              app_ai 的 chat（每次都用到 LLM）；短時間與一天各一道，後臺身分不受限
  */
 const QUERY_LIMIT_MARKS = [
     'REQUEST_JOURNEYS__FULL_SEARCH_LIMIT_IP'  => ['QUERY_FULL_SEARCH_IP_SECONDS', 'QUERY_FULL_SEARCH_IP_TIMES', 'full_search', true],
     'REQUEST_ADMIN_DOWNLOAD__MIRROR_LIMIT_IP' => ['QUERY_MIRROR_IP_SECONDS', 'QUERY_MIRROR_IP_TIMES', 'mirror', false],
     'REQUEST_DOWNLOAD__DOWNLOAD_LIMIT_IP'     => ['QUERY_DOWNLOAD_IP_SECONDS', 'QUERY_DOWNLOAD_IP_TIMES', 'download', false],
+    'REQUEST_APP_AI__CHAT_LIMIT_IP'           => ['QUERY_AI_CHAT_IP_SECONDS', 'QUERY_AI_CHAT_IP_TIMES', 'AI', true],
+    'REQUEST_APP_AI__CHAT_DAY_LIMIT_IP'       => ['QUERY_AI_CHAT_DAY_SECONDS', 'QUERY_AI_CHAT_DAY_TIMES', 'AI', true],
 ];
 
 /** 標記的 [時間窗秒數, 可執行次數, 功能名稱, 後臺身分是否不受限]（秒數、次數讀設定檔） */

@@ -1,0 +1,58 @@
+/**
+ * AI 助理：把目前的畫面整理成 LLM 看得懂的幾行字（欄位名稱要和後端 ai.php 的 AI_STATE_KEYS、AI_LANG_KEYS 一致）。
+ * 站名、頁名一律給中文（指令表的站名也是中文），和介面語言無關。
+ */
+import { formatPosition, nameOf, SYSTEMS } from '@/ai/resolve'
+
+const PAGES = { search: '軌道查詢', bus: '公車客運', stations: '車站清單', lines: '路線清單', about: '使用說明', preference: '偏好設定', station: '車站時刻表' }
+/** 帶幾列查詢結果：前幾列之外，最早到、最快、轉乘最少、最便宜的一定帶 */
+const RESULTS = 8
+const TAG = { Fastest: '最早到', ShortestTime: '車程最短', FewestTransfers: '轉乘最少', Cheapest: '最便宜' }
+
+const pad = (n) => String(n).padStart(2, '0')
+/** 星期幾 → 從今天起最近的那一天 YYYY-MM-DD */
+export function dateOf(week, now) {
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  d.setDate(d.getDate() + ((((Number(week) - d.getDay()) % 7) + 7) % 7))
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
+/** 查詢結果 → 給 LLM 的文字列 */
+export function resultRows(journeys) {
+  const picked = journeys.map((j, i) => ({ j, i })).filter(({ j, i }) => i < 5 || (j.Tags || []).some((t) => TAG[t]))
+  return picked.slice(0, RESULTS).map(({ j, i }) => {
+    const rides = (j.Legs || []).filter((l) => l.Type === 'ride')
+    const path = rides.map((l) => `${nameOf(l.From)}─${SYSTEMS[l.System]?.[0] || ''}${l.TrainNo ? ` ${l.TrainNo} 次` : ''}→${nameOf(l.To)}`).join('、')
+    const tags = (j.Tags || []).map((t) => TAG[t]).filter(Boolean)
+    const fare = typeof j.Fare?.Total === 'number' ? `，$${j.Fare.Total}` : ''
+    return `${i + 1}. ${j.DepartureTime}→${j.ArrivalTime}，${j.TravelMinutes} 分，轉乘 ${j.TransferCount} 次${fare}${tags.length ? `（${tags.join('、')}）` : ''}，${path}`
+  })
+}
+
+/**
+ * page：路由名稱；form、searched、journeys：軌道查詢；chosen：表單的起訖是用戶或助理填的（不是預設站）；
+ * bus：{ query, from, to, route }；lang、browserLang；position：用戶給過的座標；plans：剛列出的方案卡片（文字）；auto：這句是網頁代送的
+ */
+export function buildState({ page, lang, browserLang, form, searched, chosen, journeys, stationZh, bus, now, position, plans, auto }) {
+  const s = { page: PAGES[page] || '', lang, browser_lang: browserLang }
+  if (searched || chosen) {
+    const research = form.mode === 'research'
+    Object.assign(s, {
+      rail_from: stationZh(form.from),
+      rail_to: stationZh(form.to),
+      rail_date: dateOf(form.week, now),
+      rail_time: research ? form.start : form.time,
+      rail_end: research ? form.end : undefined,
+      rail_by: form.by === 'arr' ? '以抵達時刻為準' : undefined,
+      rail_mode: research ? '研究模式' : undefined,
+      rail_no_express: form.extra & 1 ? '是' : undefined,
+      rail_no_hsr: form.extra & 2 ? '是' : undefined,
+    })
+  }
+  if (searched && page === 'search') s.results = resultRows(journeys || [])
+  if (position) s.position = `已取得（${formatPosition(position)}）`
+  if (plans?.length) s.plans = plans
+  if (auto) s.auto = true
+  for (const k of ['query', 'from', 'to', 'route']) if (bus?.[k]) s[`bus_${k}`] = bus[k]
+  return s
+}

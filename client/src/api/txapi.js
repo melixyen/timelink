@@ -111,6 +111,8 @@ async function request(path, params = {}) {
 export const api = {
   // 前端啟動資料：可用的運具（設定類，後端不快取）
   init: () => request('/txapi/public_info/init'),
+  /** AI 助理能不能用（path 是 init 的 Ai.Hello）：後端實際連過聊天機器人服務，成功才顯示圓球 */
+  aiHello: (path) => request(path),
   // 系統、營運單位
   systems: () => request('/txapi/public_info/systems'),
   // 多語系名稱的取用規則（各語言的欄位與退回順序）
@@ -146,6 +148,8 @@ export const api = {
   busStopSearch: (q, limit = 100, scope) => request('/txapi/public_bus_stop/search', { q, limit, scope }),
   busStopDetail: (stop) => request('/txapi/public_bus_stop/detail', { stop }),
   busStopStation: (stop) => request('/txapi/public_bus_stop/station', { stop }),
+  // 最近的站位：不必給半徑，直線距離上限由後端設定（APP_NEAREST_MAX_METERS）
+  busStopNearest: (lat, lon, limit = 3) => request('/txapi/public_bus_stop/nearest', { lat, lon, limit }),
   busStopNearby: (lat, lon, radius, limit = 100) => request('/txapi/public_bus_stop/nearby', { lat, lon, radius, limit }),
   busFareRoute: (route) => request('/txapi/public_bus_fare/route', { route }),
   busFarePair: (params) => request('/txapi/public_bus_fare/pair', params),

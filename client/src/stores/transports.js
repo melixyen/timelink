@@ -12,6 +12,7 @@ export const CORE_TRANSPORTS = ['rail'] // 後端 TRANSPORTS 的 core（一律�
 export const useTransportStore = defineStore('transports', () => {
   const list = ref(CORE_TRANSPORTS.map((t) => ({ Transport: t, Core: true })))
   const loaded = ref(false) // 已從 init 取得（false＝只有核心運具的後備清單）
+  const ai = ref(null) // init 的 Ai：後端有設定 AI 助理才有（連線資訊，沒有金鑰），App.vue 依它載入聊天元件
   const codes = computed(() => new Set(list.value.map((x) => x.Transport)))
 
   function apply(res) {
@@ -20,6 +21,7 @@ export const useTransportStore = defineStore('transports', () => {
     const missing = CORE_TRANSPORTS.filter((t) => !items.some((x) => x.Transport === t))
     list.value = [...missing.map((t) => ({ Transport: t, Core: true })), ...items]
     loaded.value = true
+    ai.value = res.data.Ai || null
     return true
   }
 
@@ -44,7 +46,7 @@ export const useTransportStore = defineStore('transports', () => {
     return codes.value.has(t)
   }
 
-  return { list, loaded, codes, apply, load, has }
+  return { list, loaded, ai, codes, apply, load, has }
 })
 
 /** 運具是否可用（元件外也能用：路由守衛、導航清單） */
