@@ -2,7 +2,8 @@
 /**
  * AI 助理的圓球與聊天室外框。
  *   圓球：可以拖到畫面任何地方（放開的位置記在這台裝置），點一下打開聊天室；有沒讀過的回覆時顯示紅色數字與內容預覽
- *   聊天室：電腦是可以拖動的視窗（拖標題列），手機占滿整個畫面；縮小就變回圓球
+ *   聊天室：懸浮彈窗，不是一頁，和網址、上一頁無關；用自己的收合鈕變回圓球，展開、收合時像從圓球裡長出來、縮回去。
+ *           電腦貼著離圓球最近的螢幕角落，留出主畫面讓用戶邊聊邊看，也可以拖動（拖標題列）；手機四周留 10px 淺灰遮罩，點遮罩也會收合
  * 後端確認連得上聊天機器人（store 的 ready）之前什麼都不顯示
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -18,7 +19,10 @@ const ai = useAssistantStore()
 
 const BALL = 56
 const EDGE = 8
-const WIN = { w: 384, h: 580 }
+/** 手機聊天室四周留的空隙 */
+const GAP = 10
+/** 電腦聊天室的大小：螢幕寬、高的幾成，限制在 min～max；margin 是和螢幕角落的距離 */
+const WIN = { w: { rate: 0.3, min: 340, max: 384 }, h: { rate: 0.68, min: 360, max: 600 }, margin: 16 }
 const POS_KEY = 'timelink.ai.ball'
 const PREVIEW_MS = 8000
 
@@ -105,35 +109,63 @@ watch(
 // ---------------------------------------------------------------- 聊天室
 const ballEl = ref(null)
 const chat = ref(null)
-const win = ref(null) // 電腦：視窗左上角；null＝還沒打開過，貼著圓球
-const winSize = computed(() => ({ w: Math.min(WIN.w, vw.value - EDGE * 2), h: Math.min(WIN.h, vh.value - EDGE * 2) }))
+const win = ref(null) // 電腦：用戶拖過的左上角；null＝沒拖過，貼著螢幕角落
+const winSide = (screen, { rate, min, max }) => Math.round(Math.min(clamp(screen * rate, min, max), screen - WIN.margin * 2))
+const winSize = computed(() => ({ w: winSide(vw.value, WIN.w), h: winSide(vh.value, WIN.h) }))
+/** 離圓球最近的螢幕角落（左上、右上、左下、右下） */
+const winCorner = computed(() => ({
+  x: onLeft.value ? WIN.margin : vw.value - WIN.margin - winSize.value.w,
+  y: ball.value.y + BALL / 2 < vh.value / 2 ? WIN.margin : vh.value - WIN.margin - winSize.value.h,
+}))
 const inBounds = ({ x, y }) => ({
   x: clamp(x, EDGE, vw.value - winSize.value.w - EDGE),
   y: clamp(y, EDGE, vh.value - winSize.value.h - EDGE),
 })
+const winBox = computed(() => {
+  if (props.mobile) return { x: GAP, y: view.value.top + GAP, w: vw.value - GAP * 2, h: view.value.h - GAP * 2 }
+  const p = win.value ? inBounds(win.value) : winCorner.value
+  return { ...p, ...winSize.value }
+})
+/** 圓球中心在聊天室的上半還是下半：決定往下長還是往上長 */
+const growDown = computed(() => ball.value.y + BALL / 2 < winBox.value.y + winBox.value.h / 2)
+/** 位置大小，加上展開動畫要的變數：動畫第一格剛好和圓球重疊（位置、大小都一樣），再以圓球為中心長大 */
 const winStyle = computed(() => {
-  if (props.mobile) return { left: 0, top: `${view.value.top}px`, width: '100%', height: `${view.value.h}px` }
-  const p = inBounds(win.value || { x: onLeft.value ? ball.value.x : ball.value.x + BALL - winSize.value.w, y: ball.value.y + BALL - winSize.value.h })
-  return { left: `${p.x}px`, top: `${p.y}px`, width: `${winSize.value.w}px`, height: `${winSize.value.h}px` }
+  const { x, y, w, h } = winBox.value
+  const ox = ball.value.x + BALL / 2 - x
+  const oy = ball.value.y + BALL / 2 - y
+  const sx = BALL / w
+  const sy = BALL / h
+  return {
+    left: `${x}px`,
+    top: `${y}px`,
+    width: `${w}px`,
+    height: `${h}px`,
+    '--ox': `${ox}px`,
+    '--oy': `${oy}px`,
+    '--sx': sx,
+    '--sy': sy,
+    '--tx': `${(ox - w / 2) * sx}px`,
+    '--ty': `${(oy - h / 2) * sy}px`,
+    '--neck': `${clamp((ox / w) * 100, 14, 86)}%`,
+    '--lean': `${(ox > w / 2) === growDown.value ? -9 : 9}deg`,
+  }
 })
 const headDown = useDrag({
   canStart: (e) => !props.mobile && !e.target.closest('button'),
-  start: () => ({ x: parseFloat(winStyle.value.left), y: parseFloat(winStyle.value.top) }),
+  start: () => ({ x: winBox.value.x, y: winBox.value.y }),
   move: (p) => (win.value = inBounds(p)),
 })
 
 function show() {
   win.value = null
   ai.show()
-  pushEntry()
   nextTick(() => chat.value?.focus(!props.mobile))
 }
 function hide() {
   ai.hide()
-  if (pushed) window.history.back()
   nextTick(() => ballEl.value?.focus({ preventScroll: true }))
 }
-// 手機：聊天室蓋住畫面時不讓後面的頁面跟著捲；電腦可以一邊聊一邊操作網頁
+// 手機：聊天室打開時不讓後面的頁面跟著捲；電腦可以一邊聊一邊操作網頁
 watch(
   () => ai.open && props.mobile,
   (lock) => document.documentElement.classList.toggle('ai-lock', lock),
@@ -142,27 +174,9 @@ watch(
 watch(
   () => ai.acted,
   ({ stay }) => {
-    if (!props.mobile) return
-    pushed = false // 已經換到新的頁面，返回鍵照平常回到上一頁
-    if (!stay) ai.hide()
-    else if (ai.open) pushEntry() // 聊天室還開著：返回鍵先關掉它
+    if (props.mobile && !stay) ai.hide()
   },
 )
-
-// 手機的返回鍵／上一頁：聊天室占滿畫面，用戶會預期返回＝關掉它。打開時多寫一筆同網址的瀏覽紀錄，返回時用掉那一筆；
-// 用按鈕縮小時也退回去。這一筆的網址和狀態都和目前頁面相同，不交給 vue-router 處理（capture：比它的監聽早執行）
-let pushed = false
-function pushEntry() {
-  if (!props.mobile || pushed) return
-  window.history.pushState({ ...window.history.state }, '')
-  pushed = true
-}
-function onPop(e) {
-  if (!pushed) return
-  pushed = false
-  e.stopImmediatePropagation()
-  ai.hide()
-}
 
 /** 表單填好、等用戶自己按「尋找」：捲到按鈕並閃一下 */
 let glowTimer = 0
@@ -183,14 +197,12 @@ watch(
 onMounted(() => {
   measure()
   window.addEventListener('resize', measure)
-  window.addEventListener('popstate', onPop, { capture: true })
   window.visualViewport?.addEventListener('resize', measure)
   window.visualViewport?.addEventListener('scroll', measure)
   ai.start(props.info)
 })
 onBeforeUnmount(() => {
   window.removeEventListener('resize', measure)
-  window.removeEventListener('popstate', onPop, { capture: true })
   window.visualViewport?.removeEventListener('resize', measure)
   window.visualViewport?.removeEventListener('scroll', measure)
   document.documentElement.classList.remove('ai-lock')
@@ -222,8 +234,11 @@ onBeforeUnmount(() => {
         </transition>
       </div>
     </transition>
+    <transition name="ai-mask">
+      <div v-if="ai.open && mobile" class="ai-mask" aria-hidden="true" @click="hide" />
+    </transition>
     <transition name="ai-win">
-      <section v-if="ai.open" class="ai-win" :class="{ 'is-full': mobile }" :style="winStyle" role="dialog" :aria-label="t('ai.title')" @keydown.esc.stop="hide">
+      <section v-if="ai.open" class="ai-win" :class="{ 'is-mobile': mobile, 'is-down': growDown }" :style="winStyle" role="dialog" :aria-modal="mobile || undefined" :aria-label="t('ai.title')" @keydown.esc.stop="hide">
         <header class="ai-win__hd" @pointerdown="headDown">
           <span class="ai-win__logo"><V3Icon name="chat" :size="20" /></span>
           <b>{{ t('ai.title') }}</b>
@@ -340,10 +355,24 @@ onBeforeUnmount(() => {
   background: #fff;
   box-shadow: 0 14px 44px rgba(15, 40, 80, 0.34);
 }
-.ai-win.is-full {
+.ai-win.is-mobile {
   z-index: 190;
-  border-radius: 0;
-  box-shadow: none;
+}
+.ai-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 189;
+  background: rgba(196, 202, 210, 0.72);
+  touch-action: none;
+}
+/* 展開時第一格是圓球的顏色，長大時退掉 */
+.ai-win::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--v3-blue);
+  opacity: 0;
+  pointer-events: none;
 }
 .ai-win__hd {
   flex: none;
@@ -359,8 +388,7 @@ onBeforeUnmount(() => {
   user-select: none;
   -webkit-user-select: none;
 }
-.is-full .ai-win__hd {
-  padding-top: calc(8px + env(safe-area-inset-top, 0px));
+.is-mobile .ai-win__hd {
   cursor: default;
 }
 .ai-win__hd b {
@@ -399,21 +427,233 @@ onBeforeUnmount(() => {
   overflow: hidden;
   clip-path: inset(50%);
 }
-.ai-pop-enter-active,
-.ai-pop-leave-active,
 .ai-fade-enter-active,
-.ai-fade-leave-active,
-.ai-win-enter-active,
-.ai-win-leave-active {
+.ai-fade-leave-active {
   transition: opacity 0.16s ease;
 }
-.ai-pop-enter-from,
-.ai-pop-leave-to,
+.ai-mask-enter-active,
+.ai-mask-leave-active {
+  transition: opacity 0.3s ease;
+}
 .ai-fade-enter-from,
 .ai-fade-leave-to,
-.ai-win-enter-from,
-.ai-win-leave-to {
+.ai-mask-enter-from,
+.ai-mask-leave-to,
+.ai-pop-enter-from {
   opacity: 0;
+}
+/* 圓球：展開時直接讓位給聊天室，收合時等聊天室縮回來才出現 */
+.ai-pop-enter-active {
+  transition: opacity 0.02s linear 0.28s;
+}
+/* 聊天室從圓球裡長出來：先拉長、靠圓球那端還是細的，再撐開。收合用同一段動畫倒著放 */
+.ai-win-enter-active,
+.ai-win-leave-active {
+  animation: ai-genie-up 0.3s cubic-bezier(0.3, 0.2, 0.4, 1) both;
+  transform-origin: var(--ox) var(--oy);
+  will-change: transform, clip-path;
+  pointer-events: none;
+}
+.ai-win-enter-active.is-down,
+.ai-win-leave-active.is-down {
+  animation-name: ai-genie-down;
+}
+.ai-win-enter-active::after,
+.ai-win-leave-active::after {
+  animation: ai-tint 0.3s linear both;
+}
+.ai-win-leave-active,
+.ai-win-leave-active::after {
+  animation-direction: reverse;
+}
+@keyframes ai-genie-up {
+  0% {
+    transform: translate(var(--tx), var(--ty)) scale(var(--sx), var(--sy));
+    border-radius: 50%;
+    clip-path: polygon(
+      -60px -60px,
+      calc(100% + 60px) -60px,
+      calc(100% + 60px) 15%,
+      calc(100% + 60px) 30%,
+      calc(100% + 60px) 45%,
+      calc(100% + 60px) 60%,
+      calc(100% + 60px) 75%,
+      calc(100% + 60px) 90%,
+      calc(100% + 60px) calc(100% + 60px),
+      -60px calc(100% + 60px),
+      -60px 90%,
+      -60px 75%,
+      -60px 60%,
+      -60px 45%,
+      -60px 30%,
+      -60px 15%
+    );
+  }
+  45% {
+    transform: translate(0, 0) scale(0.62, 0.84) skewX(var(--lean));
+    border-radius: 40px;
+    clip-path: polygon(
+      -60px -60px,
+      calc(100% + 60px) -60px,
+      calc(var(--neck) + 104%) 15%,
+      calc(var(--neck) + 88%) 30%,
+      calc(var(--neck) + 64%) 45%,
+      calc(var(--neck) + 41%) 60%,
+      calc(var(--neck) + 24%) 75%,
+      calc(var(--neck) + 15%) 90%,
+      calc(var(--neck) + 12%) calc(100% + 60px),
+      calc(var(--neck) - 12%) calc(100% + 60px),
+      calc(var(--neck) - 15%) 90%,
+      calc(var(--neck) - 24%) 75%,
+      calc(var(--neck) - 41%) 60%,
+      calc(var(--neck) - 64%) 45%,
+      calc(var(--neck) - 88%) 30%,
+      calc(var(--neck) - 104%) 15%
+    );
+  }
+  78% {
+    transform: translate(0, 0) scale(1.012, 1.008) skewX(calc(var(--lean) * -0.12));
+    border-radius: 20px;
+    clip-path: polygon(
+      -60px -60px,
+      calc(100% + 60px) -60px,
+      calc(var(--neck) + 112%) 15%,
+      calc(var(--neck) + 110%) 30%,
+      calc(var(--neck) + 106%) 45%,
+      calc(var(--neck) + 100%) 60%,
+      calc(var(--neck) + 92%) 75%,
+      calc(var(--neck) + 82%) 90%,
+      calc(var(--neck) + 74%) calc(100% + 60px),
+      calc(var(--neck) - 74%) calc(100% + 60px),
+      calc(var(--neck) - 82%) 90%,
+      calc(var(--neck) - 92%) 75%,
+      calc(var(--neck) - 100%) 60%,
+      calc(var(--neck) - 106%) 45%,
+      calc(var(--neck) - 110%) 30%,
+      calc(var(--neck) - 112%) 15%
+    );
+  }
+  100% {
+    transform: none;
+    border-radius: 16px;
+    clip-path: polygon(
+      -60px -60px,
+      calc(100% + 60px) -60px,
+      calc(100% + 60px) 15%,
+      calc(100% + 60px) 30%,
+      calc(100% + 60px) 45%,
+      calc(100% + 60px) 60%,
+      calc(100% + 60px) 75%,
+      calc(100% + 60px) 90%,
+      calc(100% + 60px) calc(100% + 60px),
+      -60px calc(100% + 60px),
+      -60px 90%,
+      -60px 75%,
+      -60px 60%,
+      -60px 45%,
+      -60px 30%,
+      -60px 15%
+    );
+  }
+}
+@keyframes ai-genie-down {
+  0% {
+    transform: translate(var(--tx), var(--ty)) scale(var(--sx), var(--sy));
+    border-radius: 50%;
+    clip-path: polygon(
+      -60px calc(100% + 60px),
+      calc(100% + 60px) calc(100% + 60px),
+      calc(100% + 60px) 85%,
+      calc(100% + 60px) 70%,
+      calc(100% + 60px) 55%,
+      calc(100% + 60px) 40%,
+      calc(100% + 60px) 25%,
+      calc(100% + 60px) 10%,
+      calc(100% + 60px) -60px,
+      -60px -60px,
+      -60px 10%,
+      -60px 25%,
+      -60px 40%,
+      -60px 55%,
+      -60px 70%,
+      -60px 85%
+    );
+  }
+  45% {
+    transform: translate(0, 0) scale(0.62, 0.84) skewX(var(--lean));
+    border-radius: 40px;
+    clip-path: polygon(
+      -60px calc(100% + 60px),
+      calc(100% + 60px) calc(100% + 60px),
+      calc(var(--neck) + 104%) 85%,
+      calc(var(--neck) + 88%) 70%,
+      calc(var(--neck) + 64%) 55%,
+      calc(var(--neck) + 41%) 40%,
+      calc(var(--neck) + 24%) 25%,
+      calc(var(--neck) + 15%) 10%,
+      calc(var(--neck) + 12%) -60px,
+      calc(var(--neck) - 12%) -60px,
+      calc(var(--neck) - 15%) 10%,
+      calc(var(--neck) - 24%) 25%,
+      calc(var(--neck) - 41%) 40%,
+      calc(var(--neck) - 64%) 55%,
+      calc(var(--neck) - 88%) 70%,
+      calc(var(--neck) - 104%) 85%
+    );
+  }
+  78% {
+    transform: translate(0, 0) scale(1.012, 1.008) skewX(calc(var(--lean) * -0.12));
+    border-radius: 20px;
+    clip-path: polygon(
+      -60px calc(100% + 60px),
+      calc(100% + 60px) calc(100% + 60px),
+      calc(var(--neck) + 112%) 85%,
+      calc(var(--neck) + 110%) 70%,
+      calc(var(--neck) + 106%) 55%,
+      calc(var(--neck) + 100%) 40%,
+      calc(var(--neck) + 92%) 25%,
+      calc(var(--neck) + 82%) 10%,
+      calc(var(--neck) + 74%) -60px,
+      calc(var(--neck) - 74%) -60px,
+      calc(var(--neck) - 82%) 10%,
+      calc(var(--neck) - 92%) 25%,
+      calc(var(--neck) - 100%) 40%,
+      calc(var(--neck) - 106%) 55%,
+      calc(var(--neck) - 110%) 70%,
+      calc(var(--neck) - 112%) 85%
+    );
+  }
+  100% {
+    transform: none;
+    border-radius: 16px;
+    clip-path: polygon(
+      -60px calc(100% + 60px),
+      calc(100% + 60px) calc(100% + 60px),
+      calc(100% + 60px) 85%,
+      calc(100% + 60px) 70%,
+      calc(100% + 60px) 55%,
+      calc(100% + 60px) 40%,
+      calc(100% + 60px) 25%,
+      calc(100% + 60px) 10%,
+      calc(100% + 60px) -60px,
+      -60px -60px,
+      -60px 10%,
+      -60px 25%,
+      -60px 40%,
+      -60px 55%,
+      -60px 70%,
+      -60px 85%
+    );
+  }
+}
+@keyframes ai-tint {
+  0% {
+    opacity: 1;
+  }
+  60%,
+  100% {
+    opacity: 0;
+  }
 }
 @keyframes ai-spin {
   to {
@@ -424,9 +664,27 @@ onBeforeUnmount(() => {
   .ai-ball__busy {
     animation-duration: 3s;
   }
+  .ai-win-enter-active,
+  .ai-win-leave-active,
+  .ai-win-enter-active.is-down,
+  .ai-win-leave-active.is-down {
+    animation: ai-tint 0.16s linear reverse both;
+  }
+  .ai-win-leave-active,
+  .ai-win-leave-active.is-down {
+    animation-direction: normal;
+  }
+  .ai-win-enter-active::after,
+  .ai-win-leave-active::after {
+    animation: none;
+  }
+  .ai-pop-enter-active {
+    transition-delay: 0.1s;
+  }
 }
 @media print {
   .ai-ball,
+  .ai-mask,
   .ai-win {
     display: none;
   }
@@ -434,7 +692,7 @@ onBeforeUnmount(() => {
 </style>
 
 <style>
-/* 手機聊天室占滿畫面時，後面的頁面不捲動 */
+/* 手機聊天室打開時，後面的頁面不捲動 */
 .ai-lock,
 .ai-lock body {
   overflow: hidden;

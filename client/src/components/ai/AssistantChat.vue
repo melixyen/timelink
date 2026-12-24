@@ -4,7 +4,7 @@
  * 等回覆時也能送出（排著，回覆完一起送），旁邊有停止鈕。
  * Enter 送出、Shift＋Enter 換行；注音、拼音選字時按的 Enter 不送出
  */
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import V3Icon from '@/components/V3Icon.vue'
 import AssistantCards from '@/components/ai/AssistantCards.vue'
@@ -34,13 +34,30 @@ onMounted(() => {
   grow()
 })
 
-/** 輸入框高度跟著內容，最多四行 */
+/** 輸入框高度跟著內容，每一行都完整露出來；最多幾行由 CSS 的 max-height 決定，超過才在框裡捲動 */
 function grow() {
   const el = input.value
   if (!el) return
+  const box = list.value
+  const atEnd = box && box.scrollHeight - box.scrollTop - box.clientHeight < 4
   el.style.height = 'auto'
-  el.style.height = `${Math.min(el.scrollHeight, 116)}px`
+  // scrollHeight 不含上下框線，要補回來，不然字會被切掉
+  const need = el.scrollHeight + el.offsetHeight - el.clientHeight
+  el.style.height = `${need}px`
+  el.style.overflowY = need > el.offsetHeight ? 'auto' : 'hidden'
+  // 輸入框長高會蓋到最後一則，原本就在最底下時跟著捲
+  if (atEnd) box.scrollTop = box.scrollHeight
 }
+// 輸入框變窄（停止鈕出現、視窗縮小）時字會多換一行，也要重算
+let inputWidth = 0
+const inputSize = new ResizeObserver(() => {
+  const w = input.value?.offsetWidth || 0
+  if (w === inputWidth) return
+  inputWidth = w
+  grow()
+})
+onMounted(() => inputSize.observe(input.value))
+onBeforeUnmount(() => inputSize.disconnect())
 /** 停止後放回來的字可能超過上限，刪短了才能送 */
 const tooLong = computed(() => ai.draft.trim().length > ai.maxLength)
 watch(() => ai.draft, () => nextTick(grow))
@@ -334,16 +351,17 @@ defineExpose({
 .ai-in textarea {
   width: 100%;
   min-height: 44px;
+  max-height: calc(22px * 4 + 21px); /* 四行＋上下內距與框線 */
   box-sizing: border-box;
   resize: none;
-  padding: 10px 13px;
+  padding: 9px 13px;
   border: 1.5px solid var(--v3-line);
   border-radius: 14px;
   background: #fff;
   color: var(--v3-text);
   font: inherit;
   font-size: 16px; /* 小於 16px 時 iOS 點輸入框會放大畫面 */
-  line-height: 1.4;
+  line-height: 22px;
 }
 .ai-in textarea:focus {
   border-color: var(--v3-blue);
