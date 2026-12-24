@@ -31,7 +31,10 @@ AssistantChat → stores/assistant.js → ai/client.js（CHANG_JSON SDK）
 
 - 切換只改設定，重新整理網頁就生效；直接連時 `app_ai/chat` 回 50322
 - **短效 token**：後端用 `AI_CHAT_SECRET` 向服務的 `issue_chat_token` 換（有效 `AI_TOKEN_SECONDS` 秒），前端每次送出都換新的（包含再試的那次）；萬一送到時已過期（`TOKEN_EXPIRED`），換一張重送一次。
-  服務只在請求開始時檢查，所以回答很久也不會中途失效；token 只能對話，不能改設定、讀紀錄。`app_ai/token` 只給本站的網頁，還沒有次數限制
+  服務只在請求開始時檢查，所以回答很久也不會中途失效；token 只能對話，不能改設定、讀紀錄。`app_ai/token` 只有全站共用的每 IP 次數限制，沒有專用的
+- **來源不符時給假 token**：`app_ai/token` 只有本站網頁、`ALLOWED_ORIGINS` 的網域、後臺 PAT 換得到真的；其他來源，以及沒帶來源、`null`（就算 `ALLOWED_ORIGINS` 有開放），一樣回 200，
+  給格式、長度、回應時間都相仿的亂數，不呼叫服務。服務的 token 改格式時，`ai.php` 的 `AI_DECOY_TOKEN_BYTES`、`aiDecoyToken()` 要跟著改。
+  **某個正當網域圓球出得來、每句都沒有回應、服務回 403 時，先看它有沒有在 `ALLOWED_ORIGINS`**
 - 直接連的條件：聊天機器人服務要允許跨網域呼叫（CORS，含 `Authorization` 標頭）。不符合時圓球不出現
 - 沒有回應或圓球不出現時，原因寫在瀏覽器主控台（`[ai] hello`、`[ai] chat`：錯誤種類、HTTP 狀態、服務的錯誤碼）；換 token 失敗的詳細原因、本站轉發時的錯誤寫在 PHP 的錯誤紀錄
 - 開網頁的連線檢查只確認換得到 token，不呼叫對話，所以不佔對話的每分鐘上限（仍算一次換 token）

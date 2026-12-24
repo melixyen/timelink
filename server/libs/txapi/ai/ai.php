@@ -30,6 +30,8 @@ const AI_HELLO_FAIL_SECONDS = 30;       // 連線檢查失敗的結果最多保�
 const AI_HELLO_TIMEOUT = 8;             // 連線檢查、換對話 token 最多等幾秒
 const AI_TOKEN_SECONDS = 30;            // 對話 token 的有效秒數（服務收 30～180）：只在請求開始時檢查，換到就馬上用，取最短
 const AI_PING_SECONDS = 1;              // 等 LLM 時每隔幾秒送一個註解行，讓中間的主機不會因為沒有資料而切斷；用戶按停止（斷線）也要送了才會發現，間隔越短停得越快
+const AI_DECOY_TOKEN_BYTES = 102;       // 假 token 的位元組數，和服務的真 token 一樣長（cs1. 加 136 個字）；服務改格式時要跟著改
+const AI_DECOY_MS = [380, 620];         // 回假 token 前等幾毫秒：和真的去換一張差不多久，不然從快慢就看得出來
 const AI_BUSY_SECONDS = 60;             // 服務說太頻繁（每分鐘上限）卻沒說要等幾秒時，請用戶等幾秒
 const AI_ERRCODE_LLM = 5008;             // 聊天機器人服務：LLM 供應商呼叫失敗
 const AI_RETRY_SECONDS = 3;             // 上面這種失敗停幾秒再試一次
@@ -117,6 +119,18 @@ function aiOriginOk()
     return ($o['host'] !== '' && $o['host'] === $self) || isAllowedHost($o['host']);
 }
 
+/** 可以換到真的 token：上面的條件，而且要說得出來源。ALLOWED_ORIGINS 有開放空白與 null 的站，這兩種在這裡也不算 */
+function aiTokenOriginOk()
+{
+    return aiOriginOk() && (appIdentity()['tier'] === 'admin' || !in_array(getRequestOrigin()['host'], ['', 'null'], true));
+}
+
+/** 看起來和真的一樣、但服務不認得的 token */
+function aiDecoyToken()
+{
+    return 'cs1.' . rtrim(strtr(base64_encode(random_bytes(AI_DECOY_TOKEN_BYTES)), '+/', '-_'), '=');
+}
+
 /** 進入點共用的檢查 */
 function aiGate()
 {
@@ -188,16 +202,20 @@ function aiReady()
 
 /**
  * POST app_ai/token：用金鑰向聊天機器人服務換一張短效 token 給前端（{"Token", "ExpiresIn"}），前端拿它直接送出一次對話。
- * token 只能對話，不含金鑰；服務的原始回應不轉出
+ * token 只能對話，不含金鑰；服務的原始回應不轉出。
+ * 來源不符的不回錯誤，給一張假的：盜用的人看不出被擋。真的才會呼叫服務，假的不佔換發的次數
  */
 function appAiToken()
 {
     if (strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
         appFail(40501);
     }
-    aiGate();
-    if (!aiDirect()) {
-        appFail(50322);   // 由本站轉發時不需要
+    if (!aiConfigured() || !aiDirect()) {
+        appFail(50322);   // 沒有設定，或由本站轉發時不需要
+    }
+    if (!aiTokenOriginOk()) {
+        usleep(random_int(...AI_DECOY_MS) * 1000);
+        appSend(['Token' => aiDecoyToken(), 'ExpiresIn' => AI_TOKEN_SECONDS]);
     }
     $ch = aiCurl(['ttl' => AI_TOKEN_SECONDS], AI_HELLO_TIMEOUT, 'issue_chat_token');
     $body = curl_exec($ch);
