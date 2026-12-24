@@ -478,6 +478,7 @@
   "error.code.40420": "{what} not found: {id}",
   "error.what.station": "Station",
   "error.what.line": "Line",
+  "error.what.plan": "Trip options",
   "error.what.train": "Train",
   "error.code.42901": "Too many searches (up to {limit} per minute). Please try again in {retry} seconds.",
   "error.code.42902": "Too many searches (up to {limit} per hour). Please try again in {retry} seconds.",
@@ -737,6 +738,9 @@
   "ai.plan.est.bus": "Estimated by distance, no waiting",
   "ai.plan.on.bus": "To {name}, then bus {route}, about {n} min",
   "ai.plan.on.far": "To {name}, about {dist} from {place}",
+  "ai.plan.pre.bus": "First take bus {route}, about {n} min to {name}",
+  "ai.plan.pre.far": "Board at {name}, about {dist} from {place}",
+  "ai.plan.partial": "Some data could not be checked this time, so options may be missing. You can ask again.",
   "ai.plan.guess": "{place} is not in our stop data. {name} is the AI's guess, so please check before you go.",
   "ai.fail.placeNotFound": "I can't find where {name} is. Tell me a station near it, or which city or county it is in.",
   "ai.fail.unknown": "I can't do that yet."

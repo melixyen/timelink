@@ -478,6 +478,7 @@
   "error.code.40420": "{what}が見つかりません：{id}",
   "error.what.station": "駅",
   "error.what.line": "路線",
+  "error.what.plan": "ルート検索",
   "error.what.train": "列車",
   "error.code.42901": "検索回数が多すぎます（1 分あたり最大 {limit} 回）。{retry} 秒後にもう一度お試しください",
   "error.code.42902": "検索回数が多すぎます（1 時間あたり最大 {limit} 回）。{retry} 秒後にもう一度お試しください",
@@ -737,6 +738,9 @@
   "ai.plan.est.bus": "距離から推定、待ち時間は除く",
   "ai.plan.on.bus": "{name}でバス {route} に乗り換え、約 {n} 分",
   "ai.plan.on.far": "{name}まで。{place}まで約 {dist}",
+  "ai.plan.pre.bus": "まずバス {route} で{name}へ（約 {n} 分）",
+  "ai.plan.pre.far": "{name}から乗車（{place}から約 {dist}）",
+  "ai.plan.partial": "一部のデータを確認できなかったため、候補が足りない可能性があります。もう一度お試しください。",
   "ai.plan.guess": "「{place}」は停留所データにありません。「{name}」は AI の推測なので、出発前に確認してください。",
   "ai.fail.placeNotFound": "「{name}」の場所がわかりません。近くの駅か、どの県・市にあるかを教えてください。",
   "ai.fail.unknown": "その操作にはまだ対応していません。"

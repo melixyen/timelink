@@ -102,6 +102,18 @@
             "default": 1,
             "desc": "journeys full_search 同一 IP 在 QUERY_FULL_SEARCH_IP_SECONDS 秒的時間窗內最多執行幾次。0＝不限制"
         },
+        "QUERY_PLAN_IP_SECONDS": {
+            "group": "查詢限制",
+            "level": "public",
+            "default": 60,
+            "desc": "app_trip/plan（一次查完的方案查詢，AI 助理的方案卡片用）同一 IP 的時間窗秒數：時間窗內最多執行 QUERY_PLAN_IP_TIMES 次，超過回 HTTP 429（錯誤代碼 42904）；執行標記 REQUEST_APP_TRIP__PLAN_LIMIT_IP。每次另外算 1 次一般查詢。0＝不限制；後臺身分不受限"
+        },
+        "QUERY_PLAN_IP_TIMES": {
+            "group": "查詢限制",
+            "level": "public",
+            "default": 20,
+            "desc": "app_trip/plan 同一 IP 在 QUERY_PLAN_IP_SECONDS 秒的時間窗內最多執行幾次。0＝不限制"
+        },
         "QUERY_MIRROR_IP_SECONDS": {
             "group": "查詢限制",
             "level": "public",

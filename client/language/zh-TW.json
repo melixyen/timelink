@@ -478,6 +478,7 @@
   "error.code.40420": "找不到{what}：{id}",
   "error.what.station": "車站",
   "error.what.line": "路線",
+  "error.what.plan": "方案查詢",
   "error.what.train": "班次",
   "error.code.42901": "查詢太頻繁：同一 IP 每分鐘最多 {limit} 次，請 {retry} 秒後再試",
   "error.code.42902": "查詢太頻繁：同一 IP 每小時最多 {limit} 次，請 {retry} 秒後再試",
@@ -737,6 +738,9 @@
   "ai.plan.est.bus": "依距離推估，不含等車",
   "ai.plan.on.bus": "到{name}再轉公車 {route}，約 {n} 分",
   "ai.plan.on.far": "到{name}，離{place}約 {dist}",
+  "ai.plan.pre.bus": "先搭公車 {route}，約 {n} 分到{name}",
+  "ai.plan.pre.far": "到{name}上車，離{place}約 {dist}",
+  "ai.plan.partial": "有些資料這次沒查到，方案可能不完整，可以再問一次。",
   "ai.plan.guess": "「{place}」不在我們的站牌資料裡，「{name}」是 AI 推測的車站，出發前請先確認。",
   "ai.fail.placeNotFound": "找不到「{name}」在哪裡，請告訴我那附近的車站，或在哪個縣市。",
   "ai.fail.unknown": "這個操作我還做不到。"

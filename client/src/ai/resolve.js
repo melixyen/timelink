@@ -107,14 +107,6 @@ export function positionInText(text) {
   return Math.abs(b) <= 90 && Math.abs(a) <= 180 ? { lat: b, lon: a } : null
 }
 
-/** 地標的寫法：站牌常用簡稱（「墾丁大街」→「墾丁」、「台中歌劇院」→「歌劇院」） */
-export function placeNameVariants(name) {
-  const raw = String(name || '').trim()
-  const tail = raw.replace(/(觀光夜市|夜市|老街|大街|商圈|風景區|遊樂區|森林遊樂區|國家公園)$/, '')
-  const head = raw.replace(/臺/g, '台').replace(/^(國立|市立|台北|新北|桃園|新竹|台中|台南|高雄|基隆|宜蘭|花蓮|台東|屏東|嘉義|南投|彰化|雲林|苗栗)市?/, '')
-  return [...new Set([raw, tail, head].filter((x) => x.length >= 2))]
-}
-
 /** 離座標最近的車站：{ station, meters }；公尺差不多（200 公尺內）時依系統順序，免得站在台北車站卻選到地下的捷運站 */
 export function nearestStation(stations, pos) {
   const list = stations

@@ -664,6 +664,12 @@ function appPublicBusStopSearch()
     $q = appBusQueryParam();
     $scopes = appBusScopeParam();
     $limit = appBusLimitParam();
+    appSend(appBusStopSearch($q, $scopes, $limit), ['q' => $q, 'scope' => $scopes, 'limit' => $limit]);
+}
+
+/** 站名搜尋（stop/search 與 app_trip/plan 共用）：$q 是 appBusNorm 正規化後的關鍵字，$scopes 空陣列＝全部。回 ['Total', 'Groups'] */
+function appBusStopSearch($q, array $scopes, $limit)
+{
     // name_key 已依 busNameNorm 正規化（q 也是），LIKE 的 % _ \ 要跳脫
     $args = ['%' . addcslashes($q, '%_\\') . '%'];
     $sql = "SELECT * FROM stop WHERE name_key LIKE ? ESCAPE '\\'";
@@ -724,7 +730,7 @@ function appPublicBusStopSearch()
     foreach (array_slice($groups, 0, $limit) as $g) {
         $out[] = $g['basic'] + ['Match' => ['exact', 'prefix', 'contains'][$g['rank']]];
     }
-    appSend(['Total' => $total, 'Groups' => $out], ['q' => $q, 'scope' => $scopes, 'limit' => $limit]);
+    return ['Total' => $total, 'Groups' => $out];
 }
 
 /**
@@ -946,6 +952,13 @@ function appPublicBusStopNearest()
 {
     list($lat, $lon) = appBusLatLonParam();
     $limit = appBusLimitParam();
+    list($r, $radius, $max) = appBusStationsNearest($lat, $lon, $limit);
+    appSend($r, ['lat' => $lat, 'lon' => $lon, 'radius' => $radius, 'max' => $max, 'limit' => $limit]);
+}
+
+/** 最近的站位（stop/nearest 與 app_trip/plan 共用）。回 [appBusStationsNear 的結果, 用到的半徑, 半徑上限] */
+function appBusStationsNearest($lat, $lon, $limit)
+{
     $max = max(1, (int) APP_NEAREST_MAX_METERS);
     $radius = min($max, 500);
     $r = appBusStationsNear($lat, $lon, $radius, $limit);
@@ -953,7 +966,7 @@ function appPublicBusStopNearest()
         $radius = min($max, $radius * 2);
         $r = appBusStationsNear($lat, $lon, $radius, $limit);
     }
-    appSend($r, ['lat' => $lat, 'lon' => $lon, 'radius' => $radius, 'max' => $max, 'limit' => $limit]);
+    return [$r, $radius, $max];
 }
 
 /** lat、lon 參數 → [緯度, 經度] */

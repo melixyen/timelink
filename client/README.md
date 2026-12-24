@@ -223,6 +223,7 @@ cp .env .env.local   # 本機想覆蓋時另存 .env.local（.env.local 不進�
 | 路線站序與轉乘 | `GET /txapi/public_line/detail?line=` |
 | 全站路線站序（一次取得，備援） | `GET /txapi/finder/rail_stations` |
 | 時刻表轉乘方案 | `GET /txapi/app_trip/journeys?from=&to=&week=&start=&end=&by=&sort=&extra=&limit=` |
+| 一次查完的方案（AI 助理的方案卡片） | `GET /txapi/app_trip/plan?from=&to=&to_place=&date=&time=&by=&only=&prefer=&max_transfers=` |
 | 列車停靠站與時刻（停靠站視窗） | `GET /txapi/app_train/stops?train=<RunCode>&week=&pass=1` |
 | AI 助理（SSE；路徑由 `public_info/init` 的 `Ai` 給） | `GET /txapi/app_ai/hello`、`POST /txapi/app_ai/chat` |
 

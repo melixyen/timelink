@@ -478,6 +478,7 @@
   "error.code.40420": "No se encontró {what}: {id}",
   "error.what.station": "la estación",
   "error.what.line": "la línea",
+  "error.what.plan": "Búsqueda de opciones",
   "error.what.train": "el tren",
   "error.code.42901": "Demasiadas búsquedas (hasta {limit} por minuto). Inténtelo de nuevo en {retry} segundos.",
   "error.code.42902": "Demasiadas búsquedas (hasta {limit} por hora). Inténtelo de nuevo en {retry} segundos.",
@@ -737,6 +738,9 @@
   "ai.plan.est.bus": "Estimado por distancia, sin espera",
   "ai.plan.on.bus": "Hasta {name} y luego bus {route}, unos {n} min",
   "ai.plan.on.far": "Hasta {name}, a unos {dist} de {place}",
+  "ai.plan.pre.bus": "Primero el autobús {route}, unos {n} min hasta {name}",
+  "ai.plan.pre.far": "Sube en {name}, a unos {dist} de {place}",
+  "ai.plan.partial": "No se pudo comprobar parte de los datos y pueden faltar opciones. Puedes preguntar de nuevo.",
   "ai.plan.guess": "{place} no está en nuestros datos de paradas. {name} es una suposición de la IA; compruébalo antes de salir.",
   "ai.fail.placeNotFound": "No encuentro dónde está {name}. Dime una estación cercana o en qué ciudad o condado está.",
   "ai.fail.unknown": "Todavía no puedo hacer eso."

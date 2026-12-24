@@ -40,6 +40,7 @@ require_once __DIR__ . '/journey.php';
 require_once __DIR__ . '/line.php';
 require_once __DIR__ . '/fare.php';
 require_once __DIR__ . '/bus.php';
+require_once __DIR__ . '/plan.php';   // 一次查完的方案 app_trip/plan（鐵路＋公車）
 require_once __DIR__ . '/../ai/ai.php';   // AI 助理 app_ai
 
 /** 會員 token 的前綴（會員系統還沒做；後臺 PAT 是 ADMIN_PAT_PREFIX） */

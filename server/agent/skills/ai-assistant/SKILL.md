@@ -27,6 +27,7 @@ AssistantChat → stores/assistant.js → ai/client.js（CHANG_JSON SDK，網址
 | 同一 IP 短時間（每分鐘）最多幾句 | `QUERY_AI_CHAT_IP_TIMES`，時間窗秒數 `QUERY_AI_CHAT_IP_SECONDS` |
 | 同一 IP 一天最多幾句 | `QUERY_AI_CHAT_DAY_TIMES`，時間窗秒數 `QUERY_AI_CHAT_DAY_SECONDS` |
 | 一句話最多幾個字、帶幾則前面的對話 | `AI_CHAT_MESSAGE_MAX`、`AI_CHAT_HISTORY_MAX` |
+| 同一 IP 短時間最多查幾次方案 | `QUERY_PLAN_IP_TIMES`，時間窗秒數 `QUERY_PLAN_IP_SECONDS`（在「查詢限制」群組） |
 | 等 LLM 最多幾秒、連線檢查的結果留幾秒 | `AI_CHAT_TIMEOUT`、`AI_CHAT_HELLO_SECONDS` |
 | 暫時關掉助理 | `AI_CHAT_ENABLED` 設成 `false`（不必清掉金鑰） |
 
@@ -72,27 +73,32 @@ AssistantChat → stores/assistant.js → ai/client.js（CHANG_JSON SDK，網址
 
 ```
 「我要到台北車站」→ ask_location → 聊天室出現「取得所在位置」按鈕 → 瀏覽器授權 → 網頁代送「我現在的座標位置是 25.0136, 121.4628」
-→ LLM 看前面的對話知道目的地 → plans {from:"@here", to:"台北"} → 前端查詢 → 左右滑的方案卡片 → 點了到查詢頁
+→ LLM 看前面的對話知道目的地 → trip_plan {from:"@here", to:"台北"} → 前端呼叫一次 app_trip/plan → 左右滑的方案卡片 → 點了到查詢頁
 ```
 
-- 指令：`ask_location`（要位置）、`plans`（整理方案）、`ask_options`（給 2～6 個可以點的回答）。說明在 `commands.md`
+- 指令：`ask_location`（要位置）、`trip_plan`（整理方案）、`ask_options`（給 2～6 個可以點的回答）。說明在 `commands.md`
 - **座標由前端從對話裡讀**（`positionInText`），LLM 只寫 `@here`，不讓它抄數字。取到小數 4 位、30 分鐘內有效；一律由用戶按按鈕才定位，不會自己跳授權詢問
 - 用戶給了位置而 LLM 沒有下查詢指令時，前端照要位置時記下的指令做（`stores/assistant.js` 的 `then`）
-- 挑方案在 `client/src/ai/suggest.js`，都用既有 API，由前端同時查：最近的車站用車站清單算，班次用 `app_trip/journeys`，公車用 `public_bus_od/plan`；只有「最近的站牌」是 `public_bus_stop/nearest`
+- **一次帶參數到位、一次回結果**：`trip_plan` 把用戶說的條件（起訖、日期、時刻、只要哪種車、偏好、最多轉幾次）寫在同一個指令，前端把站名換成站碼後呼叫一次 `GET /txapi/app_trip/plan`，結果直接變成卡片，不再送回 LLM。
+  起點、終點是地標，從用戶的位置出發，要比較各種搭法，或限制轉乘次數時用；站到站、沒有這些需求時用 `rail_search` 帶用戶到查詢頁
+- 挑方案在 `server/libs/txapi/app/plan.php`（參數與回應見 `/txapi` 說明的 `app_trip/plan`）；`appPlanCompute` 的資料都由 `appPlanEnv` 的函式提供，測試時換成假資料
 - 規則：鐵路排前面（最早到目的地的先列），公車有直達或轉乘一次的才列；出發時刻加上走到車站的估計時間；別的車站又晚又貴又要多轉的不列
 - 卡片（`client/src/ai/cards.js`）的重點是**在哪一站上車和搭法**，時刻只是範例：每種搭法只列最快的一班，標「建議班次」；「預估 HH:MM 走到站」就是帶去查詢頁的時刻。文字要短，時刻用大字
   - 搭法：直達寫車次或路線；轉一次寫公司與線、在哪一站轉車；轉兩次以上寫公司與線、要轉幾次
   - **推估的都要寫明**：走到站的時間寫「預估」；捷運、輕軌推算的時刻加「約」並註明哪一個是推估（看 `DepartureSource`／`ArrivalSource`）；公車只有車程，註明依站間距離推估、不含等車
-- **目的地不是車站時**：LLM 把地點寫在 `place`、它認為的車站寫在 `to`；前端用站牌資料查地點的座標（`plan.js` 的 `planGoal`），再由 `suggest.js` 的 `placeGoals` 挑下車站：
+- **起點或目的地不是車站時**：LLM 把地點寫在 `place`（起點是 `from_place`）、它認為的車站寫在 `to`（`from`）；後端用站牌資料查地點的座標（`appPlanFindPlace`），再挑車站（`appPlanAccess`）：
   候選是最近的車站、LLM 說的車站、最近的高鐵站，各查一次到目的地的公車，沒有公車可接的不用；最後比「到站時刻＋公車時間」。最近的車站不一定最快（佛光山最近的是六塊厝，但沒有公車，左營有直達的）。
   站牌資料裡查不到時，只能用 LLM 說的車站，標明是 AI 推測的；LLM 也沒給車站就說找不到。公車沒開放時沒有站牌資料可以核對，一律標推測
+  用戶不要高鐵、LLM 說的卻是高鐵站時，換成同一處的台鐵站再比（高鐵左營 → 新左營）
 - **用戶明說的條件優先，沒說才用預設**（現在出發、最早到目的地的先列）：
   「幾點前要到」→ `by=arr`（下車後還要的時間先扣掉）；最便宜、少轉乘、車程短 → `prefer`；不搭高鐵、只搭區間車 → `no_hsr`、`no_express`；只搭公車、鐵路、指名高鐵 → `only`
 - 離最近的車站與站牌都超過 `APP_NEAREST_MAX_METERS`（`libs/config.json`，經 `public_info/init` 的 `Ai.NearestMax` 給前端）→「離任何車站都還很遠」；有站但到不了（離島）→「沒有找到方案」
+- 有一部分沒查成功時照列查到的，並說方案可能不完整（回應的 `Incomplete`）；一個都沒有時當成查詢失敗，不說「沒有方案」
 
 ## 測試
 
 - `cd client && npm test`：指令檢查、SSE、操作計畫（不連網路）
+- `cd server && php agent/skills/ai-assistant/scripts/plan_test.php`：挑方案的規則（假資料，不讀離線資料、不連網路）。改了 `plan.php` 就跑
 - 真的 LLM 來回：`TDX_BASE=<本機後端> TDX_PAT=<後臺 PAT> node --import ./tests/bus/_setup/register.mjs tests/ai/ask_llm.mjs`（在 `client/` 執行）。
   題目在 `client/tests/ai/questions.mjs`，每題寫明最後的網址、表單值或回話條件；`--only=r,b` 只跑部分、`--jobs=3` 同時幾題、`--save=檔案` 存原始回應。
-  沒帶 PAT 會碰到每分鐘次數限制。改了提示文件、指令表或 `plan.js` 之後跑一次；LLM 每次回答不同，偶爾一兩題不符合時先用 `--only` 重問幾次再判斷
+  沒帶 PAT 會碰到每分鐘次數限制。改了提示文件、指令表、`plan.js` 或 `plan.php` 之後跑一次；LLM 每次回答不同，偶爾一兩題不符合時先用 `--only` 重問幾次再判斷

@@ -39,8 +39,10 @@ const options = (v) => {
   return list.length >= 2 ? list : undefined
 }
 const PREFER = oneOf('fastest', 'shortest', 'transfers', 'cheapest')
-/** plans 和 ask_location 共用：目的地、什麼時候、用戶明說的條件 */
-const TRIP = { to: text, to_system: text, place: text, city: text, date, time, by: oneOf('dep', 'arr'), only: oneOf('rail', 'bus', 'hsr'), prefer: PREFER, no_hsr: bool, no_express: bool }
+/** 最多轉幾次（範圍同後端 app_trip/plan） */
+const changes = (v) => (/^[0-5]$/.test(String(v ?? '').trim()) ? Number(v) : undefined)
+/** trip_plan 和 ask_location 共用：目的地、什麼時候、用戶明說的條件 */
+const TRIP = { to: text, to_system: text, place: text, city: text, date, time, by: oneOf('dep', 'arr'), only: oneOf('rail', 'bus', 'hsr'), prefer: PREFER, no_hsr: bool, no_express: bool, max_transfers: changes }
 
 /** method → 參數的檢查函式；required：至少要有其中一個 */
 const SPEC = {
@@ -57,7 +59,7 @@ const SPEC = {
   bus_route: { params: { name: text, city: text, view: oneOf('timetable'), board: text }, required: ['name'] },
   bus_stop: { params: { name: text, city: text }, required: ['name'] },
   bus_od: { params: { from: text, to: text, city: text }, required: ['from', 'to'] },
-  plans: { params: { from: text, from_system: text, ...TRIP }, required: ['to', 'place'] },
+  trip_plan: { params: { from: text, from_system: text, from_place: text, from_city: text, ...TRIP }, required: ['to', 'place'] },
   ask_location: { params: TRIP },
   ask_options: { params: { options }, required: ['options'] },
   open_page: {

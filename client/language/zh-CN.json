@@ -478,6 +478,7 @@
   "error.code.40420": "找不到{what}：{id}",
   "error.what.station": "车站",
   "error.what.line": "线路",
+  "error.what.plan": "方案查询",
   "error.what.train": "班次",
   "error.code.42901": "查询太频繁：同一 IP 每分钟最多 {limit} 次，请 {retry} 秒后再试",
   "error.code.42902": "查询太频繁：同一 IP 每小时最多 {limit} 次，请 {retry} 秒后再试",
@@ -737,6 +738,9 @@
   "ai.plan.est.bus": "按距离推估，不含等车",
   "ai.plan.on.bus": "到{name}再换公交 {route}，约 {n} 分",
   "ai.plan.on.far": "到{name}，离{place}约 {dist}",
+  "ai.plan.pre.bus": "先坐公交 {route}，约 {n} 分到{name}",
+  "ai.plan.pre.far": "到{name}上车，离{place}约 {dist}",
+  "ai.plan.partial": "有些数据这次没查到，方案可能不完整，可以再问一次。",
   "ai.plan.guess": "“{place}”不在我们的站牌资料里，“{name}”是 AI 推测的车站，出发前请先确认。",
   "ai.fail.placeNotFound": "找不到“{name}”在哪里，请告诉我那附近的车站，或在哪个县市。",
   "ai.fail.unknown": "这个操作我还做不到。"

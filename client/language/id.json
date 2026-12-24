@@ -478,6 +478,7 @@
   "error.code.40420": "{what} tidak ditemukan: {id}",
   "error.what.station": "Stasiun",
   "error.what.line": "Jalur",
+  "error.what.plan": "Pencarian rute",
   "error.what.train": "Kereta",
   "error.code.42901": "Terlalu banyak pencarian (maksimal {limit} per menit). Coba lagi dalam {retry} detik.",
   "error.code.42902": "Terlalu banyak pencarian (maksimal {limit} per jam). Coba lagi dalam {retry} detik.",
@@ -737,6 +738,9 @@
   "ai.plan.est.bus": "Perkiraan dari jarak, tanpa waktu tunggu",
   "ai.plan.on.bus": "Ke {name}, lalu bus {route}, sekitar {n} menit",
   "ai.plan.on.far": "Ke {name}, sekitar {dist} dari {place}",
+  "ai.plan.pre.bus": "Naik bus {route} dulu, sekitar {n} menit ke {name}",
+  "ai.plan.pre.far": "Naik dari {name}, sekitar {dist} dari {place}",
+  "ai.plan.partial": "Sebagian data tidak berhasil diperiksa, jadi pilihan mungkin belum lengkap. Silakan tanya lagi.",
   "ai.plan.guess": "{place} tidak ada di data halte kami. {name} adalah tebakan AI, jadi periksa dulu sebelum berangkat.",
   "ai.fail.placeNotFound": "Lokasi {name} tidak ditemukan. Sebutkan stasiun di dekatnya, atau kota atau kabupatennya.",
   "ai.fail.unknown": "Saya belum bisa melakukan itu."

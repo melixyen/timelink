@@ -132,6 +132,8 @@ export const api = {
 
   // 時刻與轉乘
   journeys: (params) => request('/txapi/app_trip/journeys', params),
+  // 一次帶齊條件的方案查詢：起訖可以是車站、地標、座標，回傳排好序的鐵路與公車方案（AI 助理的方案卡片）
+  tripPlan: (params) => request('/txapi/app_trip/plan', params),
   routes: (params) => request('/txapi/app_trip/routes', params),
   routeTrains: (params) => request('/txapi/app_trip/route_trains', params),
   direct: (params) => request('/txapi/app_trip/direct', params),
@@ -148,8 +150,6 @@ export const api = {
   busStopSearch: (q, limit = 100, scope) => request('/txapi/public_bus_stop/search', { q, limit, scope }),
   busStopDetail: (stop) => request('/txapi/public_bus_stop/detail', { stop }),
   busStopStation: (stop) => request('/txapi/public_bus_stop/station', { stop }),
-  // 最近的站位：不必給半徑，直線距離上限由後端設定（APP_NEAREST_MAX_METERS）
-  busStopNearest: (lat, lon, limit = 3) => request('/txapi/public_bus_stop/nearest', { lat, lon, limit }),
   busStopNearby: (lat, lon, radius, limit = 100) => request('/txapi/public_bus_stop/nearby', { lat, lon, radius, limit }),
   busFareRoute: (route) => request('/txapi/public_bus_fare/route', { route }),
   busFarePair: (params) => request('/txapi/public_bus_fare/pair', params),

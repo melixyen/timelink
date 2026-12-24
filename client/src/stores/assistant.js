@@ -34,9 +34,6 @@ const LOCATE_TIMEOUT = 10000
 const RESULT_TIMEOUT = 30000
 /** 對話裡的座標多久之後就不算「現在的位置」，要再問一次 */
 const POSITION_KEEP = 30 * 60000
-/** 方案卡片：每個車站查幾班來挑、最近的站牌要幾個 */
-const PLAN_JOURNEYS = 10
-const PLAN_STOPS = 3
 
 function loadMessages() {
   try {
@@ -192,9 +189,7 @@ export const useAssistantStore = defineStore('assistant', () => {
     routeUid: router.currentRoute.value.params.kind === 'route' ? String(router.currentRoute.value.params.id || '').toUpperCase() : '',
     position: lastPosition(),
     nearestMax: Number(info.value?.NearestMax) || 10000,
-    journeys: async (v) => (await api.journeys({ from: v.from, to: v.to, week: v.week, search_time: v.time, by: v.by, extra: v.extra, limit: PLAN_JOURNEYS })).data?.journeys || [],
-    busNearest: async (pos) => (await api.busStopNearest(pos.lat, pos.lon, PLAN_STOPS)).data?.Stations || [],
-    busPlan: async (params) => (await api.busOdPlan({ ...params, limit: PLAN_JOURNEYS })).data?.Journeys || [],
+    tripPlan: async (params) => (await api.tripPlan(params)).data,
   })
 
   // ---------------------------------------------------------------- 執行
@@ -263,9 +258,10 @@ export const useAssistantStore = defineStore('assistant', () => {
   async function cardsOf(cards) {
     await Promise.all([usePublicInfoStore().ensureLoaded(), usePublicLineStore().ensureLoaded()]).catch(() => {})
     return cards.map((c) => {
-      if (c.kind === 'bus') {
-        if (!bus.odLabels[c.from]) bus.odLabels[c.from] = c.here ? t('bus.od.here') : busName(c.near.StationName)
-        bus.odLabels[c.to] = busName(c.target.label)
+      if (c.Kind === 'bus') {
+        const { from, to } = c.open.query
+        if (!bus.odLabels[from]) bus.odLabels[from] = !c.Here ? busName(c.Stop.StationName) : c.fromName ? busName(c.fromName) : t('bus.od.here')
+        if (c.toName) bus.odLabels[to] = busName(c.toName)
       }
       return { ...cardView(c), zh: cardText(c), open: c.open }
     })
@@ -300,7 +296,8 @@ export const useAssistantStore = defineStore('assistant', () => {
       if (plan.options) out.options = plan.options
       if (plan.cards) {
         out.cards = await cardsOf(plan.cards)
-        if (plan.near?.meters) out.notes.push(t(`ai.plan.near.${plan.near.kind}`, { name: nameOfNear(plan.near), dist: distanceText(plan.near.meters) }))
+        if (plan.near?.Meters) out.notes.push(t(`ai.plan.near.${plan.near.Kind}`, { name: nameOfNear(plan.near), dist: distanceText(plan.near.Meters) }))
+        if (plan.partial) out.notes.push(t('ai.plan.partial'))
       }
       if (plan.choices) out.choices = plan.choices.map(choiceOf)
     }
@@ -309,7 +306,7 @@ export const useAssistantStore = defineStore('assistant', () => {
     return out
   }
 
-  const nameOfNear = (near) => (near.kind === 'bus' ? busName(near.stop.StationName) : stationStore.stationName(near.station.StationUID))
+  const nameOfNear = (near) => (near.Kind === 'bus' ? busName(near.Stop.StationName) : stationStore.stationName(near.Station.StationUID))
 
   /**
    * 送出一句話；正在等回覆時先排著，回覆完合併成一次送出。
@@ -352,7 +349,7 @@ export const useAssistantStore = defineStore('assistant', () => {
       let steps = normalizeSteps(res.data)
       // 用戶已經給了位置，LLM 這次卻沒有要查：照剛才那個指令做，不讓用戶白按
       const p = then?.params
-      if ((p?.to || p?.place) && !steps.some((s) => ['plans', 'rail_search', 'bus_od'].includes(s.method))) steps = [then]
+      if ((p?.to || p?.place) && !steps.some((s) => ['trip_plan', 'rail_search', 'bus_od'].includes(s.method))) steps = [then]
       const out = await runSteps(steps, res.reply, text, now)
       if (now.stopped) return false
       add({ role: 'assistant', text: out.text || t('ai.empty'), done: out.done, choices: out.choices, options: out.options, cards: out.cards, notes: out.notes, ask: out.ask })

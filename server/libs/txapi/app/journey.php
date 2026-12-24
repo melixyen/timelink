@@ -1810,6 +1810,18 @@ function appTripJourneysAt($from, $to, $extra, $week, $date)
     $opt = ['extra' => $extra, 'max_transfers' => appParam('max_transfers') !== null ? appParamInt('max_transfers', null, 0, APP_MAX_TRANSFERS_MAX) : null,
             'via' => appParam('via') !== null ? appStationParam('via') : null, 'limit' => APP_JOURNEY_ROUTES, 'variants' => true];   // 與 journeys 相同（共用路由快取）
     $stops = appParamInt('stops', 1, 0, 1) === 1;
+    list($data, $meta) = appJourneysAtCompute(compact('from', 'to', 'extra', 'week', 'date', 'back', 'time', 'sort', 'limit', 'opt', 'stops'));
+    appSend($data, $meta);
+}
+
+/**
+ * search_time 的計算（journeys 與 app_trip/plan 共用，規則見 appTripJourneysAt）。$q：from、to、extra、week、date、
+ * back（true＝以抵達為準）、time（分鐘）、sort、limit、opt（appCoreRoutes 的選項）、stops。回傳 [data, meta]
+ */
+function appJourneysAtCompute(array $q)
+{
+    list('from' => $from, 'to' => $to, 'extra' => $extra, 'week' => $week, 'date' => $date, 'back' => $back, 'time' => $time,
+         'sort' => $sort, 'limit' => $limit, 'opt' => $opt, 'stops' => $stops) = $q;
     $span = appTimeWindowSpan() ?? (APP_SERVICE_DAY_END - APP_SERVICE_DAY_START);
     $mode = $back ? 'arrive' : 'depart';
     $fixed = null;
@@ -1865,9 +1877,9 @@ function appTripJourneysAt($from, $to, $extra, $week, $date)
     // meta 的 week 是使用者給的星期（標準時間的那一天），service_week 是時間軸（方案的時刻）所在的營運日
     list($rs, $re) = $win($base ? $edge : $at);
     $std = function ($t) { return appHM((($t % 1440) + 1440) % 1440); };
-    appSend($data, array_merge($meta, appServiceMeta($week, $date, $aw) + ['start' => $std($rs), 'end' => $std($re)]
+    return [$data, array_merge($meta, appServiceMeta($week, $date, $aw) + ['start' => $std($rs), 'end' => $std($re)]
         + ($back ? ['arrive_from' => $std($rs), 'arrive' => $std($re)] : ['depart' => $std($rs)]))
-        + ['search_time' => appHM($time % 1440), 'near_minutes' => max(0, (int) QUERY_NEAR_RANGE_MINUTES)] + $base);
+        + ['search_time' => appHM($time % 1440), 'near_minutes' => max(0, (int) QUERY_NEAR_RANGE_MINUTES)] + $base];
 }
 
 /**

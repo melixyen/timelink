@@ -45,7 +45,7 @@ onBeforeUnmount(() => watcher?.disconnect())
           <small>{{ c.lead }}</small>
           <strong>{{ c.main }}</strong>
           <span>{{ c.facts.join('・') }}</span>
-          <span class="ai-card__way">{{ c.way }}<template v-if="c.onward"><br />{{ c.onward }}</template></span>
+          <span class="ai-card__way"><template v-if="c.before">{{ c.before }}<br /></template>{{ c.way }}<template v-if="c.onward"><br />{{ c.onward }}</template></span>
           <span class="ai-card__foot">
             <span v-if="c.tags.length" class="ai-card__tags"><i v-for="x in c.tags" :key="x">{{ x }}</i></span>
             <span class="ai-card__go">{{ t('ai.plan.open') }}<V3Icon name="chevr" :size="14" /></span>
