@@ -77,6 +77,15 @@ export function odLegRoute(leg) {
   }
 }
 
+/**
+ * 整個公車方案 → 起訖查詢頁的網址：第一段上車的站位到最後一段下車的站位（沒有站位代碼的用站牌）
+ */
+export function odPartRoute(j) {
+  const rides = odRides(j)
+  const end = (s) => formatOdEnd(s.StationID && s.StationID !== '0' ? { kind: 'station', scope: s.Scope, station: s.StationID } : { kind: 'stop', stop: s.StopUID })
+  return { path: '/bus', query: { m: 'od', from: end(rides[0].From), to: end(rides.at(-1).To) } }
+}
+
 /** 方案的乘車段 */
 export function odRides(j) {
   return (j?.Legs || []).filter((l) => l.Type === 'ride')

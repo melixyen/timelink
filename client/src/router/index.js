@@ -90,6 +90,8 @@ const router = createRouter({
   scrollBehavior: (to, from) => {
     if (to.name === 'about' && to.query.s) return false
     if (from.name && to.name === from.name) return false
+    // 完整動線：回來時要捲回離開時的位置，由頁面自己捲
+    if (to.name === 'trip') return false
     return { top: 0 }
   },
 })

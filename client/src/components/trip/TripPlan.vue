@@ -3,17 +3,18 @@
  * 完整動線的一個方案：上方是整趟的時刻、花費時間、轉乘、票價，下面一條直的時間軸，從起點到終點把步行、候車、火車捷運、公車接在一起。
  * 每一段的內容照 API 給的原始資料全部列出（鐵路段同 app_trip/journeys，公車段同 public_bus_od/plan），不必再點進別的畫面。
  * 點一段搭乘發出 stops，父元件跳出列車時刻表或路線站牌列表（對話視窗，不換頁）。
+ * 鐵路段、公車段的最後各有一個連結，用同樣的條件開軌道、公車的查詢頁看詳細。
  * 推估的時刻（公車、步行、捷運推算的到站）前面標「約」
  */
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import V3Icon from '@/components/V3Icon.vue'
 import { distanceText } from '@/ai/cards'
-import { doubtOf } from '@/ai/plan'
+import { doubtOf, railQuery } from '@/ai/plan'
 import { useJourneyView } from '@/composables/useJourneyView'
 import { busName, useBusStore } from '@/stores/bus'
 import { usePublicInfoStore } from '@/stores/publicInfo'
-import { odLegFare, odServiceText } from '@/utils/busOd'
+import { odLegFare, odPartRoute, odServiceText } from '@/utils/busOd'
 import { formatFare, textOn } from '@/utils/format'
 import { tripRows, tripSummary } from '@/utils/trip'
 
@@ -72,6 +73,19 @@ function busRide(r) {
   }
 }
 
+/** 這一段是鐵路段或公車段的最後一段搭乘時：到查詢頁的連結。中間轉乘過的寫出整段的起訖 */
+function moreLink(r, i) {
+  if (steps.value.slice(i + 1).find((x) => x.kind === 'ride')?.journey === r.journey) return null
+  const rides = r.journey.Legs.filter((l) => l.Type === 'ride')
+  const rail = r.mode === 'rail'
+  const name = (p) => (rail ? v.nameOf(p.StationName) : busName(p.StopName))
+  return {
+    to: rail ? { path: '/search', query: railQuery(props.card.Query) } : odPartRoute(r.journey),
+    text: t('trip.more', { page: t(rail ? 'nav.search' : 'nav.bus') }),
+    part: rides.length > 1 ? `${name(rides[0].From)} → ${name(rides.at(-1).To)}` : '',
+  }
+}
+
 const rows = computed(() => steps.value.map((r, i) => {
   const next = steps.value[i + 1]
   const prev = steps.value[i - 1]
@@ -79,7 +93,7 @@ const rows = computed(() => steps.value.map((r, i) => {
   if (r.kind === 'stop') return { ...r, key: i, at: clock(r.minute, r.est), name: r.mode === 'rail' ? v.nameOf(r.point.StationName) : busName(r.point.StopName), color: colorOf(r.mode, r.leg), line: next?.kind === 'ride' }
   if (r.kind === 'ride') {
     const color = colorOf(r.mode, r.leg)
-    return { ...r, key: i, color, fg: textOn(color), track: r.mode === 'rail' && v.isRail(r.leg), dur: v.durText(r.minutes), r: r.mode === 'rail' ? railRide(r) : busRide(r) }
+    return { ...r, key: i, color, fg: textOn(color), track: r.mode === 'rail' && v.isRail(r.leg), dur: v.durText(r.minutes), r: r.mode === 'rail' ? railRide(r) : busRide(r), more: moreLink(r, i) }
   }
   const leg = r.legs.at(-1)
   const videos = r.legs.flatMap((s) => s.leg.Videos || [])
@@ -140,6 +154,7 @@ function openStops(r) {
               <span v-if="r.r.note" class="trip-ride__p">{{ r.r.note }}</span>
               <span v-if="r.r.derived" class="trip-ride__p">{{ t('journey.derived') }}</span>
             </button>
+            <RouterLink v-if="r.more" :to="r.more.to" class="trip-more"><V3Icon :name="r.mode === 'rail' ? 'train' : 'bus'" :size="15" /><span>{{ r.more.text }}<small v-if="r.more.part">{{ r.more.part }}</small></span><V3Icon name="chevr" :size="13" /></RouterLink>
           </div>
         </template>
 
@@ -332,6 +347,38 @@ function openStops(r) {
   color: #8a4b00;
   font-style: normal;
   font-weight: 700;
+}
+.trip-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  margin-top: 7px;
+  padding: 5px 11px;
+  border: 1px solid var(--v3-blue);
+  border-radius: 9px;
+  background: #fff;
+  color: var(--v3-blue);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.3;
+  text-decoration: none;
+}
+.trip-more:hover {
+  background: #edf4fd;
+}
+.trip-more:focus-visible {
+  outline: 2.5px solid var(--v3-blue);
+  outline-offset: 2px;
+}
+.trip-more .v3-icon {
+  flex: none;
+}
+.trip-more small {
+  display: block;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--v3-text-2);
 }
 .trip-move {
   display: flex;

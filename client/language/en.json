@@ -776,5 +776,6 @@
   "trip.none.noPlan": "No option was found. Try another time or fewer conditions.",
   "trip.partial": "Some data could not be loaded, so options may be missing. You can search again.",
   "trip.far": "About {dist} with no connecting bus. Get there on your own (about {n} min)",
+  "trip.more": "Details in {page}",
   "trip.note": "Times marked “about” are estimates. Check bus times with the operator. Fares are full adult fares added up, without transfer discounts."
 }

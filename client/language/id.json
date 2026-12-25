@@ -776,5 +776,6 @@
   "trip.none.noPlan": "Tidak ada pilihan. Coba waktu lain atau kurangi syarat.",
   "trip.partial": "Sebagian data tidak termuat, jadi hasil mungkin tidak lengkap. Silakan cari lagi.",
   "trip.far": "Sekitar {dist}, tidak ada bus lanjutan, pergi sendiri (sekitar {n} menit)",
+  "trip.more": "Lihat detail di {page}",
   "trip.note": "Waktu bertanda “sekitar” adalah perkiraan. Periksa jadwal bus ke operator. Tarif adalah jumlah tarif penuh, tanpa diskon transit."
 }

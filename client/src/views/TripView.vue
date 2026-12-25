@@ -2,11 +2,12 @@
 /**
  * 完整動線：#/trip?<app_trip/plan 的參數>[&n=第幾個方案]。沒有參數時只有表單；有的話直接在下面列出完整的方案。
  * 手動送出和 AI 助理的卡片都是換網址進來，查詢只看網址（stores/trip.js）。
+ * 每一段可以到軌道、公車的查詢頁看詳細，回來時（上一頁，或導航的「完整動線」）還是最後的結果，捲在離開時的位置。
  * 點一段搭乘跳出列車時刻表或公車的路線站牌列表，標出搭乘範圍；只是對話視窗，不換網址
  */
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import TrainStopsModal from '@/components/TrainStopsModal.vue'
 import TripBusStops from '@/components/trip/TripBusStops.vue'
 import TripForm from '@/components/trip/TripForm.vue'
@@ -15,7 +16,7 @@ import { usePublicStationStore } from '@/stores/publicStation'
 import { useTripStore } from '@/stores/trip'
 import { busName } from '@/stores/bus'
 import { useReducedMotion } from '@/utils/media'
-import { tripKey, tripParams } from '@/utils/trip'
+import { isTripQuery, tripKey, tripParams } from '@/utils/trip'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -78,19 +79,40 @@ async function submit() {
   const p = await trip.read()
   hint.value = p ? '' : t('trip.needEnds')
   if (!p) return
-  if (tripKey(p) === tripKey(tripParams(route.query))) trip.show(p, true)
+  if (tripKey(p) === tripKey(tripParams(route.query))) view(true)
   else router.push({ path: '/trip', query: p })
 }
 
-watch(() => tripKey(tripParams(route.query)), () => route.name === 'trip' && trip.show(route.query))
-onMounted(() => trip.show(route.query))
-
-// 結果出來時捲到結果；從卡片點過來的捲到那一個方案
-watch([() => trip.data, picked], async ([d]) => {
-  if (!d) return
+/** 結果出來時捲到結果；從卡片點過來的捲到那一個方案 */
+async function focus() {
   await nextTick()
   const el = plans.value[picked.value - 1] ? results.value?.querySelector('.trip-plan.is-active') : results.value
   el?.scrollIntoView({ block: 'start', behavior: reduced.value ? 'auto' : 'smooth' })
+}
+async function view(again = false) {
+  if (await trip.show(route.query, again)) focus()
+}
+
+const viewKey = (q) => `${tripKey(tripParams(q))}|${q.n || ''}`
+let back = null
+watch(() => viewKey(route.query), () => route.name === 'trip' && !back && view())
+onMounted(async () => {
+  back = trip.last
+  // 從導航回來時網址沒有條件：換成最後那次查詢的
+  if (back && !isTripQuery(route.query)) await router.replace({ path: '/trip', query: back.query })
+  if (back && viewKey(back.query) === viewKey(route.query)) {
+    if (await trip.show(route.query)) {
+      await nextTick()
+      window.scrollTo({ top: back.top, behavior: 'instant' })
+    }
+  } else {
+    window.scrollTo({ top: 0, behavior: 'instant' })
+    view()
+  }
+  back = null
+})
+onBeforeRouteLeave(() => {
+  trip.last = isTripQuery(route.query) ? { query: { ...route.query }, top: window.scrollY } : null
 })
 </script>
 

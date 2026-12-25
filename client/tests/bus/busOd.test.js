@@ -4,7 +4,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  formatOdEnd, odChartBlocks, odFareTotal, odKey, odLegFare, odLegRoute, odParams, odRouteText, odServiceText, parseOdEnd, sortOdJourneys,
+  formatOdEnd, odChartBlocks, odFareTotal, odKey, odLegFare, odLegRoute, odPartRoute, odParams, odRouteText, odServiceText, parseOdEnd, sortOdJourneys,
 } from '../../src/utils/busOd.js'
 
 test('端點字串：站位、站牌、座標來回轉換', () => {
@@ -81,4 +81,12 @@ test('圖表區段：乘車段用估計分鐘、步行段用分鐘，至少 1', 
     { kind: 'walk', minutes: 2, label: '120m' },
     { kind: 'ride', minutes: 1, label: '1', scope: 'THB', limited: true },
   ])
+})
+
+test('odPartRoute：整個方案 → 起訖查詢頁，用第一段上車、最後一段下車的站位；沒有站位代碼的用站牌', () => {
+  const at = (Scope, StationID, StopUID) => ({ Scope, StationID, StopUID })
+  const legs = [{ Type: 'walk' }, { Type: 'ride', From: at('THB', '121911', 'THB1'), To: at('THB', '5', 'THB2') }, { Type: 'ride', From: at('NWT', '6', 'NWT3'), To: at('NWT', '0', 'NWT4') }, { Type: 'walk' }]
+  const { path, query } = odPartRoute({ Legs: legs })
+  assert.deepEqual([path, query], ['/bus', { m: 'od', from: 's:THB:121911', to: 'p:NWT4' }])
+  assert.ok(odParams(query.from, query.to))
 })

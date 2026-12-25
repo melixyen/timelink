@@ -776,5 +776,6 @@
   "trip.none.noPlan": "Không tìm được phương án. Hãy đổi giờ hoặc bớt điều kiện.",
   "trip.partial": "Một số dữ liệu không tải được nên kết quả có thể thiếu. Bạn có thể tìm lại.",
   "trip.far": "Khoảng {dist}, không có xe buýt nối, cần tự di chuyển (khoảng {n} phút)",
+  "trip.more": "Xem chi tiết ở {page}",
   "trip.note": "Giờ có chữ “khoảng” là ước tính. Hãy kiểm tra giờ xe buýt với nhà xe. Giá vé là tổng giá vé đầy đủ, chưa gồm giảm giá chuyển tuyến."
 }

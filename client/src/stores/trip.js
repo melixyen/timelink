@@ -34,6 +34,8 @@ export const useTripStore = defineStore('trip', () => {
   const meta = ref(null)
   const loading = ref(false)
   const error = ref('')
+  /** 離開這一頁時的網址參數與捲動位置：回來時還是最後那次的結果 */
+  const last = ref(null)
   const kept = new Map()
   let seq = 0
 
@@ -42,7 +44,7 @@ export const useTripStore = defineStore('trip', () => {
     const key = tripKey(tripLink(p, result.data.At).query)
     kept.delete(key)
     kept.set(key, result)
-    if (kept.size > KEEP) kept.delete(kept.keys().next().value)
+    while (kept.size > KEEP) kept.delete(kept.keys().next().value)
   }
 
   /** 查詢條件 → 表單 */
@@ -82,7 +84,10 @@ export const useTripStore = defineStore('trip', () => {
     })
   }
 
-  /** 照網址顯示：沒有起訖時是空白的頁面，有的話填好表單並查詢。again：同樣的條件也重查（按「尋找」） */
+  /**
+   * 照網址顯示：沒有起訖時是空白的頁面，有的話填好表單並查詢；畫面上已經是這個查詢的結果時沿用。again：同樣的條件也重查（按「尋找」）
+   * @returns {Promise<boolean>} 這次有結果可以看（等的時候換了別的查詢、失敗時是 false）
+   */
   async function show(query, again = false) {
     const p = tripParams(query)
     const my = ++seq
@@ -90,14 +95,19 @@ export const useTripStore = defineStore('trip', () => {
     if (!isTripQuery(p)) {
       params.value = data.value = null
       loading.value = false
-      return
+      return false
     }
     const key = tripKey(p)
+    if (!again && data.value && tripKey(params.value) === key) {
+      loading.value = false
+      await fill(p)
+      return my === seq
+    }
     params.value = p
     data.value = null
     loading.value = true
     await fill(p)
-    if (my !== seq) return
+    if (my !== seq) return false
     try {
       let hit = again ? null : kept.get(key)
       if (!hit) {
@@ -106,15 +116,17 @@ export const useTripStore = defineStore('trip', () => {
         kept.set(key, hit)
         remember(p, hit)
       }
-      if (my !== seq) return
+      if (my !== seq) return false
       data.value = hit.data
       meta.value = hit.meta || null
+      return true
     } catch (e) {
       if (my === seq) error.value = apiErrorText(e)
+      return false
     } finally {
       if (my === seq) loading.value = false
     }
   }
 
-  return { form, params, data, meta, loading, error, remember, read, show }
+  return { form, params, data, meta, loading, error, last, remember, read, show }
 })
