@@ -25,6 +25,8 @@ const GAP = 10
 const WIN = { w: { rate: 0.3, min: 340, max: 384 }, h: { rate: 0.68, min: 360, max: 600 }, margin: 16 }
 const POS_KEY = 'timelink.ai.ball'
 const PREVIEW_MS = 8000
+/** 手機往下捲時圓球縮到螢幕邊緣，停下多久後再出現 */
+const REST_MS = 700
 
 /** 畫面大小：手機鍵盤打開時 visualViewport 會變矮，聊天室跟著縮，輸入框才不會被鍵盤蓋住 */
 const vw = ref(window.innerWidth)
@@ -93,6 +95,19 @@ function onBallKey(e) {
   savePos()
 }
 const onLeft = computed(() => ball.value.x + BALL / 2 < vw.value / 2)
+
+/** 手機往下捲時縮到邊緣，不擋正在看的內容；停下或往上捲再出現 */
+const tucked = ref(false)
+let lastY = window.scrollY
+let restTimer = 0
+function onScroll() {
+  const d = window.scrollY - lastY
+  if (Math.abs(d) < 4) return
+  lastY = window.scrollY
+  tucked.value = props.mobile && d > 0
+  clearTimeout(restTimer)
+  if (tucked.value) restTimer = setTimeout(() => (tucked.value = false), REST_MS)
+}
 
 /** 沒打開聊天室時收到回覆：圓球旁邊顯示幾秒內容預覽 */
 const preview = ref('')
@@ -197,12 +212,15 @@ watch(
 onMounted(() => {
   measure()
   window.addEventListener('resize', measure)
+  window.addEventListener('scroll', onScroll, { passive: true })
   window.visualViewport?.addEventListener('resize', measure)
   window.visualViewport?.addEventListener('scroll', measure)
   ai.start(props.info)
 })
 onBeforeUnmount(() => {
   window.removeEventListener('resize', measure)
+  window.removeEventListener('scroll', onScroll)
+  clearTimeout(restTimer)
   window.visualViewport?.removeEventListener('resize', measure)
   window.visualViewport?.removeEventListener('scroll', measure)
   document.documentElement.classList.remove('ai-lock')
@@ -214,7 +232,7 @@ onBeforeUnmount(() => {
 <template>
   <template v-if="ai.ready">
     <transition name="ai-pop">
-      <div v-if="!ai.open" class="ai-ball" :class="{ 'is-drag': dragging, 'is-left': onLeft }" :style="{ transform: `translate(${ball.x}px, ${ball.y}px)` }">
+      <div v-if="!ai.open" class="ai-ball" :class="{ 'is-drag': dragging, 'is-left': onLeft, 'is-tuck': tucked && !dragging && !preview, 'is-idle': !tucked && !dragging && !ai.unread && !ai.sending }" :style="{ transform: `translate(${ball.x}px, ${ball.y}px)`, '--tuck': `${onLeft ? -ball.x - BALL * 0.6 : vw - ball.x - BALL * 0.4}px` }">
         <button
           ref="ballEl"
           type="button"
@@ -281,6 +299,19 @@ onBeforeUnmount(() => {
   -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
   box-shadow: 0 6px 18px rgba(15, 40, 80, 0.35);
+  transition: transform 0.2s ease, opacity 0.2s ease;
+}
+/* 停著沒事時 30% 透明，看得出底下還有內容；有未讀、回覆中、正在操作時不透明 */
+.is-idle .ai-ball__btn:not(:focus-visible, :active) {
+  opacity: 0.7;
+}
+@media (hover: hover) {
+  .is-idle .ai-ball__btn:hover {
+    opacity: 1;
+  }
+}
+.is-tuck .ai-ball__btn {
+  transform: translateX(var(--tuck));
 }
 .is-drag .ai-ball__btn {
   cursor: grabbing;

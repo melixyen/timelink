@@ -1,14 +1,15 @@
 <script setup>
 /**
- * 完整動線的所有方案：一次看一個。上方一排黏住的 tab（方案編號、起訖時刻、票價）點了切換，手機可以左右滑，鍵盤用左右鍵。
+ * 完整動線的所有方案：一次看一個。上方一排黏住的 tab（方案編號、起訖時刻、票價，下面一條橫的彩色線段依序是搭什麼車）點了切換，手機可以左右滑，鍵盤用左右鍵。
  * 每個方案是橫向捲動容器裡的一頁（scroll-snap），容器的高度跟著目前這一頁，短的方案下面不留空白。
  * modelValue：目前是第幾個（0 起算）
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { tripFare } from '@/ai/cards'
+import { rideCode, rideColor } from '@/components/trip/rideMark'
 import TripPlan from '@/components/trip/TripPlan.vue'
 import { hm } from '@/composables/useJourneyView'
-import { formatFare } from '@/utils/format'
 import { useReducedMotion } from '@/utils/media'
 import { tripRows, tripSummary } from '@/utils/trip'
 
@@ -25,8 +26,10 @@ const { t } = useI18n()
 const reduced = useReducedMotion()
 
 const tabs = computed(() => props.cards.map((card) => {
-  const s = tripSummary(card, tripRows(card, props.at))
-  return { time: `${hm(s.from)} → ${hm(s.to)}`, fare: s.total === null ? '' : `${formatFare(s.total)}${s.varies ? '+' : ''}` }
+  const rows = tripRows(card, props.at)
+  const s = tripSummary(card, rows)
+  const way = rows.filter((r) => r.kind === 'ride').map((r) => ({ code: rideCode(r.mode, r.leg), color: rideColor(r.mode, r.leg), minutes: r.minutes }))
+  return { time: `${hm(s.from)} → ${hm(s.to)}`, fare: tripFare(s), way }
 }))
 
 const bar = ref(null)
@@ -114,6 +117,7 @@ function onKey(e) {
       >
         <span class="trip-tab__no bc">{{ i + 1 }}</span>
         <span class="trip-tab__txt"><b class="bc">{{ x.time }}</b><small v-if="x.fare">{{ x.fare }}</small></span>
+        <span class="trip-tab__way"><i v-for="(w, k) in x.way" :key="k" :style="{ '--c': w.color, flexGrow: w.minutes }">{{ w.code }}</i></span>
       </button>
     </div>
     <div ref="track" class="trip-track" :style="height ? { height: `${height}px` } : null" @scroll.passive="onScroll" @touchstart.passive="release" @wheel.passive="release">
@@ -146,9 +150,10 @@ function onKey(e) {
 }
 .trip-tab {
   flex: none;
-  display: flex;
+  display: grid;
+  grid-template-columns: auto 1fr;
   align-items: center;
-  gap: 8px;
+  gap: 4px 8px;
   min-height: 48px;
   padding: 5px 11px 5px 8px;
   border: 1.5px solid var(--v3-line);
@@ -177,6 +182,24 @@ function onKey(e) {
 }
 .trip-tab__txt small {
   font-size: 12px;
+}
+/* 線段的長短照搭乘時間；一律白底，選到時深色的路線也看得清楚 */
+.trip-tab__way {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 2px;
+  margin: 0 -4px 0 -1px;
+  padding: 3px 4px 1px;
+  border-radius: 6px;
+  background: #fff;
+}
+.trip-tab__way i {
+  flex: 1 0 auto;
+  padding: 0 2px;
+  border-top: 4px solid var(--c);
+  color: var(--v3-text);
+  font: 700 10px/1.4 system-ui, sans-serif;
+  text-align: center;
 }
 .trip-tab.is-on {
   border-color: var(--v3-navy);

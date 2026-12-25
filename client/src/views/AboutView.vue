@@ -12,12 +12,14 @@ import { config } from '@/config'
 import { SUPPORTED_LOCALES } from '@/i18n'
 import { usePublicStationStore } from '@/stores/publicStation'
 import { usePublicLineStore } from '@/stores/publicLine'
+import { useTransportStore } from '@/stores/transports'
 
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const stationStore = usePublicStationStore()
 const lineStore = usePublicLineStore()
+const transports = useTransportStore()
 
 onMounted(() => {
   stationStore.ensureLoaded().catch(() => {})
@@ -30,6 +32,7 @@ const SECTIONS = [
   { id: 'form', icon: 'route', items: ['station', 'time', 'week', 'by', 'extra'] },
   { id: 'mode', icon: 'clock', items: ['traveler', 'research'] },
   { id: 'result', icon: 'check', items: ['card', 'diagram', 'stops', 'day', 'sort', 'fare', 'filter', 'shift', 'base'] },
+  { id: 'trip', icon: 'route', items: ['page', 'plans', 'detail', ...(transports.ai ? ['ai'] : [])] },
   { id: 'advanced', icon: 'filter', items: ['picker', 'share', 'lang', 'pages'] },
   { id: 'data', icon: 'info', items: ['coverage', 'source', 'api'] },
 ]
@@ -210,6 +213,9 @@ onBeforeUnmount(() => observer?.disconnect())
                 </p>
                 <p v-if="it.key === 'api'" class="about-links">
                   <code v-for="path in apiPaths" :key="path">{{ config.apiBaseUrl }}{{ path }}</code>
+                </p>
+                <p v-if="it.key === 'page'" class="about-links">
+                  <train-button size="small" round to="/trip">{{ t('nav.trip') }}</train-button>
                 </p>
                 <p v-if="it.key === 'pages'" class="about-links">
                   <train-button size="small" round to="/stations">{{ t('nav.stations') }}</train-button>

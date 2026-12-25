@@ -9,7 +9,8 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import V3Icon from '@/components/V3Icon.vue'
-import { distanceText } from '@/ai/cards'
+import { rideColor } from '@/components/trip/rideMark'
+import { distanceText, tripFare } from '@/ai/cards'
 import { doubtOf, railQuery } from '@/ai/plan'
 import { useJourneyView } from '@/composables/useJourneyView'
 import { busName, useBusStore } from '@/stores/bus'
@@ -32,13 +33,11 @@ const { t } = useI18n()
 const v = useJourneyView()
 const bus = useBusStore()
 const info = usePublicInfoStore()
-const BUS = '#13284a'
-const HIGHWAY = '#8b1e1e'
 
 const steps = computed(() => tripRows(props.card, props.at))
 const sum = computed(() => {
   const s = tripSummary(props.card, steps.value)
-  return { ...s, from: clock(s.from, s.estFrom), to: clock(s.to, s.estTo), duration: v.formatDuration(s.minutes), fare: s.total === null ? t('journey.fareIncomplete') : `${formatFare(s.total)}${s.varies ? '+' : ''}` }
+  return { ...s, from: clock(s.from, s.estFrom), to: clock(s.to, s.estTo), duration: v.formatDuration(s.minutes), fare: tripFare(s) || t('journey.fareIncomplete') }
 })
 const doubt = computed(() => doubtOf(props.card))
 const tags = computed(() => v.tagLabels({ Tags: props.card.Tags }, props.at?.By === 'arr'))
@@ -46,7 +45,6 @@ const tags = computed(() => v.tagLabels({ Tags: props.card.Tags }, props.at?.By 
 function clock(minute, est) {
   return { time: v.hm(minute), mark: v.dayMark(minute), est }
 }
-const colorOf = (mode, leg) => (mode === 'rail' ? v.legColor(leg) : leg.Scope === 'THB' ? HIGHWAY : BUS)
 
 function railRide(r) {
   const { leg, journey, index } = r
@@ -89,9 +87,9 @@ const rows = computed(() => steps.value.map((r, i) => {
   const next = steps.value[i + 1]
   const prev = steps.value[i - 1]
   if (r.kind === 'end') return { ...r, key: i, at: clock(r.minute, r.est), name: props.names[r.side], color: '#9aa6b6' }
-  if (r.kind === 'stop') return { ...r, key: i, at: clock(r.minute, r.est), name: r.mode === 'rail' ? v.nameOf(r.point.StationName) : busName(r.point.StopName), color: colorOf(r.mode, r.leg), line: next?.kind === 'ride' }
+  if (r.kind === 'stop') return { ...r, key: i, at: clock(r.minute, r.est), name: r.mode === 'rail' ? v.nameOf(r.point.StationName) : busName(r.point.StopName), color: rideColor(r.mode, r.leg), line: next?.kind === 'ride' }
   if (r.kind === 'ride') {
-    const color = colorOf(r.mode, r.leg)
+    const color = rideColor(r.mode, r.leg)
     return { ...r, key: i, color, fg: textOn(color), track: r.mode === 'rail' && v.isRail(r.leg), dur: v.durText(r.minutes), r: r.mode === 'rail' ? railRide(r) : busRide(r), more: moreLink(r, i) }
   }
   const leg = r.legs.at(-1)
@@ -147,7 +145,7 @@ function openStops(r) {
           <div class="ride-body">
             <button type="button" class="trip-ride" aria-haspopup="dialog" :title="t(r.mode === 'rail' ? 'stops.title' : 'bus.stopList')" :style="{ '--c': r.color, '--fg': r.fg }" @click="openStops(r)">
               <span class="trip-ride__top"><span class="trip-ride__no">{{ r.r.plate }}</span><b>{{ r.r.to }}</b><span class="trip-ride__fare">{{ r.r.fare }}</span></span>
-              <span class="trip-ride__p is-go">{{ [r.r.line, ...r.r.others, r.r.stops].filter(Boolean).join('・') }}<V3Icon name="chevr" :size="14" /></span>
+              <span class="trip-ride__p is-go">{{ [r.r.line, ...r.r.others, r.r.stops].filter(Boolean).join('・') }}<b>{{ t(r.mode === 'rail' ? 'trip.timetable' : 'trip.stops') }}</b></span>
               <span v-if="r.r.service" class="trip-ride__p">{{ r.r.service }}<em v-if="r.r.limited">{{ t('bus.od.limited') }}</em></span>
               <span v-if="r.r.also?.length" class="trip-ride__p">{{ t('bus.od.also') }} {{ r.r.also.join('、') }}<template v-if="r.r.more"> {{ t('bus.od.alsoMore', { n: r.r.more }) }}</template></span>
               <span v-if="r.r.note" class="trip-ride__p">{{ r.r.note }}</span>
@@ -330,9 +328,11 @@ function openStops(r) {
   justify-content: space-between;
   gap: 8px;
 }
-.trip-ride__p .v3-icon {
+.trip-ride__p.is-go b {
   flex: none;
+  max-width: 45%;
   color: var(--v3-blue);
+  text-align: right;
 }
 .trip-ride em {
   margin-left: 6px;

@@ -71,7 +71,7 @@ steps 是陣列，依序執行，通常 0 或 1 個，最多 4 個。每一個�
 
 ## open_page：換到某一頁
 - page：search（軌道查詢）、bus（公車）、stations（車站清單）、lines（路線清單）、about（使用說明）、preference（偏好設定）
-- section：只有 about 用：start（快速開始）、form（查詢條件）、mode（旅客模式與研究模式）、result（看懂查詢結果）、advanced（進階功能）、data（資料與服務）
+- section：只有 about 用：start（快速開始）、form（查詢條件）、mode（旅客模式與研究模式）、result（看懂查詢結果）、trip（完整動線與 AI 助理）、advanced（進階功能）、data（資料與服務）
 - tab：只有 bus 用：route（找路線）、stop（找站牌）、od（起訖）
 
 ## set_language：切換網站語言

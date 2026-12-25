@@ -17,7 +17,7 @@ const ai = useAssistantStore()
 const list = ref(null)
 const input = ref(null)
 
-const examples = computed(() => [t('ai.ex.rail'), ...(hasTransport('bus') ? [t('ai.ex.bus')] : []), t('ai.ex.last'), t('ai.ex.help')])
+const examples = computed(() => [t('ai.ex.rail'), ...(hasTransport('bus') ? [t('ai.ex.mix'), t('ai.ex.bus')] : []), t('ai.ex.last'), t('ai.ex.help')])
 
 /** 選項只有最後一則能按：後面又聊了別的，再按舊的選項會接錯話 */
 const lastId = computed(() => ai.messages.at(-1)?.id)

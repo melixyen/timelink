@@ -65,7 +65,7 @@ const SPEC = {
   open_page: {
     params: {
       page: oneOf('search', 'bus', 'stations', 'lines', 'about', 'preference'),
-      section: oneOf('start', 'form', 'mode', 'result', 'advanced', 'data'),
+      section: oneOf('start', 'form', 'mode', 'result', 'trip', 'advanced', 'data'),
       tab: oneOf('route', 'stop', 'od'),
     },
     required: ['page'],

@@ -273,7 +273,7 @@ export const useAssistantStore = defineStore('assistant', () => {
   async function cardsOf({ cards, trip }) {
     await Promise.all([usePublicInfoStore().ensureLoaded(), usePublicLineStore().ensureLoaded()]).catch(() => {})
     if (cards.length) useTripStore().remember(trip.params, { data: trip.data })
-    return cards.map((c) => ({ ...cardView(c), zh: cardText(c), open: c.open }))
+    return cards.map((c) => ({ ...cardView(c, trip.data.At), zh: cardText(c, trip.data.At), open: c.open }))
   }
 
   /** 執行 steps，回傳要顯示在聊天室的內容；中途按了停止就不再往下做 */

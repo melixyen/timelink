@@ -41,10 +41,10 @@ onBeforeUnmount(() => watcher?.disconnect())
             <b><V3Icon :name="c.kind === 'bus' ? 'bus' : 'train'" :size="17" />{{ c.badge }}</b>
             <small>{{ i + 1 }}/{{ cards.length }}</small>
           </span>
-          <span class="ai-card__from"><b>{{ t('ai.plan.from', { name: c.from }) }}</b><small v-if="c.dist">{{ t('ai.plan.away', { dist: c.dist }) }}</small></span>
-          <small>{{ c.lead }}</small>
           <span class="ai-card__main"><strong>{{ c.main }}</strong><em v-if="c.crossDay">{{ t('ai.plan.crossDay') }}</em></span>
           <span>{{ c.facts.join('・') }}</span>
+          <span class="ai-card__from"><b>{{ t('ai.plan.from', { name: c.from }) }}</b><small v-if="c.dist">{{ t('ai.plan.away', { dist: c.dist }) }}</small></span>
+          <small>{{ c.lead }}</small>
           <span class="ai-card__way"><template v-if="c.before">{{ c.before }}<br /></template>{{ c.way }}<template v-if="c.onward"><br />{{ c.onward }}</template></span>
           <span v-if="c.unsure" class="ai-card__unsure">
             <svg viewBox="0 0 20 18" width="17" height="15" aria-hidden="true"><path d="M10 1.2 19 16.8H1Z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" /><path d="M10 6.2v5" stroke="#fff" stroke-width="2" stroke-linecap="round" /><circle cx="10" cy="14.2" r="1.15" fill="#fff" /></svg>
