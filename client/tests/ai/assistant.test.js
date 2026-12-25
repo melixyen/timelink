@@ -242,17 +242,19 @@ test('方案：只搭區間車就不要公車；指名高鐵時不帶「不搭�
 
 test('方案：卡片的網址、最近的站、推測的車站、資料不完整', async () => {
   const Near = { Kind: 'rail', Station: access('TRA-1000').Station, Meters: 90 }
-  const [r] = await ask('trip_plan', { to: '台中' }, { Cards: [railCard({ Query: { from: 'TRA-1000', to: 'TRA-3300', week: 3, by: 'arr', extra: 3, time: '09:03' } }), busCard], Near, Incomplete: ['bus'] })
-  assert.deepEqual(r.cards[0].open, { path: '/search', query: { a: 'TRA-1000', b: 'TRA-3300', w: '3', time: '09:03', by: 'arr', noe: '1', noh: '1' } })
-  assert.deepEqual(r.cards[1].open, { path: '/bus', query: { m: 'od', from: 'g:25.01360,121.46280,500', to: 'g:25.04780,121.51700,500' } })
-  assert.deepEqual([r.near, r.partial, r.note, r.cards[1].fromName], [Near, true, null, null])
+  const [r, sent] = await ask('trip_plan', { to: '台中', no_hsr: true }, { Cards: [railCard(), busCard], Near, Incomplete: ['bus'], At: { Date: '2026-12-23', Time: '10:05', By: 'dep', Day: '2026-12-23' } })
+  // 沒說的日期、時刻換成實際查的，網址分享出去、過幾分鐘再開都是同一個查詢
+  const query = { from_lat: '25.0136', from_lon: '121.4628', to: 'TRA-3300', date: '2026-12-23', time: '10:05', by: 'dep', no_hsr: '1' }
+  assert.deepEqual(r.cards.map((c) => c.open), [{ path: '/trip', query: { ...query, n: '1' } }, { path: '/trip', query: { ...query, n: '2' } }])
+  assert.deepEqual([JSON.parse(JSON.stringify(r.trip.params)), r.trip.data.Cards.length], [sent[0], 2])
+  assert.deepEqual([r.near, r.partial, r.note], [Near, true, null])
   const guess = { Destination: { Name: {}, Guess: true, Place: '神秘洞穴', Station: access('TRA-3300').Station } }
   assert.equal((await ask('trip_plan', { to: '台中', place: '神秘洞穴' }, { ...guess, Cards: [railCard()] }))[0].note.key, 'guess')
   // 只列公車時沒有用到車站，不必說明
   assert.equal((await ask('trip_plan', { to: '台中', place: '神秘洞穴' }, { ...guess, Cards: [busCard] }))[0].note, null)
   // 不是從用戶的位置出發：不說「離你最近的站」
   const [s] = await ask('trip_plan', { from: '台北', to: '台中' }, { Origin: { Name: { Zh_tw: '臺北' } }, Cards: [busCard], Near })
-  assert.deepEqual([s.near, s.cards[0].mine, s.cards[0].fromName.Zh_tw], [null, false, '臺北'])
+  assert.deepEqual([s.near, s.cards[0].mine], [null, false])
 })
 
 test('方案：不確定分兩級，公車照班次資料推估的只註明預估，其他的才用紅字', () => {

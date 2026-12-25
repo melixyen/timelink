@@ -15,7 +15,7 @@ import { writeFileSync } from 'node:fs'
 import { createAiClient } from '@/ai/client'
 import { fetchToken } from '@/ai/direct'
 import { normalizeSteps } from '@/ai/steps'
-import { planHref, planStep } from '@/ai/plan'
+import { planHref, planStep, railQuery } from '@/ai/plan'
 import { findStation, formatPosition, positionInText, systemCodes } from '@/ai/resolve'
 import { nextSlot } from '@/utils/nextSlot'
 import { QUESTIONS } from './questions.mjs'
@@ -160,6 +160,9 @@ async function ask(item, tries = 0) {
   return out
 }
 
+/** 第一張卡片查班次用的條件，寫成軌道查詢頁的網址參數（題目用 a、b、w、time、by 核對） */
+const firstQuery = (c) => (c?.Kind === 'rail' ? railQuery(c.Query) : {})
+
 function check(x, r) {
   const bad = []
   const route = [...r.effects].reverse().find((e) => e.type === 'route')
@@ -185,7 +188,7 @@ function check(x, r) {
     const want = x.cards?.[k]
     if (want === 0 ? n : want && n < want) bad.push(`${k} 卡片 ${n} 張（應為 ${want}）`)
   }
-  for (const [k, v] of Object.entries(x.cards?.first || {})) if (!matches(v, r.cards[0]?.open.query[k])) bad.push(`第一張卡片 ${k}=${r.cards[0]?.open.query[k]}（應為 ${v}）`)
+  for (const [k, v] of Object.entries(x.cards?.first || {})) if (!matches(v, firstQuery(r.cards[0])[k])) bad.push(`第一張卡片 ${k}=${firstQuery(r.cards[0])[k]}（應為 ${v}）`)
   if (x.options && r.options.length < x.options) bad.push(`選項 ${r.options.length} 個（至少 ${x.options}）`)
   if (x.busOnly && !(r.cards.length ? r.cards.every((c) => c.Kind === 'bus') : route?.query?.m === 'od')) bad.push('不是只有公車')
   const goal = r.cards.find((c) => c.Kind === 'rail')?.Goal.Station.StationUID

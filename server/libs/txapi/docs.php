@@ -532,6 +532,9 @@ GET https://{$host}/txapi/app_trip/plan?from=TRA-1000&to=THSR-1070&to_place=佛�
 回應 `data`：`Cards` 是方案（鐵路在前、公車在後）。鐵路帶 `Station`（上車站）、`Start`／`Goal`（起點到車站、車站到終點怎麼接，`Bus` 是公車、null＝沒有公車或走得到）、`Journey`（同 journeys 的方案）、
 `Query`（用同樣條件再查 journeys 的值）、`Tags`；公車帶 `Stop`、`Journey`（同 `public_bus_od/plan`）、`Query`。`Goals` 是比較過的下車站，`Near` 是離起點最近的車站或站牌。
 沒有方案時 `Cards` 是空的，`Reason` 說原因：`placeNotFound` 找不到地標（`Missing` 是哪一端）、`nearDest` 已經在終點附近、`tooFar` 離車站與站牌都超過 {$planMeters} 公尺、`noPlan` 有站但到不了。
+`At` 是實際查的條件：`Date`、`Time`（`HH:MM`、`first`、`last`）、`By`，照這個再查一次是同一個查詢；`Day` 是下面這些分鐘數從哪一天 0 時起算（末班車是 `Date` 的隔天）。
+每個方案帶 `DepartureMinute`、`ArrivalMinute`（整趟，含前後的步行與公車）；鐵路另有 `RailMinute`（火車或捷運的開車時刻，對應 `Journey.DepartureMinute`）。`Start`、`Goal` 的 `Access` 是怎麼到車站：`walk`、`ride`（走不到又沒有公車）、`bus`、空字串（就是那個車站）。
+接駁公車的 `Bus.Journey` 是整個公車方案，欄位和內容同 `public_bus_od/plan`；`Bus.Times` 是每一段（順序同 `Journey.Legs`）對上這班火車後推估的 `DepartureMinute`、`ArrivalMinute`，公車方案的在 `Times`。主要的路線那時候沒開、並列的路線有開時，換成並列的那一條，里程和票價不明（null）。
 `Incomplete` 列出這次沒查成功的部分（`place`、`rail`、`bus`），不是空的時候不要當成「沒有」。`Destination.Guess`＝true：查不到地標的位置，車站是照參數給的，沒有核對過。
 `Start`／`Goal` 的 `Minutes` 含等車，`Bus.Minutes` 與公車的 `EstMinutes` 只有車程（依距離推估）。
 

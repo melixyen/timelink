@@ -267,7 +267,7 @@ client/
 │  │  ├─ RouteColumns.vue  路徑清單：每條路徑一欄直式路徑條，欄頂勾選；最快 1／2／3 切換
 │  │  ├─ RouteStrip.vue    直式路徑條：只靠一條路由代碼畫（站名、路線色由使用的地方提供；捷運路線名稱繞線段旋轉）
 │  │  └─ LocaleSwitcher.vue 語言切換選單
-│  ├─ views/               SearchView / BusView / AboutView / StationsView / LinesView
+│  ├─ views/               SearchView / TripView / BusView / AboutView / StationsView / LinesView
 │  ├─ utils/format.js      時間、顏色格式化與多語系名稱欄位挑選
 │  └─ utils/routeCode.js   路由代碼解析（語法同後端 appRouteParse，只看語法）
 └─ .gitignore              client/ 層次往下的忽略規則
@@ -304,6 +304,13 @@ client/
   左右捲動，點一欄捲到下方同一個組合的詳細時刻（卡片 `id="journey-<索引>"`，短暫亮框）；
   跳過去時記下原本的捲動位置，出現回上一頁的箭頭（`diagram.back`，桌面版左下角、手機版「回到頂端」旁），按了捲回圖表原位置，
   圖表大半還在畫面上時不顯示，重新查詢、換排序或勾選後不再提供。圖表與卡片都用 `visibleJourneys`，路徑勾選會同步
+- `/trip` 完整動線（`TripView.vue`＋`components/trip/`、`stores/trip.js`、`utils/trip.js`）：起點、終點各一個輸入框（車站、站牌、地點、目前位置），其他條件收在一行摘要裡；
+  結果直接列在下面，一個方案一條縱向時間軸，步行、候車、火車捷運、公車從頭接到尾，不必點進別的畫面。導航暫時放在「其他」（桌機沒有這個選單，排在最後）
+  - 網址 `#/trip?<app_trip/plan 的參數>[&n=第幾個方案]`：手動查詢、AI 助理的卡片、分享的網址都是同一個查詢，只看網址
+  - 資料只來自 `app_trip/plan`：鐵路段是 `app_trip/journeys` 的方案，公車段是 `public_bus_od/plan` 的方案，前端只把時刻接起來，不改內容
+  - 點一段搭乘跳出對話視窗，不換網址、裡面沒有連結：臺鐵、高鐵是全程時刻表，捷運只有搭乘區間（中間站的時刻是推算的），用查詢頁的 `TrainStopsModal`；
+    公車是路線站牌列表（`TripBusStops.vue`，站序來自 `public_bus_route/detail`，只有上下車的站寫推估時刻）。都標出搭乘範圍、捲到上車站，可以切「只看這段／全線」
+  - 自己打字沒有從清單選的：完全是站名（前面可以寫系統、後面可以寫「站」）才當車站，其他當地點，由後端用站牌資料找
 - `/bus` 公車客運（英文 Bus，`BusView.vue` 外殼＋`views/bus/`，開發指引 bus_d2）：只打本站離線 API `/txapi/public_bus_*`，不直打 TDX、本版不接動態
   - 三種畫面同一個路由紀錄（`/bus/:kind(route|stop)?/:id?`，name 一律是 `bus`，導覽列在二層也亮著）；換頁的捲動由 `BusView` 處理：往前回到頂端，上一頁還原位置
   - `#/bus?q=284`（找站牌加 `m=stop`）查詢首頁：全國一起找（不帶 scope、`limit=100`），結果在前端重排：完全相符絕對最前 → 開頭相符 → 包含，

@@ -32,6 +32,13 @@ const routes = [
     meta: { titleKey: 'nav.bus', transport: 'bus' },
   },
   {
+    // 完整動線：一次列出從起點到終點的整趟（步行、火車捷運、公車接在一起）。參數同 app_trip/plan（utils/trip.js）
+    path: '/trip',
+    name: 'trip',
+    component: lazyPage(() => import('@/views/TripView.vue')),
+    meta: { titleKey: 'nav.trip' },
+  },
+  {
     path: '/about',
     name: 'about',
     component: lazyPage(() => import('@/views/AboutView.vue')),

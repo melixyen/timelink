@@ -1460,6 +1460,24 @@ body {
   border-top: 4px solid transparent;
   transition: color 0.15s, border-color 0.2s;
 }
+/* 窄的桌機、字長的語系：站名和導航不換行，導航的字縮小、間距收窄 */
+.dh3__brand {
+  flex: none;
+}
+.dh3__brand,
+.dh3__nav a {
+  white-space: nowrap;
+}
+@media (max-width: 1240px) {
+  .dh3__nav {
+    gap: 0;
+  }
+  .dh3__nav a {
+    padding: 0 8px;
+    font-size: 14px;
+    line-height: 1.25;
+  }
+}
 .dh3__nav a:hover {
   color: #fff;
 }
@@ -1734,6 +1752,11 @@ body {
   border-radius: 14px;
   overflow: hidden;
   box-shadow: 0 20px 60px rgba(15, 40, 80, 0.35);
+}
+@media (max-width: 640px) {
+  .v3-sheet.is-center {
+    width: calc(100vw - 20px);
+  }
 }
 .v3-sheet__body {
   min-height: 0;

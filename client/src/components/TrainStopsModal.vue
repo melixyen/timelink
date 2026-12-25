@@ -49,10 +49,13 @@ const open = computed({
 const loading = ref(false)
 const train = ref(null) // app_train/stops 的結果
 const failed = ref(false)
-let loadedCode = null // 已查過的代碼：重開同一班車不再查
+let loadedKey = null // 已查過的代碼與營運日：重開同一班車不再查
 
 /** 查 app_train/stops 用的代碼：新版後端是 RunCode；舊版後端的 Train 也是同一個代碼 */
 const runCode = computed(() => props.leg?.RunCode || props.leg?.Train || '')
+
+/** 同一個車次在不同的星期可能停不同的站，換了營運日要重查 */
+const runKey = computed(() => `${runCode.value}|${props.week ?? ''}`)
 
 /** 捷運、輕軌（臺鐵、高鐵以外）：沒有整列車時刻表，中間站是推算的 */
 const isMetro = computed(() => {
@@ -71,7 +74,8 @@ const boardEstimated = computed(() => {
 async function load() {
   train.value = null
   failed.value = false
-  loadedCode = runCode.value
+  const key = runKey.value
+  loadedKey = key
   if (isMetro.value) {
     scrollToRide()
     return
@@ -85,12 +89,13 @@ async function load() {
     const params = { train: runCode.value, pass: 1 }
     if (props.week !== null && props.week !== '') params.week = props.week
     const res = await api.trainStops(params)
+    if (key !== loadedKey) return // 等的時候換成別班車了
     train.value = res.data || null
     if (!train.value || !Array.isArray(train.value.Stops) || !train.value.Stops.length) failed.value = true
   } catch {
-    failed.value = true
+    if (key === loadedKey) failed.value = true
   } finally {
-    loading.value = false
+    if (key === loadedKey) loading.value = false
   }
   scrollToRide()
 }
@@ -105,10 +110,10 @@ function scrollToRide() {
 }
 
 watch(
-  () => [props.modelValue, runCode.value],
-  ([v, code]) => {
+  () => [props.modelValue, runKey.value],
+  ([v, key]) => {
     if (!v) return
-    if (code !== loadedCode) load()
+    if (key !== loadedKey) load()
     else scrollToRide()
   },
   { immediate: true },

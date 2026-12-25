@@ -82,6 +82,23 @@ export function findStation(stations, name, system) {
   }
   return best ? best.s : null
 }
+/** 用戶自己打的字是不是一個車站（可以在前面寫系統、後面寫「站」）；只是包含站名的（「台中科博館」）不算，回 null */
+export function exactStation(stations, name) {
+  // 「高鐵台中」是高鐵的台中站，不是台中捷運的「高鐵台中站」：前面寫了系統的先照系統找
+  const { codes, rest } = systemPrefix(name)
+  const same = (s, q) => [s.StationName?.Zh_tw, s.StationName?.En, s.StationUID].some((n) => n && bare(n) === bare(q))
+  const said = rest && stations.find((s) => codes.includes(s.System) && same(s, rest))
+  if (said) return said
+  const s = findStation(stations, name)
+  return s && same(s, name) ? s : null
+}
+/** 「高鐵台中」→ { codes: ['THSR'], rest: '台中' }；前面沒有寫系統時 rest 是空字串 */
+export function systemPrefix(name) {
+  const q = norm(name)
+  const names = [...Object.values(SYSTEMS).flat(), '捷運', '輕軌'].filter((x) => q.startsWith(x) && q.length > x.length)
+  const hit = names.sort((a, b) => b.length - a.length)[0]
+  return hit ? { codes: systemCodes(hit), rest: q.slice(hit.length) } : { codes: [], rest: '' }
+}
 function cmp(a, b) {
   for (let i = 0; i < a.length; i += 1) if (a[i] !== b[i]) return a[i] - b[i]
   return 0

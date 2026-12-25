@@ -99,7 +99,7 @@ AssistantChat → stores/assistant.js → ai/client.js（CHANG_JSON SDK）
 
 ```
 「我要到台北車站」→ ask_location → 聊天室出現「取得所在位置」按鈕 → 瀏覽器授權 → 網頁代送「我現在的座標位置是 25.0136, 121.4628」
-→ LLM 看前面的對話知道目的地 → trip_plan {from:"@here", to:"台北"} → 前端呼叫一次 app_trip/plan → 左右滑的方案卡片 → 點了到查詢頁
+→ LLM 看前面的對話知道目的地 → trip_plan {from:"@here", to:"台北"} → 前端呼叫一次 app_trip/plan → 左右滑的方案卡片 → 點了到完整動線頁
 ```
 
 - 指令：`ask_location`（要位置）、`trip_plan`（整理方案）、`ask_options`（給 2～6 個可以點的回答）。說明在 `commands.md`
@@ -110,7 +110,7 @@ AssistantChat → stores/assistant.js → ai/client.js（CHANG_JSON SDK）
   起點、終點是地標，從用戶的位置出發，要比較各種搭法，或限制轉乘次數時用；站到站、沒有這些需求時用 `rail_search` 帶用戶到查詢頁
 - 挑方案在 `server/libs/txapi/app/plan.php`（參數與回應見 `/txapi` 說明的 `app_trip/plan`）；`appPlanCompute` 的資料都由 `appPlanEnv` 的函式提供，測試時換成假資料
 - 規則：鐵路排前面（最早到目的地的先列），公車有直達或轉乘一次的才列；出發時刻加上走到車站的估計時間；別的車站又晚又貴又要多轉的不列
-- 卡片（`client/src/ai/cards.js`）的重點是**在哪一站上車和搭法**，時刻只是範例：每種搭法只列最快的一班，標「建議班次」；「預估 HH:MM 走到站」就是帶去查詢頁的時刻。文字要短，時刻用大字
+- 卡片（`client/src/ai/cards.js`）的重點是**在哪一站上車和搭法**，時刻只是範例：每種搭法只列最快的一班，標「建議班次」；「預估 HH:MM 走到站」是查那組班次用的時刻。文字要短，時刻用大字
   - 搭法：直達寫車次或路線；轉一次寫公司與線、在哪一站轉車；轉兩次以上寫公司與線、要轉幾次
   - **推估的都要寫明**：走到站的時間寫「預估」；捷運、輕軌推算的時刻加「約」並註明哪一個是推估（看 `DepartureSource`／`ArrivalSource`）；公車只有車程，註明依站間距離推估、不含等車
 - **起點或目的地不是車站時**：LLM 把地點寫在 `place`（起點是 `from_place`）、它認為的車站寫在 `to`（`from`）；後端用站牌資料查地點的座標（`appPlanFindPlace`），再挑車站（`appPlanAccess`）：
@@ -125,7 +125,7 @@ AssistantChat → stores/assistant.js → ai/client.js（CHANG_JSON SDK）
 - **最近的車站接不上時多試幾站**（`appPlanMore`）：從地標附近公車直接開得到的車站裡挑，離另一端比地標近的優先（沒有才試其他的），火車班次多的先，最多 `APP_PLAN_MORE_STATIONS` 個，不維護大站清單；剩下的時間不到上限的 `APP_PLAN_MORE_PERCENT`% 就不試。
   還是接不上，兩頭才都列只寫距離的方案（可以搭計程車）。例如星期五從日月潭 11:00 前到台北：車埕、高鐵台中都趕不上，改到台中車站就可以
 - **不確定就標出來**（方案的 `Uncertain`，分兩級）：公車照班次資料（班表、班距或首末班）推估的，卡片用小字寫「此為預估參考」；公車沒有任何班次資料、推估的火車或捷運時刻、只知道距離、推測的車站，用紅字和驚嘆號三角形寫「實際資料可能與預測結果不同」。走路的時間不算
-- **卡片只是引導，重點是進入查詢頁**：等很久的方案照列，不設等待上限，卡片也不解釋；整趟跨過半夜 12 點的標「跨日」（方案的 `CrossDay`）。進入查詢頁的按鈕要明顯，是卡片上最醒目的東西
+- **卡片只是引導，重點是進入完整動線頁**（`#/trip`，`client/src/views/TripView.vue`）：從起點到終點的步行、火車捷運、公車接在同一條時間軸，全部列出，不必再點進別的畫面。網址參數和 `app_trip/plan` 一樣，沒說的日期、時刻用回應的 `At` 補上，`n` 標出點的那一張；結果沿用聊天時查到的，不再查一次（`stores/trip.js` 的 `remember`）。手動輸入起訖也是同一頁、同一個查詢：等很久的方案照列，不設等待上限，卡片也不解釋；整趟跨過半夜 12 點的標「跨日」（方案的 `CrossDay`）。進入完整動線頁的按鈕要明顯，是卡片上最醒目的東西
 - 離最近的車站與站牌都超過 `APP_NEAREST_MAX_METERS`（`libs/config.json`，經 `public_info/init` 的 `Ai.NearestMax` 給前端）→「離任何車站都還很遠」；有站但到不了（離島）→「沒有找到方案」
 - **記憶體不夠當成查不到，不調高主機的上限**：用到 `memory_limit` 的 `APP_PLAN_MEMORY_PERCENT`% 就停（`appTick`）；一次讀進太多、來不及停而用完時，PHP 會直接結束程式，由 `appPlanGuard` 在結束時補上一樣的「沒有方案」。
   多試車站時才超過時間或記憶體的，照列第一輪算好的

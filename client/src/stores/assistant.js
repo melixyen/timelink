@@ -19,6 +19,7 @@ import { usePublicLineStore } from '@/stores/publicLine'
 import { usePublicStationStore } from '@/stores/publicStation'
 import { useSearchStore } from '@/stores/search'
 import { hasTransport } from '@/stores/transports'
+import { useTripStore } from '@/stores/trip'
 import { useUserPreference } from '@/stores/userPreference'
 
 /**
@@ -268,17 +269,11 @@ export const useAssistantStore = defineStore('assistant', () => {
     return { label: `${bus.scopeLabel(r.Scope)} ${busName(r.RouteName)}`, detail: ends, open: c.open }
   }
 
-  /** 方案卡片：先把公車起訖的名稱記下來，點卡片過去時頁面才有名字可以顯示 */
-  async function cardsOf(cards) {
+  /** 方案卡片。查到的結果先交給完整動線頁，點卡片過去時不必再查一次 */
+  async function cardsOf({ cards, trip }) {
     await Promise.all([usePublicInfoStore().ensureLoaded(), usePublicLineStore().ensureLoaded()]).catch(() => {})
-    return cards.map((c) => {
-      if (c.Kind === 'bus') {
-        const { from, to } = c.open.query
-        if (!bus.odLabels[from]) bus.odLabels[from] = !c.Here ? busName(c.Stop.StationName) : c.fromName ? busName(c.fromName) : t('bus.od.here')
-        if (c.toName) bus.odLabels[to] = busName(c.toName)
-      }
-      return { ...cardView(c), zh: cardText(c), open: c.open }
-    })
+    if (cards.length) useTripStore().remember(trip.params, { data: trip.data })
+    return cards.map((c) => ({ ...cardView(c), zh: cardText(c), open: c.open }))
   }
 
   /** 執行 steps，回傳要顯示在聊天室的內容；中途按了停止就不再往下做 */
@@ -309,7 +304,7 @@ export const useAssistantStore = defineStore('assistant', () => {
       }
       if (plan.options) out.options = plan.options
       if (plan.cards) {
-        out.cards = await cardsOf(plan.cards)
+        out.cards = await cardsOf(plan)
         if (plan.near?.Meters) out.notes.push(t(`ai.plan.near.${plan.near.Kind}`, { name: nameOfNear(plan.near), dist: distanceText(plan.near.Meters) }))
         if (plan.partial) out.notes.push(t('ai.plan.partial'))
       }

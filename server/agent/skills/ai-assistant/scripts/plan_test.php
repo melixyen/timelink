@@ -301,6 +301,7 @@ $runs = function (array $table) { return function ($ride, $date) use ($table) {
     return $t === null ? null : ($t[$date->format('Y-m-d')] ?? $t['*'] ?? []);
 }; };
 $ride = function ($min, array $alt = []) { return ['Type' => 'ride', 'RouteName' => ['Zh_tw' => 'R' . $min], 'EstMinutes' => $min] + ($alt ? ['Alternatives' => array_map(function ($m) { return ['RouteName' => ['Zh_tw' => 'R' . $m], 'EstMinutes' => $m]; }, $alt)] : []); };
+$leg = $ride;
 $busOf = function ($min, array $legs) { return ['EstMinutes' => $min, 'Transfers' => count($legs) - 1, 'Limited' => false, 'Fare' => ['Total' => 15], 'Legs' => $legs]; };
 $day = ['day' => new DateTimeImmutable('2026-12-23'), 'failed' => new ArrayObject(), 'until' => null];
 $catch = function ($j, $t, $back, array $table) use ($runs, $day) { $x = appPlanCatch($j, $t, $back, false, $day + ['busRuns' => $runs($table)])[0] ?? null; return $x === null ? null : [array_column(appPlanRides($x), 'RouteName')[0]['Zh_tw'], $x['EstMinutes'], $x['Fare']['Total']]; };
@@ -458,6 +459,33 @@ same('跨日：火車當天到，前一晚就要搭接駁公車', array_map(func
 }, ['09:20', '05:30'], [420, 1380]), [false, true]);
 $ride = ['nearest' => $give([stop(26)]), 'busPlan' => $give([busTrip(44, 0)]), 'busRuns' => function () { return [[360, 1500]]; }];
 same('跨日：公車方案', [$cross(['only' => 'bus', 'time' => 540], $ride), $cross(['only' => 'bus', 'time' => 1420], $ride), $cross(['only' => 'bus', 'time' => 'first'], $ride)], [[false], [true], [false]]);
+
+// ---------------------------------------------------------------- 完整動線：公車段的原始資料與每一段的時刻
+
+$times = function (array $list) { return array_map(function ($t) { return [$t['DepartureMinute'], $t['ArrivalMinute']]; }, $list); };
+$legTimes = function ($j, $t, $back, array $table) use ($runs, $day) { return appPlanCatch($j, $t, $back, false, $day + ['busRuns' => $runs($table)])[3] ?? null; };
+$walked = $busOf(70, [['Type' => 'walk', 'Minutes' => 4], $leg(30), ['Type' => 'walk', 'Minutes' => 5], $leg(40), ['Type' => 'walk', 'Minutes' => 3]]);
+$at30 = [30 => ['*' => [[610, 610], [660, 660]]], 40 => ['*' => [[650, 650], [700, 700]]]];
+same('每一段的時刻：照班次往後接，走路接在下車之後、一開始的走路排在上車之前', $legTimes($walked, 600, false, $at30), [[606, 610], [610, 640], [640, 645], [650, 690], [690, 693]]);
+same('每一段的時刻：要在幾點前到，從後面往前接', $legTimes($walked, 760, true, $at30), [[656, 660], [660, 690], [690, 695], [700, 740], [740, 743]]);
+$d = $from([50 => ['*' => [[600, 600]]]], [trip('10:55', '12:30', 1460, $thsr)]);
+$c = $d['Cards'][0];
+same('接駁公車帶出整個方案，和公車查詢給的一樣', $c['Start']['Bus']['Journey'], busTrip(50, 0));
+same('整趟的時刻：公車 10:00 開、10:50 到，火車 10:55 開、12:30 到', [$times($c['Start']['Bus']['Times']), $c['DepartureMinute'], $c['RailMinute'], $c['ArrivalMinute']], [[[600, 650]], 600, 655, 750]);
+$d = plan(['to' => at(null, '佛光山'), 'time' => 540, 'only' => 'rail'], env(['busRuns' => $runs([110 => ['*' => [[700, 700]]]]), 'journeys' => $give([trip('09:20', '10:55', 1460)])] + $temple));
+$c = $d['Cards'][0];
+same('整趟的時刻：下車後的公車 11:40 開，抵達算到公車到站', [$times($c['Goal']['Bus']['Times']), $c['ArrivalMinute'], $c['Goal']['Access']], [[[700, 810]], 810, 'bus']);
+same('比較過的車站沒有對過時刻，不帶公車方案', isset($d['Goals'][0]['Bus']['Journey']), false);
+$d = plan(['only' => 'bus', 'time' => 540], env(['nearest' => $give([stop(26)]), 'busPlan' => $give([$walked]), 'busRuns' => $runs($at30)]));
+$c = $d['Cards'][0];
+same('公車方案：內容和公車查詢給的一樣，另外帶每一段的時刻', [$c['Journey'], $times($c['Times']), $c['DepartureMinute'], $c['ArrivalMinute']], [$walked, [[606, 610], [610, 640], [640, 645], [650, 690], [690, 693]], 606, 693]);
+
+$quiet = env(['journeys' => $give([trip('09:20', '09:28', 40)])]);
+$when = function (array $q) use ($quiet) { return array_values(plan($q + ['to' => at('TRA-1000')], $quiet)['At']); };
+same('實際查的時刻條件：沒說的換成真的值，末班車的日期是營運日那一天', [$when(['date' => new DateTimeImmutable('2026-12-25'), 'week' => 5]), $when(['date' => new DateTimeImmutable('2026-12-25'), 'week' => 5, 'time' => 'last']), $when(['time' => 990, 'by' => 'arr', 'date' => new DateTimeImmutable('2026-12-25'), 'week' => 5])],
+    [['2026-12-25', '08:00', 'dep', '2026-12-25'], ['2026-12-25', 'last', 'dep', '2026-12-26'], ['2026-12-25', '16:30', 'arr', '2026-12-25']]);
+$again = function (array $q) use ($when) { $a = $when($q); return $when(['date' => new DateTimeImmutable($a[0]), 'week' => (int) (new DateTimeImmutable($a[0]))->format('w'), 'time' => in_array($a[1], ['first', 'last'], true) ? $a[1] : (int) substr($a[1], 0, 2) * 60 + (int) substr($a[1], 3), 'by' => $a[2]]) === $a; };
+same('照實際查的條件再查一次是同一個條件', array_map($again, [[], ['time' => 'first'], ['time' => 'last'], ['time' => 540, 'by' => 'arr']]), [true, true, true, true]);
 
 // ---------------------------------------------------------------- 時間上限在查詢的迴圈裡也看
 
