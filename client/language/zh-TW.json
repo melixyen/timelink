@@ -763,6 +763,7 @@
   "trip.home.title": "火車、捷運、公車一起查",
   "trip.home.lead": "選好起點和終點，列出整趟怎麼走：火車、捷運、公車和步行一次接好。",
   "trip.use": "選用交通工具",
+  "trip.use.short": "搭乘",
   "trip.use.one": "至少留一種交通工具",
   "trip.point": "選定的位置",
   "trip.sameStop": "在同一支站牌換車",

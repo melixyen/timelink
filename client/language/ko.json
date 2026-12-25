@@ -763,6 +763,7 @@
   "trip.home.title": "기차·지하철·버스를 한 번에 검색",
   "trip.home.lead": "출발지와 도착지를 고르면 기차·지하철·버스·도보를 이어 전체 경로를 보여 줍니다.",
   "trip.use": "이용할 교통수단",
+  "trip.use.short": "이용",
   "trip.use.one": "하나 이상은 선택해야 합니다",
   "trip.point": "선택한 위치",
   "trip.sameStop": "같은 정류장에서 환승",

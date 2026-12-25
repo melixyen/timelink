@@ -763,6 +763,7 @@
   "trip.home.title": "鉄道・MRT・バスをまとめて検索",
   "trip.home.lead": "出発地と目的地を選ぶと、鉄道・MRT・バス・徒歩をつないだ行き方が一度に出ます。",
   "trip.use": "利用する交通手段",
+  "trip.use.short": "利用",
   "trip.use.one": "少なくとも 1 つは選んでください",
   "trip.point": "選んだ地点",
   "trip.sameStop": "同じバス停で乗り換え",

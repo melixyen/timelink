@@ -763,6 +763,7 @@
   "trip.home.title": "Trenes, metro y autobuses en una búsqueda",
   "trip.home.lead": "Elige origen y destino para ver todo el recorrido: trenes, metro, autobuses y tramos a pie.",
   "trip.use": "Transporte a usar",
+  "trip.use.short": "Ir en",
   "trip.use.one": "Deja al menos uno activo",
   "trip.point": "Ubicación elegida",
   "trip.sameStop": "Transbordo en la misma parada",

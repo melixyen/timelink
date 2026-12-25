@@ -763,6 +763,7 @@
   "trip.home.title": "Trains, metro and buses in one search",
   "trip.home.lead": "Pick a start and a destination to see the whole way: trains, metro, buses and walks joined up.",
   "trip.use": "Transport to use",
+  "trip.use.short": "Ride",
   "trip.use.one": "Keep at least one on",
   "trip.point": "Selected point",
   "trip.sameStop": "Change at the same stop",

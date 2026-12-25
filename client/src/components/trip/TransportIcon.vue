@@ -1,6 +1,6 @@
 <script setup>
 /** 交通工具的彩色符號：rail 火車、bus 巴士 */
-defineProps({ name: { type: String, required: true }, size: { type: Number, default: 34 } })
+defineProps({ name: { type: String, required: true }, size: { type: Number, default: 22 } })
 </script>
 
 <template>

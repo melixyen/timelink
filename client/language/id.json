@@ -763,6 +763,7 @@
   "trip.home.title": "Cari kereta, metro, dan bus sekaligus",
   "trip.home.lead": "Pilih asal dan tujuan untuk melihat seluruh perjalanan: kereta, metro, bus, dan jalan kaki tersambung.",
   "trip.use": "Transportasi yang dipakai",
+  "trip.use.short": "Naik",
   "trip.use.one": "Sisakan minimal satu",
   "trip.point": "Lokasi terpilih",
   "trip.sameStop": "Pindah bus di halte yang sama",

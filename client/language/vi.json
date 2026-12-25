@@ -763,6 +763,7 @@
   "trip.home.title": "Tìm tàu, metro và xe buýt cùng lúc",
   "trip.home.lead": "Chọn điểm đi và điểm đến để xem trọn hành trình: tàu, metro, xe buýt và đi bộ nối liền.",
   "trip.use": "Phương tiện sử dụng",
+  "trip.use.short": "Đi",
   "trip.use.one": "Giữ lại ít nhất một loại",
   "trip.point": "Vị trí đã chọn",
   "trip.sameStop": "Đổi xe tại cùng trạm",
