@@ -1,6 +1,7 @@
 <script setup>
 /**
- * 完整動線：#/trip?<app_trip/plan 的參數>[&n=第幾個方案]。沒有參數時只有表單；有的話直接在下面列出完整的方案。
+ * 完整動線：#/trip?<app_trip/plan 的參數>[&n=第幾個方案]。沒有參數時只有表單；有的話直接在下面列出完整的方案，
+ * 一次看一個，用上方的 tab 或左右滑切換（TripPlans）；看到第幾個記在網址的 n。
  * 手動送出和 AI 助理的卡片都是換網址進來，查詢只看網址（stores/trip.js）。
  * 每一段可以到軌道、公車的查詢頁看詳細，回來時（上一頁，或導航的「完整動線」）還是最後的結果，捲在離開時的位置。
  * 點一段搭乘跳出列車時刻表或公車的路線站牌列表，標出搭乘範圍；只是對話視窗，不換網址
@@ -11,7 +12,7 @@ import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import TrainStopsModal from '@/components/TrainStopsModal.vue'
 import TripBusStops from '@/components/trip/TripBusStops.vue'
 import TripForm from '@/components/trip/TripForm.vue'
-import TripPlan from '@/components/trip/TripPlan.vue'
+import TripPlans from '@/components/trip/TripPlans.vue'
 import { usePublicStationStore } from '@/stores/publicStation'
 import { useTripStore } from '@/stores/trip'
 import { busName } from '@/stores/bus'
@@ -27,8 +28,12 @@ const reduced = useReducedMotion()
 const hint = ref('')
 const results = ref(null)
 
-const picked = computed(() => Number(route.query.n) || 0)
 const plans = computed(() => trip.data?.Cards || [])
+/** 目前看的方案（0 起算）：切換時只換網址的 n，不進瀏覽紀錄 */
+const picked = computed({
+  get: () => (plans.value[Number(route.query.n) - 1] ? Number(route.query.n) - 1 : 0),
+  set: (i) => router.replace({ path: '/trip', query: { ...route.query, n: String(i + 1) } }),
+})
 
 /** 起點或終點顯示的名稱：地點、車站、目前位置 */
 function endName(side) {
@@ -79,28 +84,34 @@ async function submit() {
   const p = await trip.read()
   hint.value = p ? '' : t('trip.needEnds')
   if (!p) return
-  if (tripKey(p) === tripKey(tripParams(route.query))) view(true)
-  else router.push({ path: '/trip', query: p })
+  if (tripKey(p) === tripKey(tripParams(route.query))) {
+    await router.replace({ path: '/trip', query: p }) // 重查時從第一個方案看起
+    view(true)
+  } else router.push({ path: '/trip', query: p })
 }
 
-/** 結果出來時捲到結果；從卡片點過來的捲到那一個方案 */
+/** 結果出來時捲到結果 */
 async function focus() {
   await nextTick()
-  const el = plans.value[picked.value - 1] ? results.value?.querySelector('.trip-plan.is-active') : results.value
-  el?.scrollIntoView({ block: 'start', behavior: reduced.value ? 'auto' : 'smooth' })
+  results.value?.scrollIntoView({ block: 'start', behavior: reduced.value ? 'auto' : 'smooth' })
 }
 async function view(again = false) {
   if (await trip.show(route.query, again)) focus()
 }
 
-const viewKey = (q) => `${tripKey(tripParams(q))}|${q.n || ''}`
+const viewKey = (q) => tripKey(tripParams(q))
 let back = null
 watch(() => viewKey(route.query), () => route.name === 'trip' && !back && view())
+// 在這一頁從 AI 助理點同一次查詢的另一張卡片：只換方案，結果還在下面看不到時捲過去
+watch(() => route.query.n, async () => {
+  await nextTick()
+  if (!back && results.value?.getBoundingClientRect().top > window.innerHeight * 0.6) focus()
+})
 onMounted(async () => {
   back = trip.last
-  // 從導航回來時網址沒有條件：換成最後那次查詢的
+  // 從導航回來時網址沒有條件：換成最後那次查詢的，停在離開時的那個方案
   if (back && !isTripQuery(route.query)) await router.replace({ path: '/trip', query: back.query })
-  if (back && viewKey(back.query) === viewKey(route.query)) {
+  if (back && viewKey(back.query) === viewKey(route.query) && back.query.n === route.query.n) {
     if (await trip.show(route.query)) {
       await nextTick()
       window.scrollTo({ top: back.top, behavior: 'instant' })
@@ -132,7 +143,7 @@ onBeforeRouteLeave(() => {
       <p v-if="none" class="trip__none">{{ none }}</p>
       <p v-if="guess" class="v3-form__error">{{ guess }}</p>
       <p v-if="trip.data.Incomplete.length" class="v3-form__error">{{ t('trip.partial') }}</p>
-      <TripPlan v-for="(c, i) in plans" :key="i" :card="c" :at="trip.data.At" :index="i" :names="names" :active="i === picked - 1" @stops="openStops" />
+      <TripPlans v-if="plans.length" :key="viewKey(trip.params)" v-model="picked" :cards="plans" :at="trip.data.At" :names="names" @stops="openStops" />
       <p v-if="plans.length" class="trip__note">{{ t('trip.note') }}</p>
     </section>
 

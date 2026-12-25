@@ -26,7 +26,6 @@ const props = defineProps({
   index: { type: Number, required: true },
   /** 起點、終點的名稱 */
   names: { type: Object, required: true },
-  active: { type: Boolean, default: false },
 })
 const emit = defineEmits(['stops'])
 const { t } = useI18n()
@@ -112,7 +111,7 @@ function openStops(r) {
 </script>
 
 <template>
-  <article class="trip-plan" :class="{ 'is-active': active }" :aria-label="t('bus.od.planN', { n: index + 1 })">
+  <article class="trip-plan" :aria-label="t('bus.od.planN', { n: index + 1 })">
     <header class="trip-plan__hd">
       <span class="trip-plan__no bc">{{ index + 1 }}</span>
       <div class="trip-plan__time">
@@ -177,10 +176,6 @@ function openStops(r) {
   background: #fff;
   border-radius: 14px;
   box-shadow: 0 1px 0 var(--v3-line), 0 4px 14px rgba(15, 40, 80, 0.06);
-  scroll-margin-top: 72px;
-}
-.trip-plan.is-active {
-  box-shadow: 0 0 0 2.5px var(--v3-yellow), 0 4px 14px rgba(15, 40, 80, 0.08);
 }
 .trip-plan__hd {
   display: grid;
