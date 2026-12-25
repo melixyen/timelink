@@ -172,6 +172,17 @@ test('畫面狀態：沒查過不送預設站，查過才送條件與結果', ()
   assert.equal(dateOf(2, NOW), '2026-12-29')
   const j = { DepartureTime: '09:00', ArrivalTime: '10:00', TravelMinutes: 60, TransferCount: 0, Fare: { Total: 100 }, Tags: ['Cheapest'], Legs: [{ Type: 'ride', From: { StationName: { Zh_tw: '臺北' } }, To: { StationName: { Zh_tw: '臺中' } }, System: 'TRA', TrainNo: '111' }] }
   assert.equal(resultRows([j])[0], '1. 09:00→10:00，60 分，轉乘 0 次，$100（最便宜），台北─台鐵 111 次→台中')
+  // 首頁的旅程：結果也送，公車段寫路線；起訖不是車站時用它的名稱
+  const ride = { ...j, Legs: [{ Type: 'ride', Mode: 'bus', From: { StationName: { Zh_tw: '瑞芳' } }, To: { StationName: { Zh_tw: '九份老街' } }, System: 'CITY', LineName: { Zh_tw: '788' } }] }
+  const home = buildState({ ...base, page: 'home', stationZh: () => '', form: { ...FORM, from: '', to: '', fromText: '瑞芳', toText: '九份' }, searched: true, journeys: [ride] })
+  assert.deepEqual([home.rail_from, home.rail_to], ['瑞芳', '九份'])
+  assert.match(home.results[0], /瑞芳─公車 788→九份老街$/)
+})
+
+test('排序：看的是目前這一頁有沒有結果', async () => {
+  const p = await planStep(step('rail_sort', { by: 'cheapest' }), env({ searched: false, shown: true }))
+  assert.equal(p.effects[0].type, 'railSort')
+  assert.equal((await planStep(step('rail_sort', { by: 'cheapest' }), env({ searched: true, shown: false }))).error.key, 'noResult')
 })
 
 // ---------------------------------------------------------------- 位置與方案卡片

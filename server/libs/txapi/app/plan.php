@@ -467,13 +467,13 @@ function appPlanEnd(array $p, array $env)
     return $asStation($a !== '' && $b !== '' && mb_strpos($a, $b) === false && mb_strpos($b, $a) === false);
 }
 
-/** 地標的寫法：站牌常用簡稱（「墾丁大街」→「墾丁」、「台中歌劇院」→「歌劇院」） */
+/** 地標的寫法：站牌常用簡稱（「墾丁大街」→「墾丁」、「台中歌劇院」→「歌劇院」、「台灣大學」→「台大」） */
 function appPlanPlaceNames($name)
 {
     $raw = trim($name);
     $tail = preg_replace('/(觀光夜市|夜市|老街|大街|商圈|風景區|遊樂區|森林遊樂區|國家公園)$/u', '', $raw);
     $head = preg_replace('/^(國立|市立|台北|新北|桃園|新竹|台中|台南|高雄|基隆|宜蘭|花蓮|台東|屏東|嘉義|南投|彰化|雲林|苗栗)市?/u', '', str_replace('臺', '台', $raw));
-    return array_values(array_unique(array_filter([$raw, $tail, $head], function ($x) { return mb_strlen($x) >= 2; })));
+    return array_values(array_unique(array_filter([$raw, $tail, $head, preg_replace('/^(國立)?[台臺]灣大學/u', '台大', $raw)], function ($x) { return mb_strlen($x) >= 2; })));
 }
 
 /** 站牌名稱的寫法：去掉「站」「公車站」、加「捷運…站」 */
@@ -799,6 +799,7 @@ function appPlanMeet(array $link, $t, $back, $until, array $env)
 
 /**
  * 不是車站的地方，在哪一站上車（$out＝true）或坐到哪一站：最多兩個（高鐵站、其他車站各一個，班次查了才知道哪個快）。
+ * $env['nearby']（app_trip/trips 才有）：另外考慮哪些車站，這時鐵路車站最多留 $env['nearbyKeep'] 個。
  * 走得到的車站直接用；否則比「有沒有公車接得到、要多久」。最近的車站不一定最好：佛光山最近的六塊厝沒有公車，左營有直達的
  */
 function appPlanAccess(array $end, $other, $out, array $at, array $q, array $env)
@@ -818,7 +819,9 @@ function appPlanAccess(array $end, $other, $out, array $at, array $q, array $env
         return $x + ['place' => $x['meters'] > APP_PLAN_SAME_SPOT ? $end['place'] : ''];
     };
     if ($best['meters'] <= APP_PLAN_WALK_MAX) {
-        return [$place($best + ['minutes' => appPlanMinutes($best['meters']), 'bus' => null, 'options' => []])];
+        return array_map(function ($x) use ($place) {
+            return $place($x + ['minutes' => appPlanMinutes($x['meters']), 'bus' => null, 'options' => []]);
+        }, array_merge([$best], isset($env['nearby']) ? $env['nearby']($end, $best, $out, $at, $env) : []));
     }
     $thsr = [];
     foreach ($env['open'] as $s) {
@@ -830,7 +833,8 @@ function appPlanAccess(array $end, $other, $out, array $at, array $q, array $env
         return $a['meters'] <=> $b['meters'];
     });
     $list = array_merge([$best, appPlanNearest($env['open'], $pos)],
-                        $said !== null ? [['station' => $said, 'meters' => appPlanDistance($pos, $said['pos'])]] : [], array_slice($thsr, 0, APP_PLAN_THSR));
+                        $said !== null ? [['station' => $said, 'meters' => appPlanDistance($pos, $said['pos'])]] : [], array_slice($thsr, 0, APP_PLAN_THSR),
+                        isset($env['nearby']) ? $env['nearby']($end, $best, $out, $at, $env) : []);
     // 那一站反而離另一端更遠的不要（要去的地方比車站近）
     $far = appPlanDistance($other, $pos);
     $links = [];
@@ -847,20 +851,22 @@ function appPlanAccess(array $end, $other, $out, array $at, array $q, array $env
     $pool = $linked ?: array_filter($links, function ($x) use ($best, $thsr) {
         return $x['station']['uid'] === $best['station']['uid'] || $x['station']['uid'] === ($thsr[0]['station']['uid'] ?? null);
     });
-    $pick = [null, null];
+    $pick = [[], []];
     foreach ($pool as $x) {
-        $k = $x['station']['system'] === 'THSR' ? 1 : 0;
-        if ($pick[$k] === null || $x['minutes'] < $pick[$k]['minutes']) {
-            $pick[$k] = $x;
-        }
+        $pick[$x['station']['system'] === 'THSR' ? 1 : 0][] = $x;
     }
-    list($rail, $fast) = $pick;
+    foreach ($pick as &$list) {
+        usort($list, function ($a, $b) { return $a['minutes'] <=> $b['minutes']; });
+    }
+    unset($list);
+    list($rail, $fast) = [$pick[0][0] ?? null, $pick[1][0] ?? null];
+    $more = array_slice($pick[0], 1, max(0, ($env['nearbyKeep'] ?? 1) - 1));
     if ($q['only'] === 'hsr' && $fast !== null) {
-        $rail = null;
+        list($rail, $more) = [null, []];
     } elseif ($rail !== null && $fast !== null && appPlanDistance($rail['station']['pos'], $fast['station']['pos']) <= APP_PLAN_SAME_PLACE) {
         $fast = null;
     }
-    return array_map($place, array_values(array_filter([$rail, $fast])));
+    return array_map($place, array_values(array_filter(array_merge([$rail, $fast], $more))));
 }
 
 /** 上車站、下車站的輸出。接駁公車對過火車時刻的，帶出整個方案（Journey，內容和 public_bus_od/plan 的方案一樣）與每一段的時刻（Times，見 appPlanTimesOut） */
@@ -1074,17 +1080,17 @@ function appPlanMore(array $ends, array $links, array $found, array $at, array $
     return [$out[0] ?: null, $out[1]];
 }
 
-/** 一頭要多試的車站（appPlanMore），都是有公車接得到的 */
-function appPlanMoreStations(array $end, array $links, array $other, $out, $max, array $at, array $q, array $env)
+/** 地標附近的公車直接開得到（$out＝false：開得過來）的範圍 → 一個座標旁邊有沒有這樣的站牌 */
+function appPlanReached(array $pos, $out, array $env)
 {
-    $reach = appPlanTry('bus', $env, function () use ($env, $end, $out) {
-        return $env['busReach'](appPlanGeo($end['pos'], (int) APP_PLAN_BUS_HERE), $out);
+    $reach = appPlanTry('bus', $env, function () use ($env, $pos, $out) {
+        return $env['busReach'](appPlanGeo($pos, (int) APP_PLAN_BUS_HERE), $out);
     }) ?? [];
     $cells = [];
     foreach ($reach as $p) {
         $cells[floor($p[0] * 100) . ',' . floor($p[1] * 100)][] = $p;
     }
-    $near = function (array $pos) use ($cells) {
+    return function (array $pos) use ($cells) {
         for ($y = -1; $y <= 1; $y++) {
             for ($x = -1; $x <= 1; $x++) {
                 foreach ($cells[(floor($pos[0] * 100) + $y) . ',' . (floor($pos[1] * 100) + $x)] ?? [] as $p) {
@@ -1096,6 +1102,12 @@ function appPlanMoreStations(array $end, array $links, array $other, $out, $max,
         }
         return false;
     };
+}
+
+/** 一頭要多試的車站（appPlanMore），都是有公車接得到的 */
+function appPlanMoreStations(array $end, array $links, array $other, $out, $max, array $at, array $q, array $env)
+{
+    $near = appPlanReached($end['pos'], $out, $env);
     $had = array_column(array_column($links, 'station'), 'pos');
     $all = appPlanDistance($end['pos'], $other['pos']);
     $list = [];

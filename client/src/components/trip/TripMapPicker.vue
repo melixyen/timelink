@@ -125,7 +125,7 @@ function use(x) {
   open.value = false
 }
 function usePoint() {
-  emit('pick', { code: geoCode(point.value.lat, point.value.lng), text: t('bus.od.mapPoint') })
+  emit('pick', { code: geoCode(point.value.lat, point.value.lng), text: '' })
   open.value = false
 }
 
@@ -161,10 +161,12 @@ function locate() {
   }
   locating.value = true
   error.value = ''
+  const was = point.value
   navigator.geolocation.getCurrentPosition(
     ({ coords }) => {
       locating.value = false
-      if (open.value) setPoint({ lat: coords.latitude, lng: coords.longitude })
+      // 等定位時已經在地圖上點了別的位置：不拉走
+      if (open.value && point.value === was) setPoint({ lat: coords.latitude, lng: coords.longitude })
     },
     () => {
       locating.value = false

@@ -281,7 +281,7 @@ client/
   - `composables/useSearchPage.js`：一頁要提供的東西（store、網址、表單、常用路線、起訖名稱、空結果的說明），沒有 `provide` 時是軌道運輸；`tripPage.js` 是首頁的。結果元件一律用 `useSearch()` 取 store，不直接用 `useSearchStore`
   - `stores/tripSearch.js`：用 `stores/search.js` 的 `setupSearch()`，換掉起訖、查詢與路由清單。只選鐵路、兩端都是車站時直接打 `journeys`，結果和軌道運輸一樣
   - `components/trip/TripSearchForm.vue`：選用交通工具（`TransportToggle`，至少留一種）→ 起訖（`TripEndField`）→ `SearchBoard`、`SearchAdvanced`（和軌道運輸的表單共用）。選站的方法與條件跟著選用的交通工具出現
-  - 起訖有代碼＝鎖定（黃底、標「已選定」）；只有文字＝查詢時由後端比對，查完寫出實際用的地方。代碼的寫法（`utils/tripEnd.js`）和路由字串、API 的 `from`／`to` 是同一套：
+  - 起訖有代碼＝鎖定（黃底、標「已選定」）；只有文字＝查詢時由後端比對，查完寫出實際用的地方，按「選定」就改成鎖定那裡。代碼的寫法（`utils/tripEnd.js`）和路由字串、API 的 `from`／`to` 是同一套：
     車站 `TRA-1000`、站牌 `STOP-<StopUID>`、站位 `BUS-<縣市>-<StationID>`、座標 `GEO-<緯度×10⁵>-<經度×10⁵>`
   - 地圖選站（`TripMapPicker`）：點一個位置，列出方圓 400 公尺內的車站（本地算距離）與站位（`public_bus_stop/nearby`），形狀與顏色見 `utils/stationMark.js`
   - 網址：和軌道運輸相同（`a b m w time by startTime endTime r noe noh card train`），多了 `ta`、`tb`（文字或名稱）、`use`（只用一種時）、`rad`（站牌範圍）、`mt`（最多轉乘）

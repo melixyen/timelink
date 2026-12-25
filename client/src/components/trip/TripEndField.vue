@@ -25,8 +25,8 @@ const props = defineProps({
   label: { type: String, required: true },
   /** { rail, bus }：選用的交通工具 */
   uses: { type: Object, required: true },
-  /** 只有文字時，上次查詢實際用的地方 */
-  used: { type: String, default: '' },
+  /** 只有文字時，上次查詢實際用的地方：{ code, name } */
+  used: { type: Object, default: null },
 })
 /** 代碼（空字串＝沒有鎖定）與名稱或打的字 */
 const code = defineModel('code', { type: String, default: '' })
@@ -55,7 +55,7 @@ const end = computed(() => parseEnd(code.value))
 const station = computed(() => (end.value?.kind === 'rail' ? stations.stationMap.get(end.value.uid) : null))
 /** 車站資料還沒載入、但已經有網址帶進來的車站：先放骨架，不閃代碼 */
 const waiting = computed(() => end.value?.kind === 'rail' && !station.value && !stations.loaded && !stations.error)
-const name = computed(() => (end.value?.kind === 'rail' ? (waiting.value ? '' : stations.stationName(end.value.uid)) : text.value || (code.value ? t('bus.od.mapPoint') : '')))
+const name = computed(() => (end.value?.kind === 'rail' ? (waiting.value ? '' : stations.stationName(end.value.uid)) : text.value || (code.value ? t('trip.point') : '')))
 const shown = computed(() => typing.value ?? name.value)
 
 const railSub = (s) => [info.systemName(s.System), (s.Lines || []).map((uid) => lines.lineName(uid)).join('、')].filter(Boolean).join('・')
@@ -77,8 +77,10 @@ const plate = computed(() => {
 const strip = computed(() => {
   if (plate.value) return plate.value.strip
   if (!text.value.trim()) return ''
-  return props.used ? t('trip.lock.used', { name: props.used }) : t('trip.lock.text')
+  return props.used ? t('trip.lock.used', { name: props.used.name }) : t('trip.lock.text')
 })
+/** 查完可以直接鎖定實際用的那個地方 */
+const canFix = computed(() => !code.value && !!props.used && !!parseEnd(props.used.code))
 
 const options = computed(() => {
   const q = (typing.value || '').trim()
@@ -146,11 +148,14 @@ function useHere() {
   }
   locating.value = true
   message.value = ''
+  const was = code.value + text.value
   navigator.geolocation.getCurrentPosition(
     ({ coords }) => {
       locating.value = false
-      // 取到小數 4 位（約 11 公尺）：找附近的站夠用，又不會把位置記得太細
-      lock(geoCode(coords.latitude.toFixed(4), coords.longitude.toFixed(4)), t('bus.od.here'))
+      // 等定位時已經改選別的地方：不蓋掉
+      if (code.value + text.value !== was) return
+      // 取到小數 4 位（約 11 公尺）：找附近的站夠用，又不會把位置記得太細。不記名稱：之後打開時已經不是「目前位置」
+      lock(geoCode(coords.latitude.toFixed(4), coords.longitude.toFixed(4)))
     },
     () => {
       locating.value = false
@@ -192,7 +197,8 @@ const locked = computed(() => !!code.value)
         />
         <button v-if="shown" type="button" class="tef__x" :aria-label="t('trip.clear', { name: label })" :title="t('trip.clear', { name: label })" @click="clear"><V3Icon name="close" :size="14" /></button>
       </div>
-      <div :id="`${listId}-strip`" class="tef__strip" :class="{ 'is-text': !locked }">{{ strip || '\u00a0' }}</div>
+      <button v-if="canFix" :id="`${listId}-strip`" type="button" class="tef__strip is-text is-fix" @click="lock(used.code, used.name)"><span>{{ strip }}</span><b>{{ t('trip.lock.fix') }}</b></button>
+      <div v-else :id="`${listId}-strip`" class="tef__strip" :class="{ 'is-text': !locked }">{{ strip || '\u00a0' }}</div>
     </div>
     <div class="tef__drop">
       <ul v-show="open && (typing || '').trim()" :id="`${listId}-list`" class="tef__list" role="listbox" :aria-label="label" @mousedown.prevent>
@@ -319,6 +325,32 @@ const locked = computed(() => !!code.value)
 .tef__strip.is-text {
   background: #dfe6f0;
   color: var(--v3-text-2);
+}
+/* 整條可以點，右邊的「選定」只是提示 */
+.tef__strip.is-fix {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 32px;
+  border: 0;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.tef__strip.is-fix span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tef__strip.is-fix b {
+  flex: none;
+  padding: 1px 9px;
+  border-radius: 999px;
+  background: var(--v3-yellow);
+  color: var(--v3-navy);
+  font-size: 11px;
 }
 .tef__drop {
   position: relative;

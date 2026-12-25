@@ -529,9 +529,11 @@ GET https://{$host}/txapi/app_trip/trips?from=THSR-1040&to=BUS-TPE-2219&use=bus&
 | `use` | `rail`、`bus`，逗號分隔；沒給是全部 |
 | `week` 或 `date`；`search_time`，或 `start`、`end`；`by`、`sort`、`extra`、`limit`、`max_transfers` | 同 `journeys` |
 | `r` | 車站、座標附近多少公尺內的站牌都算 |
-| `routes` | 只查這幾條路由（逗號分隔，可以有公車段），要和 `start`、`end` 一起給 |
+| `routes` | 只查這幾條路由（逗號分隔，可以有公車段；頭尾要和 `from`、`to` 相同），要和 `start`、`end` 一起給 |
 
 - `data.From`、`data.To` 是實際用的起訖（`StationUID` 是上面的代碼）。沒有方案時 `Reason` 是 `noPlan`、`nearDest`（起訖太近）或 `placeNotFound`（`Missing` 是哪一端）；`Incomplete` 是查不成的資料
+- 起訖不是車站時，除了最近的車站，也試附近幾個有直達公車、班次多的車站（`APP_TRIPS_STATIONS`、`APP_TRIPS_STATIONS_KM`）
+- 查一個時刻、那個營運日已經沒有方案時列隔天首班起（以抵達為準時是前一天末班以前），`meta` 帶 `base`、`base_time`、`base_week`，同 `journeys`
 - 方案的 `Kind`：`rail` 只有鐵路（兩端都是車站時就是 `journeys` 的結果）、`mixed` 鐵路接公車或步行、`bus` 只有公車
 - 公車段是 `Type` 為 `ride`、`Mode` 為 `bus` 的段：`LineUID` 是路由字串的寫法，`From`、`To` 的 `StationUID` 是 `STOP-…`，其他欄位同 `public_bus_od/plan`。時刻照班表推估（`DepartureSource`、`ArrivalSource` 是 `estimate`）
 - 步行段的 `Far` 為 true：走不到、也沒有接得上的公車，分鐘數是開車的估計；有別的走法時不列這種方案

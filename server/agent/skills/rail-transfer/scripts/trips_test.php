@@ -51,6 +51,13 @@ foreach (['TRA-1000.sub-A-0.TRA-1001', 'STOP-A.CITY-TPE1.local.STOP-B', 'STOP-A.
     same('寫錯的 ' . $bad, $e, true);
 }
 
+/* 指定路由：頭尾要是這次查詢的起訖；對向站牌的 walk 不算步行 */
+$at = function ($code, $end) { return appTripsAtEnd($code, ['code' => $end, 'od' => null]); };
+same('頭尾同一站、別名站、同一個座標', [$at('TRA-1000', 'TRA-1000'), $at('TRA-1000', 'TRA-1001'), $at('GEO-2504780-12151700-400', 'GEO-2504780-12151700')], [true, true, true]);
+same('頭尾不是這次的起訖', [$at('TRTC-BL12', 'TRA-1000'), $at('GEO-2504780-12151700', 'GEO-2504781-12151700'), $at('STOP-TPE1', 'TRA-1000')], [false, false, false]);
+$w = function ($a, $b, $min) { return appTripsFixedParts(['Legs' => [['Type' => 'walk', 'From' => $a, 'To' => $b, 'Minutes' => $min]]], ['stations' => []]); };
+same('對向站牌沒寫分鐘的 walk 不算步行，其他照算', [$w('STOP-TPE1', 'STOP-TPE2', null), $w('STOP-TPE1', 'STOP-TPE2', 3)[0]['minutes'], $w('GEO-2504780-12151700', 'STOP-TPE2', null)[0]['minutes']], [[], 3, 1]);
+
 /* 接成一個方案 */
 $name = function ($n) { return ['Zh_tw' => $n]; };
 $pt = function ($uid, $n) use ($name) { return ['StationUID' => $uid, 'StationName' => $name($n)]; };
@@ -96,6 +103,24 @@ same('有別的走法時不列要自己開車的', [$names(appTripsRank([$k('a',
 same('以抵達為準時最快是最晚出發', appTripsRank([$k('a', 600, 660), $k('b', 620, 690)], ['by' => 'arr', 'sort' => 'late'], true)[0]['route'], 'b');
 $r = appTripsRank([$k('a', 600, 660, 0, null, ['Limited' => true]), $k('b', 610, 690)], $q, false);
 same('限時段的排後面、不標最快', [$names($r), $r[0]['Tags'][0]], [['b', 'a'], 'Fastest']);
+$cheap = $k('cheap', 600, 760, 0, 10);
+same('又晚又久又沒有比較好的不列；比較便宜的照列', $names(appTripsRank([$k('a', 600, 660, 0, 50), $k('worse', 600, 700, 1, 60), $cheap], $q, false)), ['a', 'cheap']);
+
+/* 首末班的說明 */
+$b = function ($m, $search, $by = 'dep') use ($k) { return appTripsBase([$k('a', $m, $m + 60)], ['search' => $search, 'by' => $by, 'week' => 1]); };
+same('當天還有車就不寫', [$b(1410, 1400), $b(1450, 1400), $b(600, 600, 'arr')], [[], [], []]);
+same('隔天首班', $b(1766, 1410), ['base' => 'first', 'base_time' => '05:26', 'base_week' => 2, 'base_weekday' => FINDER_WEEKDAYS[2]]);
+same('前一晚末班', $b(-100, 300, 'arr'), ['base' => 'last', 'base_time' => '23:20', 'base_week' => 0, 'base_weekday' => FINDER_WEEKDAYS[0]]);
+
+/* 地點附近的車站 */
+$st = function ($uid, $system, $lat) { return ['uid' => $uid, 'system' => $system, 'pos' => [$lat, 121.5]]; };
+$env = ['bus' => true, 'failed' => new ArrayObject(), 'until' => null, 'open' => [$st('TRA-A', 'TRA', 25.02), $st('TRA-B', 'TRA', 25.04), $st('TRA-C', 'TRA', 25.05), $st('TRTC-D', 'TRTC', 25.01), $st('TRA-E', 'TRA', 25.5)],
+        'busReach' => function () { return [[25.04, 121.5], [25.05, 121.5], [25.5, 121.5]]; }, 'trains' => function () { return ['TRA-B' => 5, 'TRA-C' => 90]; }];
+$uids = function ($list) { return array_column(array_column($list, 'station'), 'uid'); };
+$best = function ($s, $m) { return ['station' => $s, 'meters' => $m]; };
+same('走不到：有直達公車的才算，班次多的先，太遠的不要', $uids(appTripsNearby(['pos' => [25.0, 121.5]], $best($env['open'][0], 2200), false, ['week' => 1], $env)), ['TRA-C', 'TRA-B']);
+same('走得到：加一個別的系統走得到的', $uids(appTripsNearby(['pos' => [25.015, 121.5]], $best($env['open'][0], 550), false, ['week' => 1], $env)), ['TRTC-D']);
+same('台灣大學也找台大', in_array('台大', appPlanPlaceNames('國立臺灣大學'), true), true);
 
 echo $count - $fail, " 項通過、{$fail} 項失敗\n";
 exit($fail ? 1 : 0);

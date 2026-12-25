@@ -7,6 +7,7 @@
  *   rad、mt  站牌範圍（公尺）、最多轉乘，不是預設值時才寫
  */
 import TripSearchForm from '@/components/trip/TripSearchForm.vue'
+import { t } from '@/i18n'
 import { createSaved } from '@/composables/useSavedRoutes'
 import { usePublicStationStore } from '@/stores/publicStation'
 import { useTripSearchStore } from '@/stores/tripSearch'
@@ -16,11 +17,11 @@ import { isRailEnd, parseEnd, parseUse, useText } from '@/utils/tripEnd'
 const saved = createSaved('timelink.favTrips', 'timelink.recentTrips', { favs: 'timelink.favRoutes', recents: 'timelink.recentRoutes' })
 const str = (v) => (v === undefined || v === null ? '' : String(Array.isArray(v) ? v[0] : v))
 
-/** 起訖的名稱：車站用目前語言的站名，其他用選的時候記下的名稱 */
+/** 起訖的名稱：車站用目前語言的站名，座標沒有名稱時寫「選定的位置」，其他用選的時候記下的名稱 */
 export function endName(item, side) {
   const code = item[side]
   if (isRailEnd(code)) return usePublicStationStore().stationName(code)
-  return item[`${side}Text`] || code || ''
+  return item[`${side}Text`] || (parseEnd(code)?.kind === 'geo' ? t('trip.point') : code || '')
 }
 
 export const tripPage = {

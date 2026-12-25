@@ -61,6 +61,7 @@ watch(
     scope.value = 'all'
     load()
   },
+  { immediate: true },
 )
 watch(scope, toBoard)
 </script>

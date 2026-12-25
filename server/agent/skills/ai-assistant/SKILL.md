@@ -51,7 +51,7 @@ AssistantChat → stores/assistant.js → ai/client.js（CHANG_JSON SDK）
 | 同一 IP 一天最多幾句（只在本站轉發時有效） | `QUERY_AI_CHAT_DAY_TIMES`，時間窗秒數 `QUERY_AI_CHAT_DAY_SECONDS` |
 | 一句話最多幾個字、帶幾則前面的對話 | `AI_CHAT_MESSAGE_MAX`、`AI_CHAT_HISTORY_MAX` |
 | 同一 IP 短時間最多查幾次方案 | `QUERY_PLAN_IP_TIMES`，時間窗秒數 `QUERY_PLAN_IP_SECONDS`（在「查詢限制」群組） |
-| 首頁旅程（`app_trip/trips`）的次數、同時幾個、公車列幾種走法與幾班 | `QUERY_TRIPS_IP_*`、`APP_TRIPS_BUS_*` |
+| 首頁旅程（`app_trip/trips`）的次數、同時幾個、公車列幾種走法與幾班、附近試幾個車站 | `QUERY_TRIPS_IP_*`、`APP_TRIPS_BUS_*`、`APP_TRIPS_STATIONS*` |
 | 同一 IP 同時最多算幾個方案、太忙時請對方等幾秒 | `QUERY_PLAN_IP_RUNNING`、`QUERY_PLAN_RETRY_SECONDS` |
 | 方案最多算幾秒，走路速度、找站的距離、列幾張卡片等 | `APP_PLAN_` 開頭的項目（「方案查詢」群組） |
 | 等 LLM 最多幾秒、連線檢查的結果留幾秒 | `AI_CHAT_TIMEOUT`、`AI_CHAT_HELLO_SECONDS` |

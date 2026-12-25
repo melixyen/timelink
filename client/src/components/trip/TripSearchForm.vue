@@ -3,7 +3,7 @@
  * 首頁的查詢表單：選用交通工具 → 起點、終點 → 日子與時刻（SearchBoard）→ 進階條件（SearchAdvanced）→「尋找」。
  * 日子、時刻、模式、排序、不搭的列車和軌道運輸的表單是同樣的元件；選站的方法與條件跟著選用的交通工具出現
  */
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import SearchAdvanced from '@/components/SearchAdvanced.vue'
 import SearchBoard from '@/components/SearchBoard.vue'
@@ -42,11 +42,9 @@ function exchange() {
 }
 
 /** 只打了字的一端，上次查詢實際用的是哪裡；字改了就不寫 */
-const asked = ref({ from: '', to: '' })
-watch(() => search.data, () => (asked.value = { from: form.fromText, to: form.toText }), { immediate: true })
-function usedName(side) {
+function usedEnd(side) {
   const x = search.data?.[side === 'from' ? 'From' : 'To']
-  return !form[side] && x && asked.value[side] === form[`${side}Text`] ? busName(x.StationName) : ''
+  return !form[side] && x && search.asked?.[`${side}Text`] === form[`${side}Text`] ? { code: x.StationUID, name: busName(x.StationName) } : null
 }
 
 /* 地圖選站：起點、終點共用一個；手機按上一頁先關地圖 */
@@ -67,8 +65,8 @@ function pickMap({ code, text }) {
   <form class="v3-form tsf" :class="`is-${variant}`" @submit.prevent="emit('submit')">
     <TransportToggle v-if="items.length > 1" v-model="uses" :items="items" />
     <div class="tsf__ends">
-      <TripEndField v-model:code="form.from" v-model:text="form.fromText" :label="t('trip.from')" :uses="uses" :used="usedName('from')" @map="openMap('from')" />
-      <TripEndField v-model:code="form.to" v-model:text="form.toText" :label="t('trip.to')" :uses="uses" :used="usedName('to')" @map="openMap('to')" />
+      <TripEndField v-model:code="form.from" v-model:text="form.fromText" :label="t('trip.from')" :uses="uses" :used="usedEnd('from')" @map="openMap('from')" />
+      <TripEndField v-model:code="form.to" v-model:text="form.toText" :label="t('trip.to')" :uses="uses" :used="usedEnd('to')" @map="openMap('to')" />
       <button type="button" class="tsf__swap" :aria-label="t('search.exchange')" :title="t('search.exchange')" @click="exchange"><V3Icon name="swap" :size="18" /></button>
     </div>
     <SearchBoard :search="search" short />

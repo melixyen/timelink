@@ -101,9 +101,9 @@ export function useJourneyView() {
     return name + suffix
   }
 
-  /** 起訖、上下車的地方叫什麼：車站、站牌的名稱；地圖上選的座標沒有名稱 */
+  /** 起訖、上下車的地方叫什麼：車站、站牌的名稱；選的座標沒有名稱 */
   function placeName(end) {
-    return nameOf(end?.StationName) || (String(end?.StationUID || '').startsWith('GEO-') ? t('bus.od.mapPoint') : '')
+    return nameOf(end?.StationName) || (String(end?.StationUID || '').startsWith('GEO-') ? t('trip.point') : '')
   }
 
   /** 步行段要前往哪個系統的車站（站牌、座標只寫名稱），例如「前往臺鐵南港站」「前往臺北捷運板南線南港站」 */
@@ -218,7 +218,7 @@ export function useJourneyView() {
             minutes: gap,
             from: hm(fromMinute),
             to: hm(leg.DepartureMinute),
-            where: pending?.where || (sameStation ? t('v3.xfer.same') : ''),
+            where: pending?.where || (sameStation ? t(isBusLeg(leg) ? 'trip.sameStop' : 'v3.xfer.same') : ''),
             videos: pending?.videos || [],
             far: !!pending?.far,
             meters: pending?.meters || 0,

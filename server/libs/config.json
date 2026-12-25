@@ -486,6 +486,18 @@
             "default": 30,
             "desc": "app_trip/trips 查一段時間時：只知道班距、首末班的公車每隔幾分鐘列一班"
         },
+        "APP_TRIPS_STATIONS": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 3,
+            "desc": "app_trip/trips：起點或終點不是車站時，每一頭最多用幾個附近的鐵路車站來查（高鐵另外算）"
+        },
+        "APP_TRIPS_STATIONS_KM": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 12,
+            "desc": "app_trip/trips：最近的車站走不到時，幾公里內、有直達公車的車站也考慮（火車班次多的先）"
+        },
         "APP_MAX_TRANSFERS_MAX": {
             "group": "查詢限制",
             "level": "public",

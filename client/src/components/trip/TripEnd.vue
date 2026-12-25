@@ -196,7 +196,7 @@ defineExpose({ focus: () => input.value?.focus() })
 }
 .trip-end__list {
   position: absolute;
-  z-index: 20;
+  z-index: 25;
   top: calc(100% + 4px);
   left: 0;
   right: 0;

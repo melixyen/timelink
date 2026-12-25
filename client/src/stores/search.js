@@ -58,7 +58,8 @@ export const useSearchStore = defineStore('search', () => setupSearch())
  *   ready       (form) => 起訖都填了沒有
  *   ends        (form) => 起訖與其他只有它才有的查詢參數
  *   journeys    (params, form) => 查詢，回應格式同 app_trip/journeys
- *   routes      (form, run) => 可以勾選的路由清單，格式同 app_trip/routes 的 routes
+ *   routes      (form) => 可以勾選的路由清單，格式同 app_trip/routes 的 routes
+ *   listResults 路由清單要不要補上查詢結果裡的路由（含公車的路由後端沒有清單）
  */
 export function setupSearch({
   extra = {},
@@ -66,6 +67,7 @@ export function setupSearch({
   ends = (f) => ({ from: f.from, to: f.to }),
   journeys: fetchJourneys = (params) => api.journeys(params),
   routes: fetchRoutes = async (f) => (await api.routes({ from: f.from, to: f.to, extra: f.extra, limit: config.routeListLimit })).data?.routes || [],
+  listResults = false,
 } = {}) {
   const publicLine = usePublicLineStore()
   /**
@@ -97,6 +99,8 @@ export function setupSearch({
   const meta = ref(null)
   /** 後端回的 data（起訖實際用的是哪裡、沒有方案的原因…） */
   const data = ref(null)
+  /** data 是用哪些條件查出來的（送出當時的 form）；之後改了表單也不變 */
+  const asked = ref(null)
   const loading = ref(false)
   /** 第幾次查詢。查到一半又查別的、或清掉結果（reset）時加一，先前那次晚到的結果就不用 */
   let runSeq = 0
@@ -118,7 +122,7 @@ export function setupSearch({
   const routeOptionCache = new Map()
   /** pickedRoutes 是在哪一組起訖站與 extra 下選的 */
   let pickedFor = ''
-  const routeKey = () => JSON.stringify([ends(form), form.extra])
+  const routeKey = (f = form) => JSON.stringify([ends(f), f.extra])
 
   const canSearch = computed(() => ready(form))
 
@@ -279,14 +283,18 @@ export function setupSearch({
   }
 
   /**
-   * 起訖站間所有路由（不看時刻，供「選擇路由」視窗勾選）。同一組起訖站與 extra 只查一次
+   * 起訖站間所有路由（不看時刻，供「選擇路由」視窗勾選）。同一組起訖站與 extra 只查一次；
+   * listResults：每次打開都補上目前結果裡的路由，先前補過的留著（換時段後已勾的還在）
    */
   async function loadRouteOptions() {
     const key = routeKey()
-    if (routeOptionCache.has(key)) return routeOptionCache.get(key)
-    const list = await fetchRoutes(form, { journeys, meta })
-    routeOptionCache.set(key, list)
-    return list
+    if (!routeOptionCache.has(key)) routeOptionCache.set(key, await fetchRoutes(form))
+    const list = routeOptionCache.get(key)
+    if (!listResults || !asked.value || routeKey(asked.value) !== key) return list
+    const more = new Map(journeys.value.map((j) => [j.route, { route: j.route, Legs: j.Legs, TransferCount: j.TransferCount, EstimatedMinutes: j.TravelMinutes }]))
+    list.forEach((r) => more.delete(r.route))
+    routeOptionCache.set(key, [...list, ...more.values()])
+    return routeOptionCache.get(key)
   }
 
   /** 票價排序用的值：方案的分段票價合計（Fare.Total）；有一段查不到（null）的排最後 */
@@ -341,6 +349,7 @@ export function setupSearch({
     // 起訖站或不搭的列車改了，原本指定的路由就不適用，回到一般查詢
     if (pickedRoutes.value.length && pickedFor !== routeKey()) pickedRoutes.value = []
     const seq = ++runSeq
+    const sent = { ...form }
     loading.value = true
     error.value = ''
     failure.value = ''
@@ -379,6 +388,7 @@ export function setupSearch({
       tags.value = res.data?.tags || {}
       meta.value = res.meta || null
       data.value = res.data || null
+      asked.value = sent
       searched.value = true
       return journeys.value
     } catch (e) {
@@ -409,6 +419,7 @@ export function setupSearch({
     tags,
     meta,
     data,
+    asked,
     loading,
     error,
     failure,

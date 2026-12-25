@@ -7,6 +7,7 @@
  *   text           用戶的原句
  *   form           軌道表單目前的值（stores/search.js 的 form）
  *   searched       畫面上有沒有軌道查詢結果
+ *   shown          目前這一頁有沒有可以排序的結果（首頁的旅程也算）；沒給時同 searched
  *   fromChosen     表單的起站是用戶或助理填過的（不是預設站）
  *   hasBus         公車有沒有開放
  *   maxRange       研究模式最長幾分鐘
@@ -246,7 +247,7 @@ async function planRail(step, env) {
 }
 
 function planRailSort(p, env) {
-  if (!env.searched) throw new PlanError('noResult')
+  if (!(env.shown ?? env.searched)) throw new PlanError('noResult')
   return { effects: [{ type: 'railSort', value: QUICK[p.by] }] }
 }
 

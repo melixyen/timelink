@@ -20,6 +20,7 @@ import { usePublicStationStore } from '@/stores/publicStation'
 import { useSearchStore } from '@/stores/search'
 import { hasTransport } from '@/stores/transports'
 import { useTripStore } from '@/stores/trip'
+import { useTripSearchStore } from '@/stores/tripSearch'
 import { useUserPreference } from '@/stores/userPreference'
 
 /**
@@ -60,6 +61,9 @@ function loadMessages() {
 
 export const useAssistantStore = defineStore('assistant', () => {
   const search = useSearchStore()
+  const trip = useTripSearchStore()
+  /** 畫面上的查詢：首頁是旅程，其他頁是軌道運輸 */
+  const onScreen = () => (router.currentRoute.value.name === 'home' ? trip : search)
   const bus = useBusStore()
   const stationStore = usePublicStationStore()
   const pref = useUserPreference()
@@ -146,6 +150,7 @@ export const useAssistantStore = defineStore('assistant', () => {
     const r = router.currentRoute.value
     const q = r.query
     const b = {}
+    const now = onScreen()
     if (r.name === 'bus') {
       if (r.params.kind === 'route') b.route = nameOf(bus.peekRoute(String(r.params.id).toUpperCase())?.Route)
       else if (r.params.kind === 'stop') b.query = nameOf(bus.peekStation(String(r.params.id).toUpperCase()))
@@ -159,10 +164,10 @@ export const useAssistantStore = defineStore('assistant', () => {
       page: r.name,
       lang: i18n.global.locale.value,
       browserLang: (navigator.languages?.length ? navigator.languages : [navigator.language]).slice(0, 3).join(', '),
-      form: search.form,
-      searched: search.searched,
-      chosen: { from: search.form.from !== config.defaultFromStation, to: search.form.to !== config.defaultToStation },
-      journeys: search.visibleJourneys,
+      form: now.form,
+      searched: now.searched,
+      chosen: { from: now.form.from !== config.defaultFromStation, to: now.form.to !== config.defaultToStation },
+      journeys: now.visibleJourneys,
       stationZh,
       bus: b,
       now: new Date(),
@@ -190,6 +195,7 @@ export const useAssistantStore = defineStore('assistant', () => {
     text,
     form: { ...search.form },
     searched: search.searched,
+    shown: onScreen().searched,
     fromChosen: search.form.from !== config.defaultFromStation,
     hasBus: hasTransport('bus'),
     maxRange: config.maxRangeMinutes,
@@ -234,7 +240,7 @@ export const useAssistantStore = defineStore('assistant', () => {
       } else if (e.type === 'railSort') {
         // 查詢會把排序重設，等結果出來才切；不擋住回話
         if (before) resultsAfter(before).then((ok) => ok && !now.stopped && (search.quickSort = e.value))
-        else search.quickSort = e.value
+        else onScreen().quickSort = e.value
       } else if (e.type === 'locale') await setLocale(e.lang)
       else if (e.type === 'pref') pref[e.cat][e.key] = e.value
       else if (e.type === 'highlight') {

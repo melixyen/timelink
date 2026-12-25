@@ -1,6 +1,6 @@
 /**
  * 首頁的旅程（#/）：鐵路與公車一起查。條件、結果、排序、路徑勾選都和軌道運輸同一套（stores/search.js 的 setupSearch），多了：
- *   from、to 是起訖代碼（utils/tripEnd.js：車站、站牌、站位、座標），fromText、toText 是顯示的名稱；沒有代碼時就是要比對的文字
+ *   from、to 是起訖代碼（utils/tripEnd.js：車站、站牌、站位、座標），fromText、toText 是顯示的名稱（車站、座標不記，顯示時依語言寫）；沒有代碼時就是要比對的文字
  *   use      選用的交通工具：''（全部）、'rail'、'bus'
  *   r        車站、座標附近多少公尺內的站牌都算
  *   max      最多轉乘幾次（''＝不限）
@@ -43,18 +43,12 @@ export const useTripSearchStore = defineStore('tripSearch', () => {
       return out
     },
     journeys: (params, form) => (railOnly(form) ? api.journeys(params) : waitTurn(() => api.trips({ ...params, extra: usesOf(form).rail ? params.extra : 0 }))),
-    /** 兩端都是車站時有完整的鐵路路由清單；含公車的路由沒有清單，列這次查出來的 */
-    async routes(form, { journeys }) {
+    /** 兩端都是車站時有完整的鐵路路由清單；含公車的路由沒有清單，補上查出來的（listResults） */
+    async routes(form) {
       const rail = usesOf(form).rail && isRailEnd(form.from) && isRailEnd(form.to)
-      const list = rail ? (await api.routes({ from: form.from, to: form.to, extra: form.extra, limit: config.routeListLimit })).data?.routes || [] : []
-      const seen = new Set(list.map((r) => r.route))
-      for (const j of journeys.value) {
-        if (seen.has(j.route)) continue
-        seen.add(j.route)
-        list.push({ route: j.route, Legs: j.Legs, TransferCount: j.TransferCount, EstimatedMinutes: j.TravelMinutes })
-      }
-      return list
+      return rail ? (await api.routes({ from: form.from, to: form.to, extra: form.extra, limit: config.routeListLimit })).data?.routes || [] : []
     },
+    listResults: true,
   })
   return { ...store, uses: computed(() => usesOf(store.form)) }
 })
