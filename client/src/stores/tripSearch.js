@@ -1,0 +1,60 @@
+/**
+ * 首頁的旅程（#/）：鐵路與公車一起查。條件、結果、排序、路徑勾選都和軌道運輸同一套（stores/search.js 的 setupSearch），多了：
+ *   from、to 是起訖代碼（utils/tripEnd.js：車站、站牌、站位、座標），fromText、toText 是顯示的名稱；沒有代碼時就是要比對的文字
+ *   use      選用的交通工具：''（全部）、'rail'、'bus'
+ *   r        車站、座標附近多少公尺內的站牌都算
+ *   max      最多轉乘幾次（''＝不限）
+ * 查詢用 app_trip/trips；只選鐵路、兩端都是車站時和軌道運輸是同一個查詢，直接用 app_trip/journeys
+ */
+import { computed } from 'vue'
+import { defineStore } from 'pinia'
+import { api } from '@/api/txapi'
+import { waitTurn } from '@/ai/wait'
+import { config } from '@/config'
+import { hasTransport } from '@/stores/transports'
+import { setupSearch } from '@/stores/search'
+import { OD_RADIUS_DEFAULT } from '@/utils/busOd'
+import { isRailEnd, parseUse, useText } from '@/utils/tripEnd'
+
+/** 這次查詢真的會用的交通工具（公車沒開放時只有鐵路） */
+export function usesOf(form) {
+  const use = parseUse(form.use)
+  if (!hasTransport('bus')) return { rail: true, bus: false }
+  return use
+}
+
+const railOnly = (form) => !usesOf(form).bus && isRailEnd(form.from) && isRailEnd(form.to) && form.max === ''
+
+export const useTripSearchStore = defineStore('tripSearch', () => {
+  const store = setupSearch({
+    extra: { fromText: '', toText: '', use: '', r: OD_RADIUS_DEFAULT, max: '' },
+    ready: (f) => !!(f.from || f.fromText.trim()) && !!(f.to || f.toText.trim()),
+    ends(f) {
+      if (railOnly(f)) return { from: f.from, to: f.to }
+      const use = usesOf(f)
+      const out = { use: useText(use) || 'rail,bus' }
+      for (const side of ['from', 'to']) {
+        if (f[side]) out[side] = f[side]
+        // 車站的名稱後端自己有；座標、文字才要帶
+        if (!isRailEnd(f[side])) out[`${side}_text`] = f[`${side}Text`].trim() || undefined
+      }
+      if (use.bus) out.r = f.r
+      if (f.max !== '') out.max_transfers = f.max
+      return out
+    },
+    journeys: (params, form) => (railOnly(form) ? api.journeys(params) : waitTurn(() => api.trips({ ...params, extra: usesOf(form).rail ? params.extra : 0 }))),
+    /** 兩端都是車站時有完整的鐵路路由清單；含公車的路由沒有清單，列這次查出來的 */
+    async routes(form, { journeys }) {
+      const rail = usesOf(form).rail && isRailEnd(form.from) && isRailEnd(form.to)
+      const list = rail ? (await api.routes({ from: form.from, to: form.to, extra: form.extra, limit: config.routeListLimit })).data?.routes || [] : []
+      const seen = new Set(list.map((r) => r.route))
+      for (const j of journeys.value) {
+        if (seen.has(j.route)) continue
+        seen.add(j.route)
+        list.push({ route: j.route, Legs: j.Legs, TransferCount: j.TransferCount, EstimatedMinutes: j.TravelMinutes })
+      }
+      return list
+    },
+  })
+  return { ...store, uses: computed(() => usesOf(store.form)) }
+})

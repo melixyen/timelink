@@ -7,23 +7,33 @@
  * - 搭車：路線代碼，可再接 local（區間）或 express（對號），例如 TRTC-BL、TRA-WL.local、TRA.express
  *   （TRA、THSR 這種只有系統代碼的寫法是「該系統直達」）
  * - 步行：walk 或 walk-<分鐘>（1～99）
+ * - 公車：CITY-<RouteUID>（市區公車）、INTERCITY-<RouteUID>（公路客運），可再接 sub-<SubRouteUID>-<去回程>[-<變體>] 指定子路線；
+ *   站牌是 STOP-<StopUID>，起訖還可以是站位 BUS-<縣市>-<StationID>、座標 GEO-<緯度>-<經度>（見 utils/tripEnd.js）
  * 例：TRA-0950.TRA.local.TRA-1000.TRA.express.TRA-3300
+ *     THSR-1040.walk-3.STOP-THB140001.INTERCITY-THB6670.sub-THB6670A1-0.STOP-THB140002
  */
 
 export const ROUTE_MAX_LEGS = 12
 export const ROUTE_WALK_MAX = 99
 
-/** 關鍵字：第一個 - 之前完全等於 walk、local、express（小寫，同後端）才算，回傳 [名稱, 參數陣列]；不是關鍵字回傳 null */
+/** 關鍵字：第一個 - 之前完全等於 walk、local、express、sub（小寫，同後端）才算，回傳 [名稱, 參數陣列]；不是關鍵字回傳 null */
 function keyword(tok) {
   const parts = String(tok).split('-')
-  if (!['walk', 'local', 'express'].includes(parts[0])) return null
+  if (!['walk', 'local', 'express', 'sub'].includes(parts[0])) return null
   return [parts[0], parts.slice(1)]
+}
+
+/** 公車的連接代碼 → { kind: 'city'｜'intercity', route: RouteUID }；不是公車回 null */
+export function busLine(line) {
+  const m = /^(CITY|INTERCITY)-([A-Z]{3}[A-Za-z0-9]+)$/.exec(String(line || ''))
+  return m ? { kind: m[1].toLowerCase(), route: m[2] } : null
 }
 
 /**
  * 解析路由代碼。
- * 成功：{ ok: true, code, stations: [車站代碼…], legs: [{ type: 'ride', from, to, line, cls } | { type: 'walk', from, to, minutes }] }
+ * 成功：{ ok: true, code, stations: [車站代碼…], legs: [{ type: 'ride', from, to, line, cls, bus? } | { type: 'walk', from, to, minutes }] }
  * 失敗：{ ok: false, code, error: { key, index, token } }（key 對應語系檔的 strip.error.<key>，index 從 1 起算）
+ * 公車段的 bus：{ kind, route, sub, dir, variant }（沒有指定子路線時 sub 是空字串、dir 是 null）
  */
 export function parseRouteCode(input) {
   const code = String(input ?? '').trim()
@@ -68,13 +78,23 @@ export function parseRouteCode(input) {
       i++
       const kw2 = toks[i] !== undefined ? keyword(toks[i]) : null
       if (kw2 && (kw2[0] === 'local' || kw2[0] === 'express')) {
-        if (kw2[1].length) return fail('classArg', i + 1, toks[i])
+        if (kw2[1].length || busLine(line)) return fail('classArg', i + 1, toks[i])
         cls = kw2[0]
         i++
       }
+      let bus = busLine(line)
+      if (bus) {
+        bus = { ...bus, sub: '', dir: null, variant: 0 }
+        if (kw2 && kw2[0] === 'sub') {
+          const m = /^sub-([A-Za-z0-9]+)-(\d)(?:-(\d+))?$/.exec(toks[i])
+          if (!m) return fail('classArg', i + 1, toks[i])
+          Object.assign(bus, { sub: m[1], dir: Number(m[2]), variant: Number(m[3] || 0) })
+          i++
+        }
+      }
       const to = station(i++)
       if (typeof to !== 'string') return to
-      leg = { type: 'ride', from, to, line, cls }
+      leg = { type: 'ride', from, to, line, cls, ...(bus ? { bus } : {}) }
     }
     legs.push(leg)
     stations.push(leg.to)

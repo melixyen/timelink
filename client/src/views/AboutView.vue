@@ -215,7 +215,7 @@ onBeforeUnmount(() => observer?.disconnect())
                   <code v-for="path in apiPaths" :key="path">{{ config.apiBaseUrl }}{{ path }}</code>
                 </p>
                 <p v-if="it.key === 'page'" class="about-links">
-                  <train-button size="small" round to="/trip">{{ t('nav.trip') }}</train-button>
+                  <train-button size="small" round to="/">{{ t('nav.journey') }}</train-button>
                 </p>
                 <p v-if="it.key === 'pages'" class="about-links">
                   <train-button size="small" round to="/stations">{{ t('nav.stations') }}</train-button>

@@ -91,6 +91,10 @@ defineProps({
       <circle cx="12" cy="12" r="2" fill="currentColor" stroke="none" />
       <path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3" />
     </template>
+    <template v-else-if="name === 'map'">
+      <path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z" />
+      <circle cx="12" cy="9.5" r="2.5" />
+    </template>
     <path v-else-if="name === 'min'" stroke-width="2.4" d="M5 18h14" />
     <path v-else-if="name === 'swap'" stroke-width="2.4" d="M7 4v16M3 8l4-4 4 4M17 20V4m4 12-4 4-4-4" />
     <path v-else-if="name === 'star' || name === 'starf'" :fill="name === 'starf' ? 'currentColor' : 'none'" stroke-width="2" d="m12 3.5 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z" />

@@ -9,7 +9,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ResultViews from '@/components/ResultViews.vue'
 import V3Icon from '@/components/V3Icon.vue'
-import { useSearchStore } from '@/stores/search'
+import { useSearch } from '@/composables/useSearchPage'
 import { trainModalStack } from '@/train_ui_frame/utils'
 
 const props = defineProps({
@@ -21,7 +21,7 @@ const props = defineProps({
 })
 const emit = defineEmits(['update:modelValue', 'select', 'pick'])
 const { t } = useI18n()
-const search = useSearchStore()
+const search = useSearch()
 
 const open = computed({ get: () => props.modelValue, set: (v) => emit('update:modelValue', v) })
 const panelEl = ref(null)

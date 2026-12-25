@@ -1,15 +1,15 @@
 <script setup>
 /**
  * 完整動線的起點或終點輸入框：打字後在下面列出符合的車站與站牌，也可以選目前位置；不選、直接打完也能查（stores/trip.js 送出時再認）。
- * 車站在本地找（找不到才問後端，支援拼音），站牌問後端
+ * 候選見 composables/useEndSearch.js
  */
 import { computed, onBeforeUnmount, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import V3Icon from '@/components/V3Icon.vue'
-import { formatPosition, systemPrefix } from '@/ai/resolve'
-import { busName, sortStopGroups, useBusStore } from '@/stores/bus'
+import { formatPosition } from '@/ai/resolve'
+import { busName, useBusStore } from '@/stores/bus'
 import { usePublicInfoStore } from '@/stores/publicInfo'
-import { usePublicStationStore } from '@/stores/publicStation'
+import { useEndSearch } from '@/composables/useEndSearch'
 import { hasTransport } from '@/stores/transports'
 import { emptyEnd } from '@/stores/trip'
 import { nameOf } from '@/utils/format'
@@ -18,27 +18,30 @@ const props = defineProps({ label: { type: String, required: true } })
 const end = defineModel({ type: Object, required: true })
 const { t } = useI18n()
 const info = usePublicInfoStore()
-const stations = usePublicStationStore()
 const bus = useBusStore()
 const listId = useId()
 
-const STATIONS = 6
 const STOPS = 6
+const found = useEndSearch(() => ({ rail: true, bus: hasTransport('bus') }))
 const open = ref(false)
 const at = ref(-1)
 /** 這次點進來以後打過字：還沒打字時清單只有「目前位置」 */
 const typed = ref(false)
-const rail = ref([])
-const stops = ref([])
+/** 同一個縣市的同名站牌只列一個：後端會把附近同名的一起算 */
+const stops = computed(() => {
+  const seen = new Set()
+  return found.stops.value.filter((g) => {
+    const key = `${g.StationName?.Zh_tw}|${g.City || g.Scope}`
+    return g.StationName?.Zh_tw && !seen.has(key) && seen.add(key)
+  }).slice(0, STOPS)
+})
 const message = ref('')
 const locating = ref(false)
 const input = ref(null)
-let timer = null
-let seq = 0
 
 const options = computed(() => [
   ...(typed.value ? [] : [{ key: 'here', icon: 'locate', name: locating.value ? t('bus.board.locating') : t('bus.od.here'), pick: useHere }]),
-  ...rail.value.map((s) => ({ key: s.StationUID, icon: 'train', name: nameOf(s.StationName), sub: info.systemName(s.System), pick: () => choose({ text: nameOf(s.StationName), station: s.StationUID }) })),
+  ...found.rail.value.map((s) => ({ key: s.StationUID, icon: 'train', name: nameOf(s.StationName), sub: info.systemName(s.System), pick: () => choose({ text: nameOf(s.StationName), station: s.StationUID }) })),
   ...stops.value.map((g) => ({ key: `${g.StationName.Zh_tw}|${g.Scope}`, icon: 'bus', name: busName(g.StationName), sub: bus.scopeLabel(g.City || g.Scope), pick: () => choose({ text: busName(g.StationName), place: g.StationName.Zh_tw, scope: g.City || g.Scope }) })),
 ])
 
@@ -49,8 +52,7 @@ function choose(x) {
 function close() {
   open.value = false
   at.value = -1
-  clearTimeout(timer)
-  seq += 1
+  found.stop()
 }
 function clear() {
   end.value = emptyEnd()
@@ -58,11 +60,8 @@ function clear() {
   restart()
 }
 function restart() {
-  clearTimeout(timer)
-  seq += 1
+  found.clear()
   typed.value = false
-  rail.value = []
-  stops.value = []
   open.value = true
 }
 function onFocus(e) {
@@ -76,32 +75,7 @@ function onInput(e) {
   message.value = ''
   open.value = true
   at.value = -1
-  clearTimeout(timer)
-  const q = e.target.value.trim()
-  rail.value = findStations(q)
-  if (!q) stops.value = []
-  const my = ++seq
-  if (q) timer = setTimeout(() => find(q, my), 250)
-}
-/** 前面寫了系統的（「高鐵台中」）先列那個系統的站，再列站名就是這樣寫的 */
-function findStations(q) {
-  const { codes, rest } = systemPrefix(q)
-  const said = rest ? stations.searchLocal(rest, 40).filter((s) => codes.includes(s.System)) : []
-  return [...said, ...stations.searchLocal(q, STATIONS).filter((s) => !said.some((x) => x.StationUID === s.StationUID))].slice(0, STATIONS)
-}
-async function find(q, my) {
-  const [far, near] = await Promise.all([
-    rail.value.length ? null : stations.searchRemote(q, STATIONS),
-    hasTransport('bus') ? bus.searchStops(q.replace(/\s+/g, '').replace(/臺/g, '台').toLowerCase()).catch(() => null) : null,
-  ])
-  if (my !== seq) return
-  if (far) rail.value = far.map((s) => stations.stationMap.get(s.StationUID)).filter(Boolean)
-  // 同一個縣市的同名站牌只列一個：後端會把附近同名的一起算
-  const seen = new Set()
-  stops.value = sortStopGroups(near?.Groups || []).filter((g) => {
-    const key = `${g.StationName?.Zh_tw}|${g.City || g.Scope}`
-    return g.StationName?.Zh_tw && !seen.has(key) && seen.add(key)
-  }).slice(0, STOPS)
+  found.search(e.target.value)
 }
 function useHere() {
   if (!navigator.geolocation) {

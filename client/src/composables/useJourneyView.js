@@ -7,6 +7,7 @@ import { useI18n } from 'vue-i18n'
 import { usePublicLineStore } from '@/stores/publicLine'
 import { usePublicInfoStore } from '@/stores/publicInfo'
 import { usePublicStationStore } from '@/stores/publicStation'
+import { busLegColor, isBusLeg } from '@/utils/busLeg'
 import { dayOffset, formatFare, formatMinute2HM, isChineseLocale, nameOf } from '@/utils/format'
 
 /** 鐵路系統（臺鐵、高鐵）：線條是白色虛線缺口的軌道；步行目的地只寫系統與站名 */
@@ -71,6 +72,7 @@ export function useJourneyView() {
 
   function legColor(leg) {
     if (leg?.Type !== 'ride') return '#9aa6b6'
+    if (isBusLeg(leg)) return busLegColor(leg)
     return lineStore.lineColor(leg.LineUID) || '#6b7a90'
   }
 
@@ -99,12 +101,18 @@ export function useJourneyView() {
     return name + suffix
   }
 
-  /** 步行段要前往哪個系統的車站，例如「前往臺鐵南港站」「前往臺北捷運板南線南港站」 */
+  /** 起訖、上下車的地方叫什麼：車站、站牌的名稱；地圖上選的座標沒有名稱 */
+  function placeName(end) {
+    return nameOf(end?.StationName) || (String(end?.StationUID || '').startsWith('GEO-') ? t('bus.od.mapPoint') : '')
+  }
+
+  /** 步行段要前往哪個系統的車站（站牌、座標只寫名稱），例如「前往臺鐵南港站」「前往臺北捷運板南線南港站」 */
   function walkTarget(journey, leg, i) {
     const uid = leg?.To?.StationUID
     if (!uid) return ''
     const legs = legsOf(journey)
     const sys = String(uid).split('-')[0]
+    if (['STOP', 'BUS', 'GEO'].includes(sys)) return t('trip.goto', { name: placeName(leg.To) })
     const system = infoStore.systemName(sys)
     const station = stationLabel(nameOf(leg.To.StationName) || stationStore.stationName(uid) || uid)
     if (RAIL_SYSTEMS.includes(sys)) return t('journey.walkToRail', { system, station })
@@ -152,6 +160,7 @@ export function useJourneyView() {
   /** 車次名牌：臺鐵「自強 1127次」、高鐵「803次」、捷運／輕軌寫運輸類型 */
   function plateText(leg) {
     if (leg?.Type !== 'ride') return ''
+    if (isBusLeg(leg)) return t('trip.stops')
     const sys = systemOf(leg)
     const no = leg.TrainNo ? t('train.number', { no: leg.TrainNo }) : ''
     if (sys === 'THSR') return no || t('diagram.thsr')
@@ -165,7 +174,8 @@ export function useJourneyView() {
     const seg = journey?.Fare?.Segments?.[leg.FareSegment]
     if (leg?.Type !== 'ride' || !seg) return null
     if (seg.Legs[0] !== i) return { fare: '', joined: true, title: t('journey.fareJoined'), through: '' }
-    const price = typeof seg.Price === 'number' ? formatFare(seg.Price) : ''
+    // 公車有的班次票價不同（Prices 由低到高），有的區間不能只搭這一段（NoSale）
+    const price = seg.NoSale ? t('bus.fare.noSale') : seg.Prices ? seg.Prices.map((p) => formatFare(p)).join('／') : typeof seg.Price === 'number' ? formatFare(seg.Price) : ''
     return {
       fare: price || '—',
       joined: false,
@@ -177,8 +187,8 @@ export function useJourneyView() {
   /** 起訖站「板橋 → 台南」 */
   function odText(journey) {
     const legs = legsOf(journey)
-    const from = nameOf(legs[0]?.From?.StationName)
-    const to = nameOf(legs.at(-1)?.To?.StationName)
+    const from = placeName(legs[0]?.From)
+    const to = placeName(legs.at(-1)?.To)
     return from && to ? `${from} → ${to}` : ''
   }
 
@@ -210,6 +220,8 @@ export function useJourneyView() {
             to: hm(leg.DepartureMinute),
             where: pending?.where || (sameStation ? t('v3.xfer.same') : ''),
             videos: pending?.videos || [],
+            far: !!pending?.far,
+            meters: pending?.meters || 0,
             startName: lastRide ? '' : pending?.fromName || '',
             startUid: lastRide ? '' : pending?.fromUid || '',
           })
@@ -218,8 +230,11 @@ export function useJourneyView() {
         items.push({ kind: 'ride', leg, index: i })
         lastRide = leg
       } else {
-        if (!pending) pending = { walk: 0, where: '', videos: [], fromName: nameOf(leg.From?.StationName), fromUid: leg.From?.StationUID }
-        pending.toName = nameOf(leg.To?.StationName)
+        if (!pending) pending = { walk: 0, meters: 0, far: false, where: '', videos: [], fromName: placeName(leg.From), fromUid: leg.From?.StationUID }
+        pending.toName = placeName(leg.To)
+        // 太遠、沒有接得上的車，要自行前往（後端標 Far）：分鐘數是整段路，不是走路
+        pending.far = pending.far || !!leg.Far
+        pending.meters += Number(leg.Meters) || 0
         pending.toUid = leg.To?.StationUID
         pending.walk += Number(leg.Minutes) || 0
         pending.where = walkTarget(journey, leg, i) || pending.where
@@ -237,6 +252,8 @@ export function useJourneyView() {
         to: hm((lastRide.ArrivalMinute ?? 0) + pending.walk),
         where: pending.where,
         videos: pending.videos,
+        far: pending.far,
+        meters: pending.meters,
         endName: pending.toName || '',
         endUid: pending.toUid || '',
       })
@@ -262,6 +279,7 @@ export function useJourneyView() {
     plateText,
     legFare,
     odText,
+    placeName,
     timelineItems,
     isRail,
     systemOf,

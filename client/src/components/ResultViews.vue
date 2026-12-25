@@ -12,8 +12,9 @@ import { useI18n } from 'vue-i18n'
 import JourneyDiagram from '@/components/JourneyDiagram.vue'
 import RouteColumns from '@/components/RouteColumns.vue'
 import V3Icon from '@/components/V3Icon.vue'
-import { useSearchStore } from '@/stores/search'
+import { useSearch } from '@/composables/useSearchPage'
 import { usePublicLineStore } from '@/stores/publicLine'
+import { useJourneyView } from '@/composables/useJourneyView'
 import { nameOf } from '@/utils/format'
 import { parseRouteCode } from '@/utils/routeCode'
 
@@ -27,7 +28,8 @@ const props = defineProps({
 const emit = defineEmits(['select', 'pick'])
 
 const { t } = useI18n()
-const search = useSearchStore()
+const search = useSearch()
+const v = useJourneyView()
 const lineStore = usePublicLineStore()
 
 /** 路徑清單的欄：每條路徑的路由代碼（後端沒給代碼的舊資料畫成錯誤欄，不影響勾選） */
@@ -37,17 +39,19 @@ const routeColumns = computed(() => search.routeGroups.map((g) => ({ key: g.key,
  * 路徑條用的名稱、顏色：從這次結果的班次對照（路由代碼裡是車站代碼、路線代碼）。
  * 站名：各段的 From／To（StationUID → 目前語系名稱）。
  * 路線色：路由代碼的第 n 個搭乘段對到班次的第 n 個搭乘段，取那段的路線色
+ * 公車段的代碼是路線編號，標誌要寫的路線號碼也從班次來。
  * （臺鐵、高鐵直達段在代碼裡只寫業者代碼，實際路線在班次裡）；對不上就用路線資料的顏色
  */
 const lookup = computed(() => {
   const stations = new Map()
   const colors = new Map()
+  const buses = new Map()
   search.routeGroups.forEach((g) => {
     const j = g.journeys[0]
     const legs = j?.Legs || []
     legs.forEach((leg) => {
       for (const end of [leg.From, leg.To]) {
-        if (end?.StationUID && !stations.has(end.StationUID)) stations.set(end.StationUID, nameOf(end.StationName))
+        if (end?.StationUID && !stations.has(end.StationUID)) stations.set(end.StationUID, v.placeName(end))
       }
     })
     const parsed = parseRouteCode(g.route)
@@ -57,15 +61,16 @@ const lookup = computed(() => {
       .filter((leg) => leg.type === 'ride')
       .forEach((leg, n) => {
         const uid = rides[n]?.LineUID
+        if (leg.bus && rides[n]) buses.set(leg.line, nameOf(rides[n].LineName))
         if (!colors.has(leg.line) && uid && lineStore.lineMap.has(uid)) colors.set(leg.line, lineStore.lineColor(uid))
       })
   })
-  return { stations, colors }
+  return { stations, colors, buses }
 })
 
 const stationName = (code) => lookup.value.stations.get(code) || ''
 const lineColor = (code) => lookup.value.colors.get(code) || (lineStore.lineMap.has(code) ? lineStore.lineColor(code) : '')
-const lineLabel = (code) => lineStore.lineMap.get(code)?.LineID || ''
+const lineLabel = (code) => lookup.value.buses.get(code) || lineStore.lineMap.get(code)?.LineID || ''
 const lineName = (code) => (lineStore.lineMap.has(code) ? lineStore.lineName(code) : '')
 
 

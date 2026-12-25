@@ -48,20 +48,20 @@ function appTripPlan()
 
 /**
  * 記憶體不夠時當成查不到，不調高主機的上限。兩層：查詢的迴圈裡快到上限就停（appTick 丟 AppMemoryLow，appPlanAnswer 接住）；
- * 一口氣讀進大量資料、來不及檢查就用完時，PHP 會直接結束程式（try/catch 接不到），在結束時補上一樣的回應
+ * 一口氣讀進大量資料、來不及檢查就用完時，PHP 會直接結束程式（try/catch 接不到），在結束時補上一樣的回應（$none：沒有方案時的內容）
  */
-function appPlanGuard($t0)
+function appPlanGuard($t0, $none = 'appPlanNone')
 {
     // 錯誤訊息印出來會混進回應，這裡不印（照樣寫進記錄）
     ini_set('display_errors', '0');
     // 先佔一塊，記憶體用完時放掉，才有地方組回應
     $spare = str_repeat("\0", 2 * 1024 * 1024);
-    register_shutdown_function(function () use (&$spare, $t0) {
+    register_shutdown_function(function () use (&$spare, $t0, $none) {
         $spare = null;
         $e = error_get_last();
         if ($e !== null && $e['type'] === E_ERROR && strpos($e['message'], 'Allowed memory size') === 0 && !headers_sent()) {
             header('HTTP/1.1 200 OK');   // PHP 已經把狀態列寫成 500，http_response_code() 改不掉
-            appWrite(appPlanNone(), ['max_meters' => max(1, (int) APP_NEAREST_MAX_METERS), 'seconds' => round(microtime(true) - $t0, 3)]);
+            appWrite($none(), ['max_meters' => max(1, (int) APP_NEAREST_MAX_METERS), 'seconds' => round(microtime(true) - $t0, 3)]);
         }
     });
 }
@@ -239,7 +239,9 @@ function appPlanEnv()
  *       'Reason'（沒有方案的原因：''｜placeNotFound｜nearDest｜tooFar｜noPlan）, 'Missing'（placeNotFound 是哪一端）,
  *       'Incomplete'（這次沒查成功的部分：place、rail、bus；有值時方案可能不完整）, 'At'（實際查的日期、時刻、以出發或抵達為準）]。
  * 查詢都成功、只是沒有方案時照常回（Reason）；一個方案都沒有而且有查詢失敗時丟 AppPlanFailed，超過時間上限丟 AppTimeout，記憶體快用完丟 AppMemoryLow；
- * 多試車站時才超過的，照列第一輪算好的
+ * 多試車站時才超過的，照列第一輪算好的。
+ * app_trip/trips（trips.php）也用這個流程找車站與地點之間的接駁，$q 可以多帶：at（已經換算好的時刻條件，格式同 appPlanTime；
+ * 有 end 是查一段時間，見 appPlanSearch）、limit（最多幾張鐵路卡片）；端點可以是已經找好的（['end' => appPlanEnd 的結果]）
  */
 function appPlanCompute(array $q, array $env)
 {
@@ -270,7 +272,7 @@ function appPlanCompute(array $q, array $env)
     $env['open'] = array_filter($env['stations'], function ($s) use ($noHsr) {
         return $s['pos'] !== null && !($noHsr && $s['system'] === 'THSR');
     });
-    $at = appPlanTime($q, $env['now']);
+    $at = $q['at'] ?? appPlanTime($q, $env['now']);
     // 時刻條件那一天的日期：公車的停駛日要看日期，不能只看星期
     $base = DateTimeImmutable::createFromFormat('!Y-m-d', ($q['date'] ?? $env['now'])->format('Y-m-d'));
     $env['day'] = $base->modify('+' . (($at['week'] - (int) $base->format('w') + 7) % 7) . ' days');
@@ -430,6 +432,9 @@ function appPlanDistance($a, $b)
  */
 function appPlanEnd(array $p, array $env)
 {
+    if (isset($p['end'])) {
+        return $p['end'];
+    }
     $station = $p['station'] !== null ? ($env['stations'][$p['station']] ?? null) : null;
     $asStation = function ($guess) use ($station, $p) {
         if ($station === null) {
@@ -974,10 +979,14 @@ function appPlanPick(array $list, $by, $prefer)
     return array_values($out);
 }
 
-/** $runs：[[上車站, 下車站], …]，每一組查一次 → [['run' => 第幾組, 'shift' => 查詢時刻挪了幾分, 'miss' => [起點接不上, 終點接不上], 'x' => [班次, 上車站, 下車站, 跨不跨日, 開車時刻]], …] */
+/**
+ * $runs：[[上車站, 下車站], …]，每一組查一次 → [['run' => 第幾組, 'shift' => 查詢時刻挪了幾分, 'miss' => [起點接不上, 終點接不上], 'x' => [班次, 上車站, 下車站, 跨不跨日, 開車時刻]], …]。
+ * $at 有 end 時是查一段時間（$at['minute']～$at['end']，以出發為準看整趟出發、以抵達為準看整趟抵達）：時段裡的每一班都列，接駁一律找最靠近火車的那一班
+ */
 function appPlanSearch(array $runs, array $at, array $q, array $env)
 {
     $back = $at['by'] === 'arr';
+    $window = isset($at['end']);
     $found = [];
     foreach ($runs as $i => $run) {
         list($start, $goal) = $run;
@@ -1009,11 +1018,14 @@ function appPlanSearch(array $runs, array $at, array $q, array $env)
             $ride = $j['ArrivalMinute'] - $j['DepartureMinute'];
             $dep = $back ? $asked - $wait - $ride : $asked + $wait;
             // 從地標出發：說了幾點出發，就搭那時候以後最早的公車，而且要在火車開車前到；否則從火車時刻往前找最晚的一班
-            $go = $at['timed'] && !$back ? appPlanMeet($start, $at['minute'], false, $dep, $env) : appPlanMeet($start, $dep, true, null, $env);
+            $go = $at['timed'] && !$back && !$window ? appPlanMeet($start, $at['minute'], false, $dep, $env) : appPlanMeet($start, $dep, true, null, $env);
             $end = appPlanMeet($goal, $dep + $ride, false, $at['timed'] && $back ? $at['minute'] : null, $env);
             $x = [$j, $go[0], $end[0]];
             // 前後接不起來的不列：到車站時火車已經開了，或下車後趕不上說好的時刻
             if ($at['timed'] && ($back ? $dep + $ride + $x[2]['minutes'] > $at['minute'] : $at['minute'] + $x[1]['minutes'] > $dep)) {
+                continue;
+            }
+            if ($window && ($back ? $dep + $ride + $x[2]['minutes'] < $at['end'] : $dep - $x[1]['minutes'] > $at['end'])) {
                 continue;
             }
             if ($q['max_transfers'] !== null && appPlanChanges($j) + appPlanLead($x[1])[1] + count($x[2]['bus']['routes'] ?? []) > $q['max_transfers']) {
@@ -1142,12 +1154,18 @@ function appPlanRail(array $found, array $from, array $at, array $q, $guess, arr
     }
     $cards = [];
     foreach ($lists as $i => $list) {
-        foreach (appPlanPick($list, $at['by'], $q['prefer']) as $x) {
-            $cards += [$x[2]['station']['uid'] . '|' . appPlanWay($x[0]) => appPlanRailCard($x[0], $x[1], $x[2], $from, $at, $q, $shifts[$i], $guess, $env) + ['CrossDay' => $x[3]] + appPlanSpan($x)];
+        // 查一段時間時每一班都要，不是每種搭法挑一班
+        $window = isset($at['end']);
+        foreach ($window ? $list : appPlanPick($list, $at['by'], $q['prefer']) as $x) {
+            $cards += [$x[2]['station']['uid'] . '|' . appPlanWay($x[0]) . ($window ? '|' . $x[4] : '') => appPlanRailCard($x[0], $x[1], $x[2], $from, $at, $q, $shifts[$i], $guess, $env) + ['CrossDay' => $x[3]] + appPlanSpan($x)];
         }
     }
     $cards = array_values($cards);
-    $score = function ($c) {
+    $score = function ($c) use ($at) {
+        // 查一段時間：晚一點出發的不算輸，比的是同時出發、同時到
+        if (isset($at['end'])) {
+            return [-$c['DepartureMinute'], $c['ArrivalMinute'], appPlanFare($c['Journey']), appPlanChanges($c['Journey'])];
+        }
         return [appPlanDoneAt($c['Journey'], $c['_start'], $c['_goal'], $c['Query']['by']), appPlanTotal($c['Journey'], $c['_start'], $c['_goal']),
                 appPlanFare($c['Journey']), appPlanChanges($c['Journey']), $c['_meters']];
     };
@@ -1172,7 +1190,7 @@ function appPlanRail(array $found, array $from, array $at, array $q, $guess, arr
     return array_map(function ($c) {
         unset($c['_start'], $c['_goal'], $c['_meters']);
         return $c;
-    }, appPlanTags(array_slice($keep, 0, APP_PLAN_RAIL_CARDS)));
+    }, appPlanTags(array_slice($keep, 0, $q['limit'] ?? APP_PLAN_RAIL_CARDS)));
 }
 
 /**

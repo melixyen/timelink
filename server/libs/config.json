@@ -126,6 +126,24 @@
             "default": 3,
             "desc": "app_trip/plan 回 42905（前一個還沒算完）時，請對方過幾秒再試"
         },
+        "QUERY_TRIPS_IP_SECONDS": {
+            "group": "查詢限制",
+            "level": "public",
+            "default": 60,
+            "desc": "app_trip/trips（首頁的旅程查詢，鐵路與公車一起找）同一 IP 的時間窗秒數：時間窗內最多執行 QUERY_TRIPS_IP_TIMES 次，超過回 HTTP 429（錯誤代碼 42904）；執行標記 REQUEST_APP_TRIP__TRIPS_LIMIT_IP。每次另外算 1 次一般查詢。0＝不限制；後臺身分不受限"
+        },
+        "QUERY_TRIPS_IP_TIMES": {
+            "group": "查詢限制",
+            "level": "public",
+            "default": 30,
+            "desc": "app_trip/trips 同一 IP 在 QUERY_TRIPS_IP_SECONDS 秒的時間窗內最多執行幾次。0＝不限制"
+        },
+        "QUERY_TRIPS_IP_RUNNING": {
+            "group": "查詢限制",
+            "level": "public",
+            "default": 2,
+            "desc": "app_trip/trips 同一 IP 同時最多算幾個；超過時回 HTTP 429（錯誤代碼 42905，附 Retry-After＝QUERY_PLAN_RETRY_SECONDS）。0＝不限制；後臺身分不受限"
+        },
         "QUERY_MIRROR_IP_SECONDS": {
             "group": "查詢限制",
             "level": "public",
@@ -449,6 +467,24 @@
             "level": "public",
             "default": 480,
             "desc": "app_trip/plan：指定了別的日子、沒說時刻時用幾點：當天 0 時起的分鐘數（480＝08:00）"
+        },
+        "APP_TRIPS_BUS_WAYS": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 6,
+            "desc": "app_trip/trips：公車（直達或轉乘一次）最多列幾種搭法"
+        },
+        "APP_TRIPS_BUS_RUNS": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 6,
+            "desc": "app_trip/trips 查一段時間時：同一種公車搭法最多列幾班"
+        },
+        "APP_TRIPS_BUS_STEP": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 30,
+            "desc": "app_trip/trips 查一段時間時：只知道班距、首末班的公車每隔幾分鐘列一班"
         },
         "APP_MAX_TRANSFERS_MAX": {
             "group": "查詢限制",

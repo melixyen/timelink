@@ -1,20 +1,18 @@
 /**
  * 常用路線與最近查詢：只存在這台裝置的瀏覽器（localStorage），不送到後端
- * 每筆是 { from, to }（車站 uid）；常用最多 12 筆，最近查詢最多 6 筆
+ * 每筆是 { from, to }（車站 uid），首頁的旅程另外有 fromText、toText（名稱或自己打的字）；常用最多 12 筆，最近查詢最多 6 筆
  */
 import { computed, ref } from 'vue'
 
-const FAV_KEY = 'timelink.favRoutes'
-const RECENT_KEY = 'timelink.recentRoutes'
 const FAV_MAX = 12
 const RECENT_MAX = 6
 
 function load(key) {
   try {
-    const list = JSON.parse(localStorage.getItem(key) || '[]')
-    return Array.isArray(list) ? list.filter((r) => r && typeof r.from === 'string' && typeof r.to === 'string') : []
+    const list = JSON.parse(localStorage.getItem(key) || 'null')
+    return Array.isArray(list) ? list.filter((r) => r && typeof r.from === 'string' && typeof r.to === 'string') : null
   } catch {
-    return []
+    return null
   }
 }
 function save(key, list) {
@@ -25,35 +23,41 @@ function save(key, list) {
   }
 }
 
-// 全站共用同一份（模組層級），不同元件看到的是同一份清單
-const favs = ref(typeof localStorage === 'undefined' ? [] : load(FAV_KEY))
-const recents = ref(typeof localStorage === 'undefined' ? [] : load(RECENT_KEY))
-const same = (a, b) => a.from === b.from && a.to === b.to
+const FIELDS = ['from', 'to', 'fromText', 'toText']
+/** 有代碼的端點只比代碼（名稱會跟著語言變），只有文字的才比文字 */
+const same = (a, b) =>
+  FIELDS.slice(0, 2).every((k) => (a[k] || '') === (b[k] || '') && (a[k] || (a[`${k}Text`] || '') === (b[`${k}Text`] || '')))
+const filled = (r) => !!(r.from || r.fromText) && !!(r.to || r.toText)
 
-export function useSavedRoutes() {
+/**
+ * 一組常用與最近查詢，全站共用同一份（模組層級），不同元件看到的是同一份清單。
+ * seed：第一次用、這台裝置還沒有清單時的內容（首頁從軌道運輸的常用路線帶過來）
+ */
+export function createSaved(favKey, recentKey, seed = {}) {
+  const stored = typeof localStorage !== 'undefined'
+  const favs = ref((stored && load(favKey)) || (stored && seed.favs && load(seed.favs)) || [])
+  const recents = ref((stored && load(recentKey)) || (stored && seed.recents && load(seed.recents)) || [])
   /** 最近查詢裡已經是常用的不重複列 */
   const recentOnly = computed(() => recents.value.filter((r) => !favs.value.some((f) => same(f, r))))
 
-  function isFav(from, to) {
-    return !!from && !!to && favs.value.some((f) => same(f, { from, to }))
-  }
-  function toggleFav(from, to) {
-    if (!from || !to) return
-    const item = { from, to }
-    favs.value = isFav(from, to) ? favs.value.filter((f) => !same(f, item)) : [item, ...favs.value].slice(0, FAV_MAX)
-    save(FAV_KEY, favs.value)
+  const isFav = (item) => filled(item) && favs.value.some((f) => same(f, item))
+  function toggleFav(item) {
+    if (!filled(item)) return
+    favs.value = isFav(item) ? favs.value.filter((f) => !same(f, item)) : [item, ...favs.value].slice(0, FAV_MAX)
+    save(favKey, favs.value)
   }
   /** 查詢完成後記下（同一組起訖站移到最前面） */
-  function addRecent(from, to) {
-    if (!from || !to || from === to) return
-    const item = { from, to }
+  function addRecent(item) {
+    if (!filled(item) || (item.from && item.from === item.to)) return
     recents.value = [item, ...recents.value.filter((r) => !same(r, item))].slice(0, RECENT_MAX)
-    save(RECENT_KEY, recents.value)
+    save(recentKey, recents.value)
   }
   function clearRecent() {
     recents.value = []
-    save(RECENT_KEY, [])
+    save(recentKey, [])
   }
-
   return { favs, recents, recentOnly, isFav, toggleFav, addRecent, clearRecent }
 }
+
+const rail = createSaved('timelink.favRoutes', 'timelink.recentRoutes')
+export const useSavedRoutes = () => rail

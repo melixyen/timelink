@@ -9,15 +9,20 @@ import { isTrainLoadingCanceled, trainLoadingReportFail } from '@/train_ui_frame
 
 const SearchView = lazyPage(() => import('@/views/SearchView.vue'))
 
-// 首頁就是時刻檢索：/search 帶 alias '/'，一進網站就能查詢（網址保持乾淨，按「尋找」後才換成 #/search?…，可分享）。
-// 同一個路由紀錄：從 / 查詢後換到 /search 不會重新載入頁面，導覽列的「時刻檢索」在 / 也標成目前頁面。
+// 首頁是旅程查詢（鐵路＋公車），按「尋找」後條件寫進網址（#/?…，可分享）；只查鐵路的 /search、只查公車的 /bus 排在後面。
+// 舊的首頁網址（#/?a=…&b=…）是軌道運輸的條件，寫法相同，照樣查得出來
 // 每個頁面（含首頁）各自一個 chunk，進到該頁才下載：只進軌道或只進公車時不用下載另一邊。
 // 換頁時 router 會等新頁面的 chunk 載完才切換，下載期間停在原本的頁面並顯示載入遮罩（utils/lazyPage.js）；
 // 載不到或使用者取消等待就不換頁（見下方 onError）
 const routes = [
   {
+    path: '/',
+    name: 'home',
+    component: lazyPage(() => import('@/views/TripHomeView.vue')),
+    meta: { titleKey: 'nav.journey' },
+  },
+  {
     path: '/search',
-    alias: '/',
     name: 'search',
     component: SearchView,
     meta: { titleKey: 'nav.search' },
@@ -32,10 +37,11 @@ const routes = [
     meta: { titleKey: 'nav.bus', transport: 'bus' },
   },
   {
-    // 完整動線：一次列出從起點到終點的整趟（步行、火車捷運、公車接在一起）。參數同 app_trip/plan（utils/trip.js）
+    // 完整動線：AI 助理的方案卡片點開的全覽，參數同 app_trip/plan（utils/trip.js）。沒帶條件的（選單、舊書籤）到首頁查
     path: '/trip',
     name: 'trip',
     component: lazyPage(() => import('@/views/TripView.vue')),
+    beforeEnter: (to) => (Object.keys(to.query).some((k) => k !== 'lang') ? true : { path: '/', query: to.query, replace: true }),
     meta: { titleKey: 'nav.trip' },
   },
   {

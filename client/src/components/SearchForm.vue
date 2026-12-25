@@ -1,20 +1,18 @@
 <script setup>
 /**
  * 第三版查詢表單（桌機左欄、手機第一層與「改條件」滑下來的表單共用）：
- *   站牌（出發站／到達站＋深藍圓形對調鈕）→ 深藍板子（旅客：一週內的日子＋時刻；研究：星期幾＋時段）→
- *   進階條件（查詢模式、排列順序、不搭的列車）→ 大的「尋找」鈕
+ *   站牌（出發站／到達站＋深藍圓形對調鈕）→ 深藍板子（SearchBoard）→ 進階條件（SearchAdvanced）→ 大的「尋找」鈕
  * 旅客模式的「今天／明天／週X」只是換算成同一個星期參數（w），後端仍以星期查詢
  */
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import StationSelect from '@/components/StationSelect.vue'
-import FlipTime from '@/components/FlipTime.vue'
+import SearchBoard from '@/components/SearchBoard.vue'
+import SearchAdvanced from '@/components/SearchAdvanced.vue'
 import V3Icon from '@/components/V3Icon.vue'
 import { usePublicStationStore } from '@/stores/publicStation'
 import { usePublicLineStore } from '@/stores/publicLine'
-import { sortOptions, useSearchStore } from '@/stores/search'
-import { nextSlot } from '@/utils/nextSlot'
-import { textOn } from '@/utils/format'
+import { useSearchStore } from '@/stores/search'
 
 const props = defineProps({
   /** panel：桌機左欄；sheet：手機（第一層或滑下來的表單） */
@@ -29,8 +27,6 @@ const search = useSearchStore()
 const stationStore = usePublicStationStore()
 const lineStore = usePublicLineStore()
 const form = search.form
-
-const isTraveler = computed(() => search.isTraveler)
 
 /** 站牌：站碼徽章（框線是第一條路線的顏色）、站名、下方藍色細條寫英文站名・路線 */
 function plateOf(uid) {
@@ -57,55 +53,6 @@ function exchange() {
   form.from = form.to
   form.to = tmp
 }
-
-/** 旅客模式：從今天起的七天（今天、明天、週X＋月/日），選中的是星期和 form.week 一樣的那天 */
-const days = computed(() => {
-  const now = new Date()
-  return Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i)
-    const week = d.getDay()
-    return {
-      i,
-      week,
-      label: i === 0 ? t('v3.form.today') : i === 1 ? t('v3.form.tomorrow') : t(`v3.wd.${week}`),
-      date: `${d.getMonth() + 1}/${d.getDate()}`,
-      full: `${t(`week.${week}`)} ${d.getMonth() + 1}/${d.getDate()}`,
-    }
-  })
-})
-const weeks = computed(() => Array.from({ length: 7 }, (_, w) => ({ w, label: t(`v3.wdShort.${w}`), full: t(`week.${w}`) })))
-
-function setNow() {
-  // 和預設時刻同一套：現在之後最近的 5 分鐘刻度（過了 23:55 進位到隔天 00:00）
-  const { time, week } = nextSlot()
-  const [h, m] = time.split(':')
-  const pad = (n) => String(n).padStart(2, '0')
-  form.time = time
-  form.start = time
-  form.end = `${pad((Number(h) + 2) % 24)}:${m}`
-  form.week = week
-}
-
-const isNoExpress = computed({
-  get: () => (form.extra & 1) === 1,
-  set: (v) => {
-    form.extra = v ? form.extra | 1 : form.extra & ~1
-  },
-})
-const isNoHighSpeed = computed({
-  get: () => (form.extra & 2) === 2,
-  set: (v) => {
-    form.extra = v ? form.extra | 2 : form.extra & ~2
-  },
-})
-
-/** 進階條件：預設收合，收合時一行摘要（旅客模式・不限車種） */
-const advOpen = ref(false)
-const advSummary = computed(() => {
-  const extras = [isNoExpress.value && t('search.extra.noExpress'), isNoHighSpeed.value && t('search.extra.noHighSpeed')].filter(Boolean)
-  return [t(isTraveler.value ? 'search.mode.traveler' : 'search.mode.research'), extras.length ? extras.join('、') : t('v3.form.anyTrain')].join('・')
-})
-const sortList = computed(() => sortOptions())
 
 function submit() {
   emit('submit')
@@ -159,107 +106,8 @@ function submit() {
       </StationSelect>
     </div>
 
-    <!-- 深藍板子：日子／星期＋時刻 -->
-    <div class="v3-board">
-      <template v-if="isTraveler">
-        <div class="v3-board__k">{{ t('v3.form.day') }}<span class="v3-board__hint">{{ t('v3.form.dayHint') }}</span></div>
-        <div class="v3-chips7" role="radiogroup" :aria-label="t('v3.form.day')">
-          <button
-            v-for="d in days"
-            :key="d.i"
-            type="button"
-            role="radio"
-            class="v3-daychip"
-            :class="{ 'is-on': d.week === Number(form.week) }"
-            :aria-checked="d.week === Number(form.week) ? 'true' : 'false'"
-            :aria-label="d.full"
-            @click="form.week = d.week"
-          >
-            <b>{{ d.label }}</b><small class="bc">{{ d.date }}</small>
-          </button>
-        </div>
-        <div class="v3-board__k">{{ t('search.time') }}</div>
-        <div class="v3-board__row">
-          <FlipTime v-model="form.time" :label="t('search.time')" />
-          <button type="button" class="v3-now" @click="setNow">{{ t('search.setNow') }}</button>
-        </div>
-      </template>
-      <template v-else>
-        <div class="v3-board__k">{{ t('search.week') }}<span class="v3-board__tag">{{ t('search.mode.research') }}</span></div>
-        <div class="v3-chips7" role="radiogroup" :aria-label="t('search.week')">
-          <button
-            v-for="w in weeks"
-            :key="w.w"
-            type="button"
-            role="radio"
-            class="v3-daychip is-week"
-            :class="{ 'is-on': w.w === Number(form.week) }"
-            :aria-checked="w.w === Number(form.week) ? 'true' : 'false'"
-            :aria-label="w.full"
-            @click="form.week = w.w"
-          >
-            <b>{{ w.label }}</b>
-          </button>
-        </div>
-        <div class="v3-board__k">{{ t('search.startFrom') }}〜{{ t('search.endAt') }}</div>
-        <div class="v3-board__row is-range">
-          <FlipTime v-model="form.start" :label="t('search.startFrom')" />
-          <span class="v3-range-sep" aria-hidden="true">〜</span>
-          <FlipTime v-model="form.end" :label="t('search.endAt')" />
-        </div>
-        <div class="v3-board__row">
-          <button type="button" class="v3-now" @click="setNow">{{ t('search.setNow') }}</button>
-        </div>
-      </template>
-      <div class="v3-board__k">{{ t('search.by') }}</div>
-      <div class="v3-dseg" role="radiogroup" :aria-label="t('search.by')">
-        <button type="button" role="radio" :class="{ 'is-on': form.by === 'dep' }" :aria-checked="form.by === 'dep' ? 'true' : 'false'" @click="form.by = 'dep'">
-          {{ t('by.dep') }}
-        </button>
-        <button type="button" role="radio" :class="{ 'is-on': form.by === 'arr' }" :aria-checked="form.by === 'arr' ? 'true' : 'false'" @click="form.by = 'arr'">
-          {{ t('by.arr') }}
-        </button>
-      </div>
-    </div>
-
-    <!-- 進階條件 -->
-    <div class="v3-adv" :class="{ 'is-open': advOpen }">
-      <button type="button" class="v3-adv__head" :aria-expanded="advOpen ? 'true' : 'false'" @click="advOpen = !advOpen">
-        <V3Icon name="sliders" :size="18" />
-        <b>{{ t('v3.form.advanced') }}</b>
-        <span v-if="!advOpen" class="v3-adv__sum">{{ advSummary }}</span>
-        <V3Icon :name="advOpen ? 'chevu' : 'chev'" :size="16" class="v3-adv__chev" />
-      </button>
-      <div v-show="advOpen" class="v3-adv__body">
-        <div class="v3-adv__k">{{ t('search.mode') }}</div>
-        <div class="v3-seg" role="radiogroup" :aria-label="t('search.mode')">
-          <button type="button" role="radio" :class="{ 'is-on': isTraveler }" :aria-checked="isTraveler ? 'true' : 'false'" @click="form.mode = 'traveler'">
-            {{ t('search.mode.traveler') }}
-          </button>
-          <button type="button" role="radio" :class="{ 'is-on': !isTraveler }" :aria-checked="!isTraveler ? 'true' : 'false'" @click="form.mode = 'research'">
-            {{ t('search.mode.research') }}
-          </button>
-        </div>
-        <p class="v3-adv__hint">{{ isTraveler ? t('search.mode.travelerHint') : t('search.mode.researchHint') }}</p>
-        <template v-if="!isTraveler">
-          <label class="v3-adv__k" for="v3-sort">{{ t('search.sort') }}</label>
-          <select id="v3-sort" v-model="form.sort" class="v3-select">
-            <option v-for="o in sortList" :key="o.value" :value="o.value">{{ o.label }}</option>
-          </select>
-        </template>
-        <div class="v3-adv__k">{{ t('search.extra') }}</div>
-        <label class="v3-sw">
-          <input v-model="isNoExpress" type="checkbox" />
-          <span class="v3-sw__track" aria-hidden="true"></span>
-          {{ t('search.extra.noExpress') }}
-        </label>
-        <label class="v3-sw">
-          <input v-model="isNoHighSpeed" type="checkbox" />
-          <span class="v3-sw__track" aria-hidden="true"></span>
-          {{ t('search.extra.noHighSpeed') }}
-        </label>
-      </div>
-    </div>
+    <SearchBoard :search="search" />
+    <SearchAdvanced :search="search" />
 
     <button type="submit" class="v3-go" :disabled="!search.canSearch || search.loading">
       <V3Icon name="search" :size="20" />

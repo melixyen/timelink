@@ -1,0 +1,49 @@
+/**
+ * 首頁起訖的代碼：和路由字串（utils/routeCode.js）、app_trip/trips 的 from／to 是同一套寫法。不依賴 Vue，node:test 直接測（client/tests/trip/tripEnd.test.js）。
+ *   TRA-1000                   車站（StationUID）
+ *   STOP-<StopUID>             站牌
+ *   BUS-<縣市>-<StationID>      站位（同一個地點的幾支站牌）
+ *   GEO-<緯度>-<經度>           座標，乘以十萬的整數（路由字串用 . 分段，不能有小數點）
+ * 有代碼＝鎖定了；沒有代碼、只有文字＝查詢時由後端比對
+ */
+import { distance } from '@/ai/resolve'
+
+/** 代碼 → { kind: 'rail'|'stop'|'station'|'geo', … }；空的、寫錯的回 null */
+export function parseEnd(code) {
+  const s = String(code || '')
+  if (!s) return null
+  let m = /^STOP-([A-Z]{3}[A-Za-z0-9-]+)$/.exec(s)
+  if (m) return { kind: 'stop', stop: m[1] }
+  m = /^BUS-([A-Z]{3})-([A-Za-z0-9]+)$/.exec(s)
+  if (m && m[2] !== '0') return { kind: 'station', scope: m[1], station: m[2] }
+  m = /^GEO-(\d{6,7})-(\d{7,8})(?:-\d{1,4})?$/.exec(s)
+  if (m) return { kind: 'geo', lat: Number(m[1]) / 1e5, lon: Number(m[2]) / 1e5 }
+  if (/^(STOP|BUS|GEO)-/.test(s)) return null
+  return /^[A-Z]+-[A-Za-z0-9-]+$/.test(s) ? { kind: 'rail', uid: s } : null
+}
+
+export const isRailEnd = (code) => parseEnd(code)?.kind === 'rail'
+
+export const geoCode = (lat, lon) => `GEO-${Math.round(Number(lat) * 1e5)}-${Math.round(Number(lon) * 1e5)}`
+
+/** public_bus_stop 的站位（search 的 Groups、nearby 的 Stations）→ 代碼：沒有站位代碼的用第一支站牌 */
+export function busStationCode(g) {
+  return g.StationID && g.StationID !== '0' ? `BUS-${g.Scope}-${g.StationID}` : `STOP-${g.StopUIDs[0]}`
+}
+
+/** 某一點附近 radius 公尺內的車站，近的在前：[{ station, meters }] */
+export function stationsNear(stations, lat, lon, radius) {
+  return stations
+    .filter((s) => s.Position)
+    .map((station) => ({ station, meters: Math.round(distance({ lat, lon }, { lat: station.Position.Lat, lon: station.Position.Lon })) }))
+    .filter((x) => x.meters <= radius)
+    .sort((a, b) => a.meters - b.meters)
+}
+
+/** 選用的交通工具 ↔ 網址的 use：全部都用時不寫 */
+export const USES = ['rail', 'bus']
+export const useText = (use) => (USES.every((k) => use[k]) ? '' : USES.filter((k) => use[k]).join(','))
+export function parseUse(text) {
+  const on = String(text || '').split(',').filter((k) => USES.includes(k))
+  return Object.fromEntries(USES.map((k) => [k, !on.length || on.includes(k)]))
+}

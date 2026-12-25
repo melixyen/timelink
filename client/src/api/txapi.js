@@ -134,6 +134,8 @@ export const api = {
 
   // 時刻與轉乘
   journeys: (params) => request('/txapi/app_trip/journeys', params),
+  // 首頁的旅程：鐵路與公車一起找，方案格式同 journeys
+  trips: (params) => request('/txapi/app_trip/trips', params, { retry: false }),
   // 一次帶齊條件的方案查詢：起訖可以是車站、地標、座標，回傳排好序的鐵路與公車方案（AI 助理的方案卡片）。
   // 比一般查詢重，失敗時不自動重打；要等多久再試由呼叫端決定（ai/wait.js）
   tripPlan: (params) => request('/txapi/app_trip/plan', params, { retry: false }),

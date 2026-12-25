@@ -24,7 +24,8 @@
 import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
 import walkerIcon from '@/assets/icons/walker.webp'
-import { parseRouteCode, systemOfLine, lineIdOf } from '@/utils/routeCode'
+import { busLineColor } from '@/utils/busLeg'
+import { busLine, parseRouteCode, systemOfLine, lineIdOf } from '@/utils/routeCode'
 
 const props = defineProps({
   /** 路由代碼，例如 TRA-0950.TRA.local.TRA-1000.TRA.express.TRA-3300 */
@@ -127,11 +128,12 @@ function nameOf(code) {
 }
 
 function colorOf(line) {
-  return (props.lineColor && props.lineColor(line)) || SYSTEM_COLOR[systemOfLine(line)] || FALLBACK_COLOR
+  return busLineColor(line) || (props.lineColor && props.lineColor(line)) || SYSTEM_COLOR[systemOfLine(line)] || FALLBACK_COLOR
 }
 
-/** 標誌文字：臺鐵依車種等級（區間／對號，沒指定寫臺鐵）、高鐵寫「高鐵」、其他寫路線代號 */
+/** 標誌文字：公車寫路線號碼；臺鐵依車種等級（區間／對號，沒指定寫臺鐵）、高鐵寫「高鐵」、其他寫路線代號 */
 function badgeText(leg) {
+  if (busLine(leg.line)) return (props.lineLabel && props.lineLabel(leg.line)) || t('nav.busShort')
   const sys = systemOfLine(leg.line)
   if (sys === 'THSR') return t('diagram.thsr')
   if (sys === 'TRA') return leg.cls ? t(`strip.${leg.cls}`) : t('strip.tra')
@@ -200,20 +202,22 @@ function ringGlyphs(name) {
 /** 一段搭乘：rail（臺鐵、高鐵）與沒有名稱時用標誌；side 在標誌下加繞著線段轉的路線名稱 */
 function rideItem(leg, y) {
   const rail = RAIL.includes(systemOfLine(leg.line))
+  const square = rail || !!busLine(leg.line)
   const text = badgeText(leg)
-  const full = (!rail && props.lineName && props.lineName(leg.line)) || ''
+  const full = (!square && props.lineName && props.lineName(leg.line)) || ''
   const base = {
     kind: 'ride',
     y,
     color: colorOf(leg.line),
     rail,
+    square,
     text,
     // 臺鐵對號（特快車）：標誌字用橘紅色
     express: leg.cls === 'express' && systemOfLine(leg.line) === 'TRA',
     title: `${full || text}：${nameOf(leg.from)} → ${nameOf(leg.to)}`,
   }
   const mode = full && props.variant === 'side' ? 'side' : 'badge'
-  const badge = { ...badgeSize(text, rail) }
+  const badge = { ...badgeSize(text, square) }
   if (mode === 'side') {
     const still = fitName(full, W.value - 4, STATIC_SIZES)
     const lh = still.size * 1.15
@@ -338,7 +342,7 @@ const errorText = computed(() => {
           <rect :x="CX - BAR_W / 2" :y="it.y" :width="BAR_W" :height="it.h" :rx="BAR_W / 2" :fill="it.color" />
           <line v-if="it.rail" :x1="CX" :x2="CX" :y1="it.y + 3" :y2="it.y + it.h - 3" class="rs-rail" stroke-dasharray="5 4" />
           <rect
-            v-if="it.rail"
+            v-if="it.square"
             :x="CX - it.w / 2" :y="it.cy - BADGE / 2 + 1" :width="it.w" :height="BADGE - 2" rx="4"
             class="rs-badge" :stroke="it.color"
           />

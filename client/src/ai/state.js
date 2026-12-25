@@ -4,7 +4,7 @@
  */
 import { formatPosition, nameOf, SYSTEMS } from '@/ai/resolve'
 
-const PAGES = { search: '軌道查詢', bus: '公車客運', stations: '車站清單', lines: '路線清單', about: '使用說明', preference: '偏好設定', station: '車站時刻表' }
+const PAGES = { home: '旅程查詢（首頁）', search: '軌道查詢', bus: '公車客運', stations: '車站清單', lines: '路線清單', about: '使用說明', preference: '偏好設定', station: '車站時刻表' }
 /** 帶幾列查詢結果：前幾列之外，最早到、最快、轉乘最少、最便宜的一定帶 */
 const RESULTS = 8
 const TAG = { Fastest: '最早到', ShortestTime: '車程最短', FewestTransfers: '轉乘最少', Cheapest: '最便宜' }

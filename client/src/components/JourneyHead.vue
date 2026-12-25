@@ -5,6 +5,7 @@
  */
 import { computed } from 'vue'
 import { useJourneyView } from '@/composables/useJourneyView'
+import { isBusLeg } from '@/utils/busLeg'
 
 const props = defineProps({
   journey: { type: Object, required: true },
@@ -26,6 +27,9 @@ const info = computed(() => ({
   dur: v.formatDuration(props.journey.TravelMinutes),
   transfers: props.journey.TransferCount,
   fare: v.fareTotal(props.journey),
+  /** 第一段、最後一段搭公車（或走路接公車）時，出發、抵達是推估的 */
+  estDep: isBusLeg(v.legsOf(props.journey).find((l) => l.Type === 'ride')),
+  estArr: isBusLeg(v.legsOf(props.journey).findLast((l) => l.Type === 'ride')),
   tags: v.tagLabels(props.journey, props.latestFirst),
 }))
 </script>
@@ -39,9 +43,9 @@ const info = computed(() => ({
       </div>
       <span v-else class="v3-jh__no bc">{{ index + 1 }}</span>
       <div class="v3-jh__time bc">
-        <b>{{ info.dep }}</b><small v-if="info.depMark" class="day-mark">{{ info.depMark }}</small>
+        <small v-if="info.estDep" class="v3-jh__est">{{ t('bus.od.about') }}</small><b>{{ info.dep }}</b><small v-if="info.depMark" class="day-mark">{{ info.depMark }}</small>
         <span class="v3-jh__arrow" aria-hidden="true">→</span>
-        <b>{{ info.arr }}</b><small v-if="info.arrMark" class="day-mark">{{ info.arrMark }}</small>
+        <small v-if="info.estArr" class="v3-jh__est">{{ t('bus.od.about') }}</small><b>{{ info.arr }}</b><small v-if="info.arrMark" class="day-mark">{{ info.arrMark }}</small>
       </div>
       <div class="v3-jh__sum">
         <span>{{ t('journey.travelTime') }} <b>{{ info.dur }}</b></span>

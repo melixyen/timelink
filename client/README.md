@@ -26,8 +26,8 @@ npm run build:demo  # demo 打包到 demo-dist/
 使用 **hash 模式**（`createWebHashHistory`），適合直接丟到靜態主機（沒有 rewrite 規則）：
 
 - 網址形如 `index.html#/search?a=TRA-1000&b=TRTC-BR22`
-- 首頁 `#/` 就是軌道運輸的時刻檢索：`/search` 路由設了 `alias: '/'`，兩個網址顯示同一個 `SearchView`；查詢後網址改成 `#/search?…` 也不會重建頁面
-- 換頁回到頂端以路由名稱判斷（`/` 與 `/search` 同名，不算換頁）；說明頁帶 `?s=<節>` 時由頁面自己捲到那一節
+- 首頁 `#/` 是旅程查詢（鐵路＋公車，路由名稱 `home`），`#/search` 只查軌道運輸。兩頁用同一個畫面元件 `SearchView`、網址寫法也相同，舊的 `#/?a=…&b=…` 照樣能用
+- 換頁回到頂端以路由名稱判斷；說明頁帶 `?s=<節>` 時由頁面自己捲到那一節
 - 進入頁面只載入一次，之後只切換 `#hash`，不會重新下載整包檔案
 - 必要時才出現的小按鈕（例如回到路由圖表）由各頁用 `<Teleport defer>` 放到 `App.vue` 的固定位置：
   桌面版是左下角浮動區 `#float-dock`（距左、下各 5px，32×32 深底反白圖示 `.float-btn`，`data-tip` 在右邊顯示提示）；
@@ -223,6 +223,7 @@ cp .env .env.local   # 本機想覆蓋時另存 .env.local（.env.local 不進�
 | 路線站序與轉乘 | `GET /txapi/public_line/detail?line=` |
 | 全站路線站序（一次取得，備援） | `GET /txapi/finder/rail_stations` |
 | 時刻表轉乘方案 | `GET /txapi/app_trip/journeys?from=&to=&week=&start=&end=&by=&sort=&extra=&limit=` |
+| 首頁的旅程（鐵路與公車一起，方案格式同 journeys；失敗不自動重試） | `GET /txapi/app_trip/trips?from=&to=&from_text=&to_text=&use=&week=&search_time=&by=&sort=&extra=&r=&max_transfers=` |
 | 一次查完的方案（AI 助理的方案卡片；失敗不自動重試） | `GET /txapi/app_trip/plan?from=&to=&to_place=&date=&time=&by=&only=&prefer=&max_transfers=` |
 | 列車停靠站與時刻（停靠站視窗） | `GET /txapi/app_train/stops?train=<RunCode>&week=&pass=1` |
 | AI 助理（直接呼叫聊天機器人服務；網址由 `public_info/init` 的 `Ai.Direct` 給，每次送出前換一張短效 token） | `GET /txapi/public_info/ai_prompt`、`POST /txapi/app_ai/token`、服務的 `convert_to_json` |
@@ -252,6 +253,7 @@ client/
 │  │  ├─ publicStation.js   車站清單與站名搜尋（載入一次共用、搜尋有快取）
 │  │  ├─ publicLine.js      路線清單與路線站序（載入一次共用、站序有快取）
 │  │  └─ search.js         查詢條件與查詢結果（Pinia）
+│  │  ├─ tripSearch.js     首頁旅程的查詢條件與結果（用 search.js 的 setupSearch）
 │  │  └─ assistant.js      AI 助理：連線、對話紀錄、執行操作指令
 │  ├─ ai/                  AI 助理的純函式：steps（檢查 LLM 的指令）→ plan（換成網址與表單值）、resolve（名稱→代碼）、state（目前畫面→文字）、context（組給 LLM 的情境）、direct（換 token）、sse、client
 │  ├─ vendor/              別的專案的程式：chang_json_sdk.js（MIT）
@@ -275,7 +277,17 @@ client/
 
 ## 頁面
 
-- `/`（＝`/search`）軌道運輸（導覽列名稱，英文 Railway）時刻檢索：出發站／到達站、乘車時間、星期幾、出發或到達時刻、排序、不搭的列車；
+- `/` 旅程（`TripHomeView.vue`）：鐵路與公車一起查，畫面、動作、三層跳轉就是軌道運輸那一頁（`SearchView`），不同的地方集中在：
+  - `composables/useSearchPage.js`：一頁要提供的東西（store、網址、表單、常用路線、起訖名稱、空結果的說明），沒有 `provide` 時是軌道運輸；`tripPage.js` 是首頁的。結果元件一律用 `useSearch()` 取 store，不直接用 `useSearchStore`
+  - `stores/tripSearch.js`：用 `stores/search.js` 的 `setupSearch()`，換掉起訖、查詢與路由清單。只選鐵路、兩端都是車站時直接打 `journeys`，結果和軌道運輸一樣
+  - `components/trip/TripSearchForm.vue`：選用交通工具（`TransportToggle`，至少留一種）→ 起訖（`TripEndField`）→ `SearchBoard`、`SearchAdvanced`（和軌道運輸的表單共用）。選站的方法與條件跟著選用的交通工具出現
+  - 起訖有代碼＝鎖定（黃底、標「已選定」）；只有文字＝查詢時由後端比對，查完寫出實際用的地方。代碼的寫法（`utils/tripEnd.js`）和路由字串、API 的 `from`／`to` 是同一套：
+    車站 `TRA-1000`、站牌 `STOP-<StopUID>`、站位 `BUS-<縣市>-<StationID>`、座標 `GEO-<緯度×10⁵>-<經度×10⁵>`
+  - 地圖選站（`TripMapPicker`）：點一個位置，列出方圓 400 公尺內的車站（本地算距離）與站位（`public_bus_stop/nearby`），形狀與顏色見 `utils/stationMark.js`
+  - 網址：和軌道運輸相同（`a b m w time by startTime endTime r noe noh card train`），多了 `ta`、`tb`（文字或名稱）、`use`（只用一種時）、`rad`（站牌範圍）、`mt`（最多轉乘）
+  - 公車段是 `Mode: 'bus'` 的搭乘段（`utils/busLeg.js`）：路由圖表、路徑條、時間軸、選擇路由共用原本的元件，標誌寫路線號碼；時刻前面標「約」；
+    時間軸多營運時段、可以搭的其他路線與路線頁連結；第三層是站牌列表（`TripBusStops`），網址 `train=leg<段號>`
+- `/search` 軌道運輸（導覽列名稱，英文 Railway）時刻檢索：出發站／到達站、乘車時間、星期幾、出發或到達時刻、排序、不搭的列車；
   結果依接軌時刻的呈現方式列出每一種組合（區段、列車時刻、車站、列車資訊、路線資訊）。
   還沒查詢、網址也沒帶起訖站時，上方顯示主視覺 `HomeHero`，查詢面板疊在它下緣；查詢後主視覺收起。
   結果卡片上方是結果總覽 `ResultOverview`：上方方框頁籤（`train-tabs` 的 `box`）切換「路由圖表」與「路徑」（直式路徑清單 `RouteColumns`：每條路徑一欄 `RouteStrip`，欄頂勾選，最快 1／2／3 切換；路徑數用頁籤的計數圓圈 `badge`，不寫進名稱），
@@ -304,7 +316,7 @@ client/
   左右捲動，點一欄捲到下方同一個組合的詳細時刻（卡片 `id="journey-<索引>"`，短暫亮框）；
   跳過去時記下原本的捲動位置，出現回上一頁的箭頭（`diagram.back`，桌面版左下角、手機版「回到頂端」旁），按了捲回圖表原位置，
   圖表大半還在畫面上時不顯示，重新查詢、換排序或勾選後不再提供。圖表與卡片都用 `visibleJourneys`，路徑勾選會同步
-- `/trip` 完整動線（`TripView.vue`＋`components/trip/`、`stores/trip.js`、`utils/trip.js`）：起點、終點各一個輸入框（車站、站牌、地點、目前位置），其他條件收在一行摘要裡；
+- `/trip` 完整動線：AI 助理的方案卡片點開的全覽；沒帶條件時導到首頁（`TripView.vue`＋`components/trip/`、`stores/trip.js`、`utils/trip.js`）：起點、終點各一個輸入框（車站、站牌、地點、目前位置），其他條件收在一行摘要裡；
   有結果時整個表單收成一行（起訖、日期、時刻），按「改條件」才展開。結果直接列在下面，一次看一個方案（`TripPlans.vue`：上方黏住的 tab、手機左右滑（tab 下面一條橫的彩色線段依序標出搭什麼車：TRA、THSR、捷運路線代號、BUS，長短照搭乘時間）、鍵盤左右鍵，看到第幾個記在網址的 `n`），一個方案一條縱向時間軸，步行、候車、火車捷運、公車從頭接到尾，不必點進別的畫面。導航暫時放在「其他」（桌機沒有這個選單，排在最後）
   - 網址 `#/trip?<app_trip/plan 的參數>[&n=第幾個方案]`：手動查詢、AI 助理的卡片、分享的網址都是同一個查詢，只看網址
   - 資料只來自 `app_trip/plan`：鐵路段是 `app_trip/journeys` 的方案，公車段是 `public_bus_od/plan` 的方案，前端只把時刻接起來，不改內容

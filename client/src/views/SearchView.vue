@@ -1,12 +1,12 @@
 <script setup>
 /**
- * 軌道運輸的時刻檢索（第三版）。三種版面（utils/media useLayout）：
+ * 軌道運輸的時刻檢索（第三版），首頁的旅程（TripHomeView）也用這一頁，不同的地方見 composables/useSearchPage.js。三種版面（utils/media useLayout）：
  *   mobile ≤1023：
  *     第一層：還沒查詢時是查詢表單；查出結果後上方藍色帶子（起訖、條件、排序、篩選）＋「路由圖表／路徑」＋換時間列＋圖表。
  *       點圖表一欄 → 第二層；藍框＝目前那張卡（剛查詢是第 1 張，從第二層返回時框住最後看的那張並橫向置中）
  *       「改條件」：查詢表單從上方滑下來（蓋住變暗的結果），按「重新尋找」才查；點遮罩或往上推收起不查
  *     第二層（CardDeck）：整頁一張一張的方案卡，上下滑換卡；網址帶 card=N
- *     第三層（TrainStopsModal page）：點車次從右邊滑進列車時刻表；網址帶 train=車次
+ *     第三層（TrainStopsModal page）：點車次從右邊滑進列車時刻表；網址帶 train=車次（公車段是 leg＋段號，開站牌列表 TripBusStops）
  *   mid 1024–1599：左邊查詢表單（黏住）＋中間單欄卡片；右上兩個直立頁籤滑出路由圖表／路徑面板（查出結果時預設打開）
  *   wide ≥1600：左邊查詢表單＋中間單欄卡片＋右邊常駐的路由圖表
  *   桌機的藍框跟著捲動走：捲到哪一張，圖表就框哪一欄並橫向置中；點一欄平滑捲到那張卡片
@@ -26,17 +26,19 @@ import CardDeck from '@/components/CardDeck.vue'
 import SidePanel from '@/components/SidePanel.vue'
 import JourneyVCard from '@/components/JourneyVCard.vue'
 import TrainStopsModal from '@/components/TrainStopsModal.vue'
+import TripBusStops from '@/components/trip/TripBusStops.vue'
 import RoutePicker from '@/components/RoutePicker.vue'
 import V3Sheet from '@/components/V3Sheet.vue'
 import SavedRoutes from '@/components/SavedRoutes.vue'
 import V3Icon from '@/components/V3Icon.vue'
 import { usePublicStationStore } from '@/stores/publicStation'
 import { usePublicLineStore } from '@/stores/publicLine'
-import { journeyKeys, useSearchStore, weekNames } from '@/stores/search'
-import { serviceDays } from '@/utils/format'
+import { journeyKeys, weekNames } from '@/stores/search'
+import { busLegColor, isBusLeg } from '@/utils/busLeg'
+import { serviceDays, textOn } from '@/utils/format'
 import { useLayout, useReducedMotion } from '@/utils/media'
 import { useSearchText } from '@/composables/useSearchText'
-import { useSavedRoutes } from '@/composables/useSavedRoutes'
+import { useSearchPage } from '@/composables/useSearchPage'
 import { trainLockScroll, trainUnlockScroll } from '@/train_ui_frame/utils'
 
 const route = useRoute()
@@ -44,7 +46,8 @@ const router = useRouter()
 const { t } = useI18n()
 const stationStore = usePublicStationStore()
 const lineStore = usePublicLineStore()
-const search = useSearchStore()
+const page = useSearchPage()
+const search = page.store()
 const layout = useLayout()
 const reduced = useReducedMotion()
 const isMobile = computed(() => layout.value === 'mobile')
@@ -66,8 +69,8 @@ function formQuery() {
   const traveler = isTraveler.value
   return {
     m: traveler ? undefined : 'research',
-    a: form.from,
-    b: form.to,
+    a: form.from || undefined,
+    b: form.to || undefined,
     w: String(form.week),
     time: traveler ? form.time : undefined,
     by: form.by !== 'dep' ? form.by : undefined,
@@ -77,6 +80,7 @@ function formQuery() {
     // 不搭的列車（extra 位元）：noe＝不搭對號列車、noh＝不搭高鐵，有勾才寫 =1，沒勾省略
     noe: form.extra & 1 ? '1' : undefined,
     noh: form.extra & 2 ? '1' : undefined,
+    ...page.query(form),
   }
 }
 
@@ -96,8 +100,8 @@ function queriesEqual(a, b) {
 function syncUrl(keepView = false, push = false) {
   const query = formQuery()
   if (keepView) for (const k of VIEW_KEYS) if (route.query[k]) query[k] = route.query[k]
-  if (push) router.push({ path: '/search', query })
-  else router.replace({ path: '/search', query })
+  if (push) router.push({ path: page.path, query })
+  else router.replace({ path: page.path, query })
 }
 
 /**
@@ -119,7 +123,7 @@ function settleLeave() {
   leaving = false
   const fn = onStay
   onStay = null
-  if (fn && !gone && router.currentRoute.value.name === 'search') fn()
+  if (fn && !gone && router.currentRoute.value.name === page.name) fn()
 }
 onBeforeRouteLeave(() => {
   leaving = true
@@ -131,7 +135,7 @@ onBeforeUnmount(() => {
 })
 /** 查完要改網址、捲動畫面的事：還在這一頁才做 */
 function ifHere(fn) {
-  if (gone || router.currentRoute.value.name !== 'search') return
+  if (gone || router.currentRoute.value.name !== page.name) return
   if (leaving) onStay = fn
   else fn()
 }
@@ -140,7 +144,7 @@ function ifHere(fn) {
 async function doSearch(keepView = false) {
   // 少了起訖站時留著表單，錯誤訊息在表單裡
   if (search.canSearch) formOpen.value = false
-  const fromStart = isMobile.value && keepView !== true && !route.query.a && !route.query.b
+  const fromStart = isMobile.value && keepView !== true && !page.read(route.query)
   if ((await search.run()) === false) return
   rememberSearch()
   ifHere(() => {
@@ -152,20 +156,19 @@ async function doSearch(keepView = false) {
 }
 
 /* ---------- 常用路線、最近查詢（只存在這台裝置） ---------- */
-const saved = useSavedRoutes()
+const saved = page.saved()
 /** 查詢成功（有結果或查無方案，不含失敗）才記進最近查詢 */
 function rememberSearch() {
-  if (search.searched && !search.failure) saved.addRecent(form.from, form.to)
+  if (search.searched && !search.failure) saved.addRecent(page.saveItem(form))
 }
 /** 點常用／最近的一列：填好起訖站，用表單上其他條件查詢 */
 function pickSaved(r) {
-  form.from = r.from
-  form.to = r.to
+  Object.assign(form, page.saveItem(r))
   doSearch()
 }
-const isFav = computed(() => saved.isFav(form.from, form.to))
+const isFav = computed(() => saved.isFav(page.saveItem(form)))
 function toggleFav() {
-  saved.toggleFav(form.from, form.to)
+  saved.toggleFav(page.saveItem(form))
 }
 
 /** 清掉結果、收起滑出的表單／篩選／右側面板，回到搜尋首頁（表單上填好的條件留著） */
@@ -187,7 +190,7 @@ function backToForm() {
     return
   }
   const query = route.query.lang ? { lang: route.query.lang } : {}
-  router.replace({ path: '/search', query })
+  router.replace({ path: page.path, query })
 }
 
 /** 以「選擇路由」視窗勾選的路由重新查詢（空陣列＝回到全部路由） */
@@ -254,8 +257,8 @@ const baseNote = computed(() => {
 const pickerCond = computed(() => {
   const extras = [form.extra & 1 && t('search.extra.noExpress'), form.extra & 2 && t('search.extra.noHighSpeed')]
   return t('picker.cond', {
-    from: stationStore.stationName(form.from) || form.from,
-    to: stationStore.stationName(form.to) || form.to,
+    from: page.endName(form, 'from'),
+    to: page.endName(form, 'to'),
     week: weekList.value[form.week],
     start: form.start,
     end: form.end,
@@ -312,13 +315,13 @@ function viewQuery(extra) {
 }
 function pushView(extra) {
   pushedDepth += 1
-  router.push({ path: '/search', query: viewQuery(extra) })
+  router.push({ path: page.path, query: viewQuery(extra) })
 }
 function popView(extra) {
   if (pushedDepth > 0) {
     pushedDepth -= 1
     router.back()
-  } else router.replace({ path: '/search', query: viewQuery(extra) })
+  } else router.replace({ path: page.path, query: viewQuery(extra) })
 }
 // 使用者自己按上一頁時，計數跟著減
 watch(
@@ -336,7 +339,7 @@ function openDeck(i) {
 }
 function setDeckIndex(i) {
   current.value = i
-  router.replace({ path: '/search', query: viewQuery({ card: String(i + 1) }) })
+  router.replace({ path: page.path, query: viewQuery({ card: String(i + 1) }) })
 }
 function closeDeck() {
   if (cardParam.value >= 0) current.value = cardParam.value
@@ -352,10 +355,7 @@ watch(cardParam, (i) => {
 onBeforeUnmount(() => {
   if (deckOpen.value) trainUnlockScroll()
 })
-const deckSubtitle = computed(() => {
-  const name = (uid) => stationStore.stationName(uid) || uid
-  return `${name(form.from)} ▶ ${name(form.to)}・${condLine.value.split('・')[0]}`
-})
+const deckSubtitle = computed(() => `${page.endName(form, 'from')} ▶ ${page.endName(form, 'to')}・${condLine.value.split('・')[0]}`)
 
 /* ---------- 第三層：列車時刻表 ---------- */
 function openStops({ leg, journey }) {
@@ -365,16 +365,24 @@ function openStops({ leg, journey }) {
   current.value = j
   pushView({ card: String(j + 1), train: legKey(leg, n) })
 }
-const stopsOpen = computed({
-  get: () => !!stopsTarget.value,
-  set: (v) => {
-    if (!v) popView({ train: undefined, card: isMobile.value ? route.query.card : undefined })
-  },
-})
+function closeStops(v) {
+  if (!v) popView({ train: undefined, card: isMobile.value ? route.query.card : undefined })
+}
+const stopsOpen = computed({ get: () => !!stopsTarget.value && !isBusLeg(stopsTarget.value.leg), set: closeStops })
+/** 公車段的第三層是這條路線的站牌列表 */
+const busOpen = computed({ get: () => !!stopsTarget.value && isBusLeg(stopsTarget.value.leg), set: closeStops })
 /** 關閉動畫期間還要畫著原本的內容 */
 const lastStops = ref(null)
 watch(stopsTarget, (v) => {
   if (v) lastStops.value = v
+}, { flush: 'sync' })
+const stopsNow = computed(() => stopsTarget.value || lastStops.value)
+const railStops = computed(() => (stopsNow.value && !isBusLeg(stopsNow.value.leg) ? stopsNow.value : null))
+const busStops = computed(() => {
+  const leg = stopsNow.value?.leg
+  if (!isBusLeg(leg)) return { leg: null, view: {} }
+  const color = busLegColor(leg)
+  return { leg, view: { color, fg: textOn(color), from: leg.DepartureTime, to: leg.ArrivalTime } }
 })
 
 /* ---------- 桌機：藍框跟著捲動 ---------- */
@@ -483,8 +491,7 @@ async function applyQuery() {
   }
   // 舊網址只有 startTime／endTime（時段）：當研究模式開
   const mode = q.m === 'research' || (!q.time && (q.startTime || q.endTime)) ? 'research' : 'traveler'
-  const from = q.a ? String(q.a) : ''
-  const to = q.b ? String(q.b) : ''
+  const ends = page.read(q)
   const week = q.w !== undefined ? Number(q.w) : null
   const time = q.time ? String(q.time) : ''
   const by = q.by === 'arr' ? 'arr' : 'dep'
@@ -498,22 +505,21 @@ async function applyQuery() {
   const same =
     form.extra === extra &&
     form.mode === mode &&
-    form.from === from &&
-    form.to === to &&
+    ends &&
+    Object.keys(ends).every((k) => form[k] === ends[k]) &&
     form.week === week &&
     form.by === by &&
     (mode === 'traveler' ? form.time === time : form.start === start && form.end === end) &&
     search.pickedRoutes.join(',') === routes.join(',')
   // 網址沒帶起訖站（改回 #/、點 logo、點選單的「軌道運輸」）：回到搜尋首頁，清掉結果，表單上填好的條件留著
-  if (!from || !to) {
+  if (!ends) {
     resultPushed = false
     if (search.searched || search.loading || search.journeys.length) clearResults()
     return
   }
   if (same && search.journeys.length) return
   form.mode = mode
-  form.from = from
-  form.to = to
+  Object.assign(form, ends)
   form.by = by
   // extra 要在套用指定路由之前設好：指定路由是依起訖站與 extra 選的（routeKey），extra 不同會被清掉
   form.extra = extra
@@ -554,8 +560,8 @@ const byKey = computed(() => (search.meta?.by === 'arr' ? 'arr' : 'dep'))
     <template v-if="isMobile">
       <!-- 第一層（還沒查詢）：查詢表單 -->
       <section v-if="!showResults" class="v3-m-start">
-        <h1 class="v3-m-start__title">{{ t('hero.title') }}</h1>
-        <SearchForm variant="sheet" @submit="doSearch" />
+        <h1 class="v3-m-start__title">{{ t(page.titleKey) }}</h1>
+        <component :is="page.form || SearchForm" variant="sheet" @submit="doSearch" />
         <SavedRoutes variant="sheet" @pick="pickSaved" />
         <router-link to="/about" class="v3-m-start__help">{{ t('hero.help') }}</router-link>
       </section>
@@ -589,13 +595,13 @@ const byKey = computed(() => (search.meta?.by === 'arr' ? 'arr' : 'dep'))
             <b>{{ t('search.result.failed') }}</b>
             <span>{{ search.failure }}</span>
           </div>
-          <p v-else-if="search.searched && !search.visibleJourneys.length" class="v3-empty">{{ t('search.result.empty') }}</p>
+          <p v-else-if="search.searched && !search.visibleJourneys.length" class="v3-empty">{{ page.emptyText(t) }}</p>
         </div>
       </template>
 
       <!-- 改條件：查詢表單從上方滑下來 -->
       <V3Sheet v-model="formOpen" from="top" :head="false" :label="t('search.title')">
-        <SearchForm variant="sheet" :button-label="t('v3.form.again')" @submit="doSearch" />
+        <component :is="page.form || SearchForm" variant="sheet" :button-label="t('v3.form.again')" @submit="doSearch" />
       </V3Sheet>
       <FilterSheet v-model="filterOpen" @apply="doSearch" @pick="pickerOpen = true" />
 
@@ -618,7 +624,7 @@ const byKey = computed(() => (search.meta?.by === 'arr' ? 'arr' : 'dep'))
     <!-- ================= 桌機 ================= -->
     <div v-else class="v3-desk">
       <aside ref="formEl" class="v3-desk__form" :style="{ top: `${formTop}px` }">
-        <SearchForm variant="panel" @submit="doSearch" />
+        <component :is="page.form || SearchForm" variant="panel" @submit="doSearch" />
       </aside>
 
       <section class="v3-desk__mid">
@@ -658,7 +664,7 @@ const byKey = computed(() => (search.meta?.by === 'arr' ? 'arr' : 'dep'))
             <b>{{ t('search.result.failed') }}</b>
             <span>{{ search.failure }}</span>
           </div>
-          <p v-else-if="search.searched && !search.visibleJourneys.length" class="v3-empty">{{ t('search.result.empty') }}</p>
+          <p v-else-if="search.searched && !search.visibleJourneys.length" class="v3-empty">{{ page.emptyText(t) }}</p>
 
           <div ref="cardsEl" class="v3-desk__cards" :class="{ 'is-stale': search.loading }">
             <!-- 換排序時卡片平移到新位置（FLIP 移動動畫）；查詢中舊結果淡掉、不能點 -->
@@ -678,8 +684,8 @@ const byKey = computed(() => (search.meta?.by === 'arr' ? 'arr' : 'dep'))
           </div>
         </template>
         <div v-else class="v3-desk__intro">
-          <h1>{{ t('hero.title') }}</h1>
-          <p>{{ t('hero.lead') }}</p>
+          <h1>{{ t(page.titleKey) }}</h1>
+          <p>{{ t(page.leadKey) }}</p>
           <SavedRoutes variant="desk" @pick="pickSaved" />
         </div>
       </section>
@@ -714,9 +720,10 @@ const byKey = computed(() => (search.meta?.by === 'arr' ? 'arr' : 'dep'))
       v-model="stopsOpen"
       v3
       :page="isMobile"
-      :leg="(stopsTarget || lastStops)?.leg || null"
-      :week="weekOf((stopsTarget || lastStops)?.journey)"
+      :leg="railStops?.leg || null"
+      :week="weekOf(railStops?.journey)"
     />
+    <TripBusStops v-model="busOpen" :leg="busStops.leg" :view="busStops.view" />
 
     <RoutePicker
       v-model="pickerOpen"
