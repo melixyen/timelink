@@ -47,3 +47,11 @@ export function parseUse(text) {
   const on = String(text || '').split(',').filter((k) => USES.includes(k))
   return Object.fromEntries(USES.map((k) => [k, !on.length || on.includes(k)]))
 }
+
+/** 打到一半的注音 */
+const BOPOMOFO = /[\u02c7\u02ca\u02cb\u02d9\u3105-\u312f]/g
+/** 拿去找的字：中文一個字就有意義（板→板橋），英文字母、數字至少兩個（ta、G5）；還不夠時回空字串 */
+export function searchable(text) {
+  const q = text.replace(BOPOMOFO, '').trim()
+  return q.length > 1 || /[^\u0000-\u024f]/.test(q) ? q : ''
+}

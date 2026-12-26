@@ -281,8 +281,13 @@ client/
   - `composables/useSearchPage.js`：一頁要提供的東西（store、網址、表單、常用路線、起訖名稱、空結果的說明），沒有 `provide` 時是軌道運輸；`tripPage.js` 是首頁的。結果元件一律用 `useSearch()` 取 store，不直接用 `useSearchStore`
   - `stores/tripSearch.js`：用 `stores/search.js` 的 `setupSearch()`，換掉起訖、查詢與路由清單。只選鐵路、兩端都是車站時直接打 `journeys`，結果和軌道運輸一樣
   - `components/trip/TripSearchForm.vue`：「搭乘」一排開關（`TransportToggle`：一種交通工具一個核取方塊，至少留一種；完整名稱是提示）→ 起訖（`TripEndField`）→ `SearchBoard`、`SearchAdvanced`（和軌道運輸的表單共用）。選站的方法與條件跟著選用的交通工具出現
-  - 起訖有代碼＝鎖定（黃底、標「已選定」）；只有文字＝查詢時由後端比對，查完寫出實際用的地方，按「選定」就改成鎖定那裡。代碼的寫法（`utils/tripEnd.js`）和路由字串、API 的 `from`／`to` 是同一套：
+  - 起訖有代碼＝鎖定（黃底、左邊出現短框）；只有文字＝查詢時由後端比對，查完寫出實際用的地方，按「選定」就改成鎖定那裡。代碼的寫法（`utils/tripEnd.js`）和路由字串、API 的 `from`／`to` 是同一套：
     車站 `TRA-1000`、站牌 `STOP-<StopUID>`、站位 `BUS-<縣市>-<StationID>`、座標 `GEO-<緯度×10⁵>-<經度×10⁵>`
+  - 短框（規則在 `utils/stationMark.js`）：捷運、輕軌寫車站標示上的編號（BL12）；台鐵、高鐵的車站代碼旅客用不到，寫是哪一家（外文 TRA、THSR）；公車、客運同一個顏色，靠字分辨（City Bus、Intercity Bus）。
+    下方細條寫營運單位與路線（台北捷運・板南線），量過放不下時營運單位改寫代碼（TRTC）
+  - 站名占中間到右邊，一行放不下就排兩行、縮小字，高度固定（`TripEndField` 的 `fit()`）。輸入框不能換行，所以平常顯示的是另一份文字，點進去才看到輸入框。
+    清除鈕貼著右邊，對調鈕壓在起點站牌的右下角，那塊的細條讓出位置
+  - 打字的候選（`composables/useEndSearch.js`）：中文一個字、英文數字兩個字開始找；車站先列本地找到的，再補後端模糊比對的（拼音、簡體），站牌問後端
   - 地圖選站（`TripMapPicker`）：點一個位置，列出方圓 400 公尺內的車站（本地算距離）與站位（`public_bus_stop/nearby`），形狀與顏色見 `utils/stationMark.js`
   - 網址：和軌道運輸相同（`a b m w time by startTime endTime r noe noh card train`），多了 `ta`、`tb`（文字或名稱）、`use`（只用一種時）、`rad`（站牌範圍）、`mt`（最多轉乘）
   - 公車段是 `Mode: 'bus'` 的搭乘段（`utils/busLeg.js`）：路由圖表、路徑條、時間軸、選擇路由共用原本的元件，標誌寫路線號碼；時刻前面標「約」；

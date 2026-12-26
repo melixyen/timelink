@@ -1,10 +1,12 @@
 /**
- * 起訖輸入框的候選：打的字 → 符合的車站與站牌。車站在本地找（找不到才問後端，支援拼音），站牌問後端
+ * 起訖輸入框的候選：打的字 → 符合的車站與站牌。
+ * 車站先列本地找到的（不必等），再補上後端模糊比對的（拼音、簡體、差一兩個字母）；站牌問後端。每次停下來才問，問過的不再問
  */
 import { onBeforeUnmount, ref } from 'vue'
 import { distance, systemPrefix } from '@/ai/resolve'
 import { sortStopGroups, useBusStore } from '@/stores/bus'
 import { usePublicStationStore } from '@/stores/publicStation'
+import { searchable } from '@/utils/tripEnd'
 
 /** 同名、彼此很近的站位（馬路兩側、不同業者）只留第一個：選了它，後端會把附近的站牌一起算 */
 const SAME_PLACE = 300
@@ -18,13 +20,15 @@ function mergeNear(groups) {
   return out
 }
 
-/** uses()：{ rail, bus } 要找哪幾種；max：各最多幾筆 */
+/** uses()：{ rail, bus } 要找哪幾種；max：車站最多幾筆 */
 export function useEndSearch(uses, max = 6) {
   const stations = usePublicStationStore()
   const bus = useBusStore()
   const rail = ref([])
   const stops = ref([])
   const searching = ref(false)
+  /** 現在的候選是找哪個字；空字串＝字還不夠，不列清單 */
+  const asked = ref('')
   let timer = null
   let seq = 0
 
@@ -38,6 +42,7 @@ export function useEndSearch(uses, max = 6) {
     clearTimeout(timer)
     seq += 1
     searching.value = false
+    asked.value = ''
   }
   function clear() {
     stop()
@@ -45,25 +50,29 @@ export function useEndSearch(uses, max = 6) {
     stops.value = []
   }
   function search(text) {
+    const q = searchable(text)
+    if (!q) return clear()
+    if (q === asked.value) return
     stop()
-    const q = text.trim()
+    asked.value = q
     const use = uses()
-    rail.value = use.rail ? local(q) : []
-    if (!q || !use.bus) stops.value = []
-    if (!q) return
+    const near = use.rail ? local(q) : []
+    rail.value = near
+    if (!use.bus) stops.value = []
     const my = seq
     searching.value = true
     timer = setTimeout(async () => {
-      const [far, near] = await Promise.all([
-        !use.rail || rail.value.length ? null : stations.searchRemote(q, max),
+      const [far, hit] = await Promise.all([
+        use.rail && near.length < max ? stations.searchRemote(q, max) : [],
         use.bus ? bus.searchStops(q.replace(/\s+/g, '').replace(/臺/g, '台').toLowerCase()).catch(() => null) : null,
       ])
       if (my !== seq) return
-      if (far) rail.value = far.map((s) => stations.stationMap.get(s.StationUID)).filter(Boolean)
-      stops.value = mergeNear(sortStopGroups(near?.Groups || [])).slice(0, 40)
+      // 已經列出來的位置不動，補的接在後面：不會在要點的那一刻換了順序
+      rail.value = [...near, ...far.map((s) => stations.stationMap.get(s.StationUID)).filter((s) => s && !near.some((x) => x.StationUID === s.StationUID))].slice(0, max)
+      stops.value = mergeNear(sortStopGroups(hit?.Groups || [])).slice(0, 40)
       searching.value = false
     }, 250)
   }
   onBeforeUnmount(stop)
-  return { rail, stops, searching, search, clear, stop }
+  return { rail, stops, searching, asked, search, clear, stop }
 }

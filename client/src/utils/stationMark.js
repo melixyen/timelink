@@ -20,9 +20,13 @@ export const MARK_KINDS = [
   { kind: 'city', use: 'bus', key: 'trip.kind.city' },
   { kind: 'intercity', use: 'bus', key: 'trip.kind.intercity' },
 ]
+/** 起訖站牌左邊短框的字（語系檔的 key）；捷運、輕軌寫車站編號，不在這裡 */
+export const MARK_WORDS = { tra: 'trip.tag.tra', thsr: 'diagram.thsr', city: 'trip.tag.city', intercity: 'trip.tag.intercity' }
 
 export const markShape = (kind) => SHAPES[kind] || SHAPES.metro
 export const markColor = (kind) => COLORS[kind] || COLORS.metro
+/** 短框的顏色：公車、客運用同一個代表色，靠字分辨；地圖上選的位置（point）用站牌的藍 */
+export const tagColor = (kind) => (kind === 'point' ? '#0f52ad' : markColor(kind === 'intercity' ? 'city' : kind))
 
 /** 車站的系統代碼 → 種類 */
 export function railKind(system) {
@@ -31,3 +35,44 @@ export function railKind(system) {
   return /LRT$/.test(system || '') ? 'lrt' : 'metro'
 }
 export const busKind = (scope) => (scope === 'THB' ? 'intercity' : 'city')
+
+/** 短框的字多大（px）：全形三個字、半形四個字以內最大；最長的 12px，排兩排。泰文的音標不占寬度，不算 */
+export function tagSize(word) {
+  const n = word.replace(/\p{M}/gu, '').length
+  const [big, mid] = /[\u3040-\u9fff\uac00-\ud7af]/.test(word) ? [3, 4] : [4, 6]
+  return n <= big ? 16 : n <= mid ? 14 : 12
+}
+
+/** 台鐵、高鐵的名稱：全名沒有比短框的字長（資料只有「台鐵」）就用短框的字，日文、簡體的寫法才會前後一致 */
+export const railFull = (system, word) => (system.length > word.length ? system : word)
+
+/**
+ * 選定的車站：左邊短框（word）與下方細條（strips）寫什麼。
+ *   短框：捷運、輕軌寫車站標示上的編號（BL12）；台鐵、高鐵的車站代碼（1000、TPE）旅客用不到，寫是哪一家（台鐵、高鐵、TRA、THSR）
+ *   細條：營運單位與路線（台北捷運・板南線），放不下時營運單位改寫代碼（TRTC・Bannan Line）；短框已經寫的（台鐵）不重複。
+ *     各種寫法從最完整的排起，畫面上用第一個放得下的
+ * @param {{ kind: string, word: string, system: string, code: string, lines: string[], id: string }} s
+ *   word 台鐵、高鐵的短字；system、code 營運單位的名稱與代碼；lines 路線名稱（還沒載入時是空的）
+ */
+export function railTag({ kind, word, system, code, lines, id }) {
+  const own = kind === 'tra' || kind === 'thsr'
+  const full = own ? railFull(system, word) : system
+  const all = lines.join(/[^\u0000-\u024f]/.test(lines[0]) ? '、' : ', ')
+  const [name, short] = full === all || (own && full === word) ? [] : [full, code]
+  const strips = all ? [[name, all], [short, all], [all], [short, lines[0]]].map((x) => x.filter(Boolean).join('・')) : [full]
+  return { word: own ? word : id, strips: [...new Set(strips)] }
+}
+
+const segmenter = globalThis.Intl?.Segmenter ? new Intl.Segmenter('zh-TW', { granularity: 'word' }) : null
+/**
+ * 站名可以換行的地方插進 \u200b；和原本一樣時回 null。
+ *   中文、日文只在詞與詞之間換行（台北車站／(忠孝)，不會斷成台北車／站(忠孝)），配合 word-break: keep-all；舊瀏覽器不會斷詞時照一般規則
+ *   英文的括號前面沒有空白時補上（Wanzihnei／(Dashun Dingshan)）
+ */
+export function phrase(name) {
+  if (!/[\u3040-\u30ff\u3400-\u9fff]/.test(name)) return /\S\(/.test(name) ? name.replace(/(\S)\(/g, '$1\u200b(') : null
+  if (!segmenter) return null
+  let out = ''
+  for (const { segment } of segmenter.segment(name)) out += (out && !/[(（「]$/.test(out) && !/^[)）」/／、・ー]/.test(segment) ? '\u200b' : '') + segment
+  return out
+}

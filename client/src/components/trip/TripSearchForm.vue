@@ -89,11 +89,14 @@ function pickMap({ code, text }) {
   display: grid;
   gap: 12px;
 }
-/* 對調鈕放在起點站牌的右側（終點那塊也留著同樣的空間） */
+/* 對調鈕壓在起點站牌的右下角，站名那排的右邊留給清除鈕；起點的細條讓出它的位置 */
+.tsf__ends > :first-child :deep(.tef__strip) {
+  padding-right: 52px;
+}
 .tsf__swap {
   position: absolute;
-  top: 27px;
-  right: 11px;
+  top: 51px;
+  right: 6px;
   z-index: 2;
   display: grid;
   place-items: center;

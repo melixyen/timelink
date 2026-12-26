@@ -1,11 +1,11 @@
 <script setup>
 /**
- * 首頁的起點或終點：一塊站牌，直接在上面打字。
- *   打字 → 下面列出符合的車站與站牌（名稱＋公司、路線或縣市），點一個就「鎖定」：站牌變黃底，查詢用的是它的代碼
+ * 首頁的起點或終點：一塊站牌，直接在上面打字。左邊是起點／終點與短框，中間到右邊整塊是站名（最多兩行，高度固定）。
+ *   打字 → 下面列出符合的車站與站牌（名稱＋公司、路線或縣市），點一個就「鎖定」：站牌變黃底、左邊出現短框（車站編號，或是哪一家），查詢用的是它的代碼
  *   沒有點、只打字 → 白底，查詢時由後端用文字比對；查完寫出實際用的是哪裡
  * 下排是其他選法，依選用的交通工具出現：車站清單、路網圖（鐵路）、地圖、目前位置
  */
-import { computed, ref, useId } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import RailwayMapPicker from '@/components/RailwayMapPicker.vue'
 import StationSelect from '@/components/StationSelect.vue'
@@ -18,7 +18,7 @@ import { usePublicLineStore } from '@/stores/publicLine'
 import { usePublicStationStore } from '@/stores/publicStation'
 import { hasMapsKey } from '@/utils/googleMaps'
 import { nameOf, textOn } from '@/utils/format'
-import { busKind, markColor, railKind } from '@/utils/stationMark'
+import { busKind, MARK_WORDS, markColor, phrase, railFull, railKind, railTag, tagColor, tagSize } from '@/utils/stationMark'
 import { busStationCode, geoCode, parseEnd } from '@/utils/tripEnd'
 
 const props = defineProps({
@@ -41,12 +41,14 @@ const bus = useBusStore()
 const listId = useId()
 const canMap = hasMapsKey()
 
-const found = useEndSearch(() => props.uses)
+const found = useEndSearch(() => props.uses, 8)
 const input = ref(null)
 const open = ref(false)
 const at = ref(-1)
 /** 正在打的字；沒有在打時顯示鎖定的名稱 */
 const typing = ref(null)
+/** 剛用鍵盤選好，還停在輸入框上：照選定的樣子顯示 */
+const settled = ref(false)
 const locating = ref(false)
 const message = ref('')
 const netOpen = ref(false)
@@ -58,33 +60,49 @@ const waiting = computed(() => end.value?.kind === 'rail' && !station.value && !
 const name = computed(() => (end.value?.kind === 'rail' ? (waiting.value ? '' : stations.stationName(end.value.uid)) : text.value || (code.value ? t('trip.point') : '')))
 const shown = computed(() => typing.value ?? name.value)
 
-const railSub = (s) => [info.systemName(s.System), (s.Lines || []).map((uid) => lines.lineName(uid)).join('、')].filter(Boolean).join('・')
-const railColor = (s) => (['tra', 'thsr'].includes(railKind(s.System)) ? markColor(railKind(s.System)) : lines.lineColor((s.Lines || [])[0]))
+const word = (kind) => t(MARK_WORDS[kind])
+/** 台鐵、高鐵看是哪一家；捷運、輕軌看路線的顏色與編號 */
+const byOperator = (s) => ['tra', 'thsr'].includes(railKind(s.System))
+const railColor = (s) => (byOperator(s) ? markColor(railKind(s.System)) : lines.lineColor((s.Lines || [])[0]))
+/** 候選的第二行：公司、路線、捷運與輕軌的編號；公司和路線同名（台灣高鐵）只寫一次 */
+function railSub(s) {
+  const system = info.systemName(s.System)
+  const line = (s.Lines || []).map((uid) => lines.lineName(uid)).join('、')
+  const parts = byOperator(s) ? [railFull(system, word(railKind(s.System))), line] : [system, line, s.StationID]
+  return [...new Set(parts)].filter(Boolean).join('・')
+}
 const busSub = (g) => [bus.scopeLabel(g.City || g.Scope), t(`trip.kind.${busKind(g.Scope)}`)].join('・')
 
-/** 站牌：徽章、下方細條的說明 */
+function railPlate(s) {
+  const kind = railKind(s.System)
+  const names = (s.Lines || []).map((uid) => nameOf(lines.lineMap.get(uid)?.LineName)).filter(Boolean)
+  const operator = { system: info.systemName(s.System), code: info.systemMap.get(s.System)?.Operator }
+  return { ...railTag({ kind, word: byOperator(s) ? word(kind) : '', ...operator, lines: names, id: s.StationID }), color: railColor(s) }
+}
+/** 鎖定的地方：左邊的短框（字或圖示）、下方細條的說明 */
 const plate = computed(() => {
   const e = end.value
-  if (e?.kind === 'rail' && station.value) return { badge: station.value.StationID, color: railColor(station.value), strip: railSub(station.value) }
+  if (e?.kind === 'rail' && station.value) return railPlate(station.value)
   if (e?.kind === 'stop' || e?.kind === 'station') {
     const scope = e.scope || e.stop.slice(0, 3)
     const kind = busKind(scope)
-    return { kind, strip: [t('trip.plate.stop'), scope === 'THB' ? t('trip.kind.intercity') : bus.scopeLabel(scope)].join('・') }
+    return { word: word(kind), color: tagColor(kind), strips: [[t('trip.plate.stop'), kind === 'city' && bus.scopeLabel(scope)].filter(Boolean).join('・')] }
   }
-  if (e?.kind === 'geo') return { icon: 'locate', strip: `${e.lat.toFixed(5)}, ${e.lon.toFixed(5)}` }
+  if (e?.kind === 'geo') return { icon: 'locate', color: tagColor('point'), strips: [`${e.lat.toFixed(5)}, ${e.lon.toFixed(5)}`] }
   return null
 })
-const strip = computed(() => {
-  if (plate.value) return plate.value.strip
-  if (!text.value.trim()) return ''
-  return props.used ? t('trip.lock.used', { name: props.used.name }) : t('trip.lock.text')
+/** 細條的字：有幾種寫法時從最完整的排起，用第一個放得下的（strip，由 fitStrip 決定） */
+const strips = computed(() => {
+  if (plate.value) return plate.value.strips
+  if (!text.value.trim()) return ['']
+  return [props.used ? t('trip.lock.used', { name: props.used.name }) : t('trip.lock.text')]
 })
+const strip = ref('')
 /** 查完可以直接鎖定實際用的那個地方 */
 const canFix = computed(() => !code.value && !!props.used && !!parseEnd(props.used.code))
 
 const options = computed(() => {
-  const q = (typing.value || '').trim()
-  if (!q) return []
+  if (typing.value === null || !found.asked.value) return []
   return [
     ...found.rail.value.map((s) => ({ key: s.StationUID, kind: railKind(s.System), color: railColor(s), name: nameOf(s.StationName), sub: railSub(s), code: s.StationUID })),
     ...found.stops.value.slice(0, 8).map((g) => ({ key: busStationCode(g), kind: busKind(g.Scope), name: busName(g.StationName), sub: `${busSub(g)}・${t('bus.stopCount', { n: g.StopUIDs.length })}`, code: busStationCode(g) })),
@@ -102,6 +120,7 @@ function close() {
   open.value = false
   at.value = -1
   typing.value = null
+  settled.value = false
   found.stop()
 }
 function clear() {
@@ -118,14 +137,14 @@ function onFocus(e) {
 function onInput(e) {
   const v = e.target.value
   typing.value = v
+  settled.value = false
   // 改了字就不再是原本鎖定的那一站
   code.value = ''
   text.value = v
   message.value = ''
   open.value = true
   at.value = -1
-  if (v.trim()) found.search(v)
-  else found.clear()
+  found.search(v)
 }
 function onKey(e) {
   if (e.isComposing) return
@@ -137,9 +156,16 @@ function onKey(e) {
   } else if (e.key === 'Enter' && open.value && at.value >= 0) {
     e.preventDefault()
     pick(options.value[at.value])
+    settled.value = true
+    nextTick(() => input.value?.select())
   } else if (e.key === 'Escape' && open.value) close()
 }
 const pick = (o) => lock(o.code, o.name)
+/** 用點的：選完就收起手機鍵盤 */
+function tap(o) {
+  pick(o)
+  input.value?.blur()
+}
 
 function useHere() {
   if (!navigator.geolocation) {
@@ -165,44 +191,89 @@ function useHere() {
   )
 }
 const locked = computed(() => !!code.value)
+
+/** 站名的排法：一行放得下就一行，不然兩行，字從大試到小（[最大, 最小] px）；三行以上只留給窄欄裡特別長的英文站名，高度都一樣 */
+const ROWS = [[21, 17], [17, 12.5], [12.5, 11.5], [11.5, 11]]
+const ruler = ref(null)
+const face = ref(null)
+const words = computed(() => phrase(shown.value))
+const bar = ref(null)
+const pen = document.createElement('canvas').getContext('2d')
+function fitStrip() {
+  const all = strips.value
+  if (all.length < 2 || !bar.value) return (strip.value = all[0])
+  const css = getComputedStyle(bar.value)
+  pen.font = `${css.fontWeight} ${css.fontSize} ${css.fontFamily}`
+  const room = bar.value.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight)
+  strip.value = all.find((x) => pen.measureText(x).width <= room) || all.at(-1)
+}
+/** 一行放不放得下，用看不見的那一份（ruler，單行、最大的字）的寬度算；兩行以上直接排排看 */
+function fit() {
+  fitStrip()
+  const el = face.value
+  const width = el?.clientWidth
+  if (!width) return
+  const box = el.parentElement
+  const set = (rows, px) => {
+    box.style.setProperty('--rows', rows)
+    box.style.setProperty('--fs', `${px}px`)
+    el.classList.toggle('is-small', rows > 1)
+    return rows === 1 || (el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= width)
+  }
+  const one = Math.min(ROWS[0][0], (ROWS[0][0] * width) / ruler.value.offsetWidth)
+  if (one >= ROWS[0][1]) return set(1, one)
+  for (const rows of [2, 3, 4]) for (let px = ROWS[rows - 1][0]; px >= ROWS[rows - 1][1]; px -= 0.5) if (set(rows, px)) return
+}
+watch([shown, strips], fit, { flush: 'post' })
+let watcher = null
+onMounted(() => {
+  watcher = new ResizeObserver(fit)
+  watcher.observe(ruler.value)
+  watcher.observe(face.value.parentElement)
+})
+onBeforeUnmount(() => watcher.disconnect())
 </script>
 
 <template>
-  <div class="tef" :class="{ 'is-locked': locked, 'is-open': open }">
+  <div class="tef" :class="{ 'is-locked': locked, 'is-open': open, 'is-settled': settled }">
     <div class="tef__plate">
-      <label class="tef__k" :for="`${listId}-in`">{{ label }}<span v-if="locked" class="tef__lock">{{ t('trip.lock.on') }}</span></label>
-      <div class="tef__main">
-        <span v-if="waiting" class="v3-nb is-skel" aria-hidden="true"></span>
-        <span v-else-if="plate?.badge" class="v3-nb bc" :style="{ borderColor: plate.color }">{{ plate.badge }}</span>
-        <StationMark v-else-if="plate?.kind" :kind="plate.kind" :size="26" />
-        <V3Icon v-else-if="plate?.icon" :name="plate.icon" :size="22" class="tef__ic" />
-        <input
-          :id="`${listId}-in`"
-          ref="input"
-          type="text"
-          role="combobox"
-          autocomplete="off"
-          spellcheck="false"
-          enterkeyhint="search"
-          :value="shown"
-          :placeholder="waiting ? '…' : t(uses.bus ? 'trip.ph' : 'station.placeholder')"
-          :aria-expanded="open && options.length ? 'true' : 'false'"
-          :aria-controls="`${listId}-list`"
-          :aria-activedescendant="at >= 0 ? `${listId}-${at}` : undefined"
-          :aria-describedby="strip ? `${listId}-strip` : undefined"
-          @input="onInput"
-          @focus="onFocus"
-          @blur="close"
-          @keydown="onKey"
-        />
+      <div class="tef__top">
+        <label class="tef__k" :for="`${listId}-in`">
+          {{ label }}<span v-if="locked" class="v3-sr">{{ t('trip.lock.on') }}</span>
+          <span v-if="waiting" class="tef__tag v3-nb is-skel" aria-hidden="true"></span>
+          <b v-else-if="plate" class="tef__tag" :style="{ background: plate.color, color: textOn(plate.color), fontSize: `${tagSize(plate.word || '')}px` }"><V3Icon v-if="plate.icon" :name="plate.icon" :size="19" /><template v-else>{{ plate.word }}</template></b>
+        </label>
+        <span class="tef__in">
+          <span ref="ruler" class="tef__ruler" aria-hidden="true">{{ shown }}</span>
+          <span ref="face" class="tef__name" :class="{ 'is-words': words }" aria-hidden="true">{{ words || shown }}</span>
+          <input
+            :id="`${listId}-in`"
+            ref="input"
+            type="text"
+            role="combobox"
+            autocomplete="off"
+            spellcheck="false"
+            enterkeyhint="search"
+            :value="shown"
+            :placeholder="waiting ? '…' : t(uses.bus ? 'trip.phAll' : 'trip.phRail')"
+            :aria-expanded="open && options.length ? 'true' : 'false'"
+            :aria-controls="`${listId}-list`"
+            :aria-activedescendant="at >= 0 ? `${listId}-${at}` : undefined"
+            :aria-describedby="strip ? `${listId}-strip` : undefined"
+            @input="onInput"
+            @focus="onFocus"
+            @blur="close"
+            @keydown="onKey"
+          />
+        </span>
         <button v-if="shown" type="button" class="tef__x" :aria-label="t('trip.clear', { name: label })" :title="t('trip.clear', { name: label })" @click="clear"><V3Icon name="close" :size="14" /></button>
       </div>
       <button v-if="canFix" :id="`${listId}-strip`" type="button" class="tef__strip is-text is-fix" @click="lock(used.code, used.name)"><span>{{ strip }}</span><b>{{ t('trip.lock.fix') }}</b></button>
-      <div v-else :id="`${listId}-strip`" class="tef__strip" :class="{ 'is-text': !locked }">{{ strip || '\u00a0' }}</div>
+      <div v-else :id="`${listId}-strip`" ref="bar" class="tef__strip" :class="{ 'is-text': !locked }">{{ strip || '\u00a0' }}</div>
     </div>
     <div class="tef__drop">
-      <ul v-show="open && (typing || '').trim()" :id="`${listId}-list`" class="tef__list" role="listbox" :aria-label="label" @mousedown.prevent>
-        <li v-for="(o, i) in options" :id="`${listId}-${i}`" :key="o.key" role="option" :aria-selected="i === at ? 'true' : 'false'" :class="{ 'is-on': i === at }" @click="pick(o)">
+      <ul v-show="open && found.asked.value" :id="`${listId}-list`" class="tef__list" role="listbox" :aria-label="label" @mousedown.prevent>
+        <li v-for="(o, i) in options" :id="`${listId}-${i}`" :key="o.key" role="option" :aria-selected="i === at ? 'true' : 'false'" :class="{ 'is-on': i === at }" @click="tap(o)">
           <StationMark :kind="o.kind" :color="o.color" /><b>{{ o.name }}</b><small>{{ o.sub }}</small>
         </li>
         <li v-if="found.searching.value" class="tef__more" role="presentation">{{ t('common.loading') }}</li>
@@ -248,56 +319,127 @@ const locked = computed(() => !!code.value)
 .tef__plate:focus-within {
   box-shadow: 0 0 0 2px var(--v3-blue), 0 6px 14px rgba(15, 82, 173, 0.12);
 }
+/* 左欄同寬：起點、終點兩塊的站名對齊在同一條線上 */
+.tef__top {
+  --tag: 60px;
+  display: grid;
+  grid-template-columns: minmax(var(--tag), auto) minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 8px;
+  height: 64px;
+  padding: 0 6px 0 12px;
+}
+.tef__top:lang(ja) {
+  --tag: 66px;
+}
+.tef__top:lang(ko) {
+  --tag: 62px;
+}
 .tef__k {
   display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 56px 0 14px;
-  font-size: 11px;
-  color: var(--v3-text-3);
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  align-self: stretch;
+  color: var(--v3-text-2);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
 }
 .tef.is-locked .tef__k {
   color: #6d5200;
+  font-size: 11px;
 }
-.tef__lock {
-  padding: 0 6px;
-  border-radius: 999px;
-  background: var(--v3-yellow);
-  color: var(--v3-navy);
-  font-size: 10px;
+/* 短框：路線或代表色的底；長的字排成兩排 */
+.tef__tag {
+  display: grid;
+  place-items: center;
+  width: min-content;
+  min-width: var(--tag);
+  height: 30px;
+  padding: 0 3px;
+  border-radius: 7px;
+  box-shadow: 0 0 0 1px rgba(19, 40, 74, 0.22);
   font-weight: 800;
-  line-height: 1.6;
+  line-height: 1.12;
+  text-align: center;
+  white-space: normal;
+  word-break: keep-all;
 }
-.tef__main {
-  display: flex;
+.tef__tag.is-skel {
+  border: 0;
+  background: #f3e3ad;
+}
+.tef__in {
+  position: relative;
+  display: grid;
   align-items: center;
-  gap: 8px;
-  padding: 0 60px 4px 14px;
+  align-self: stretch;
+  margin: 0 -2px;
+  padding: 0 2px;
+  overflow: hidden;
+  container-type: inline-size;
+  font-size: 21px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
 }
-.tef__ic {
-  flex: none;
-  color: var(--v3-blue-dk);
+.tef__ruler {
+  position: absolute;
+  width: max-content;
+  padding-right: 2px;
+  white-space: pre;
+  visibility: hidden;
 }
-.tef__main input {
-  flex: 1;
-  min-width: 0;
-  height: 40px;
-  padding: 0;
+.tef__name {
+  width: 100%;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--rows, 1);
+  overflow: hidden;
+  font-size: var(--fs, 21px);
+  letter-spacing: 0;
+  line-height: 1.2;
+  text-wrap: balance;
+}
+.tef__name.is-small {
+  font-weight: 800;
+}
+.tef__name.is-words {
+  word-break: keep-all;
+}
+/* 平常看到的是上面那一份（輸入框不能換行）；點進去、還沒填時才看到輸入框自己的字。字不小於 16px：iPhone 點進去不會自動放大畫面 */
+.tef__in input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  padding: 0 2px;
   border: 0;
   outline: 0;
   background: none;
   color: var(--v3-text);
   font: inherit;
-  font-size: 21px;
-  font-weight: 900;
-  letter-spacing: 0.03em;
+  font-size: max(16px, var(--fs, 21px));
+  letter-spacing: 0;
   text-overflow: ellipsis;
 }
-.tef__main input::placeholder {
+.tef__in input:not(:focus):not(:placeholder-shown),
+.tef.is-settled .tef__in input {
+  opacity: 0;
+}
+.tef:not(.is-settled) .tef__in:focus-within .tef__name {
+  visibility: hidden;
+}
+.tef__in input::placeholder {
   color: #7b889a;
-  font-size: 16px;
+  font-size: 14px;
+  font-size: clamp(12px, 8.5cqw, 16px);
   font-weight: 600;
-  letter-spacing: 0;
+}
+.tef__in:lang(zh) input::placeholder,
+.tef__in:lang(ja) input::placeholder,
+.tef__in:lang(ko) input::placeholder {
+  font-size: 16px;
 }
 .tef__x {
   flex: none;
@@ -312,7 +454,7 @@ const locked = computed(() => !!code.value)
   cursor: pointer;
 }
 .tef__strip {
-  padding: 3px 14px;
+  padding: 3px 12px;
   background: var(--v3-blue-dk);
   color: #fff;
   font-size: 11px;

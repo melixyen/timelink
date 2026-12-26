@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { createSaved } from '@/composables/useSavedRoutes'
 import { BUS_COLOR, busLegColor, busLineColor, isBusLeg } from '@/utils/busLeg'
 import { busLine, parseRouteCode } from '@/utils/routeCode'
-import { busStationCode, geoCode, isRailEnd, parseEnd, parseUse, stationsNear, useText } from '@/utils/tripEnd'
+import { busStationCode, geoCode, isRailEnd, parseEnd, parseUse, searchable, stationsNear, useText } from '@/utils/tripEnd'
 
 test('起訖代碼：和後端 trips.php 的 appTripsEndCode 同樣的規則', () => {
   assert.deepEqual(parseEnd('TRA-1000'), { kind: 'rail', uid: 'TRA-1000' })
@@ -64,4 +64,10 @@ test('常用路線：有代碼的比代碼，只有文字的比文字', () => {
   assert.deepEqual(s.recentOnly.value, [{ from: 'TRA-1000', to: 'TRA-3300' }])
   s.toggleFav(a)
   assert.equal(s.favs.value.length, 0)
+})
+
+test('打字的候選：中文一個字、英文數字兩個字開始找；還沒選字的注音不算', () => {
+  assert.deepEqual(['板', 'ta', 'G5', ' 台北 '].map(searchable), ['板', 'ta', 'G5', '台北'])
+  assert.deepEqual(['', ' ', 't', '1', 'ㄅㄢ'].map(searchable), ['', '', '', '', ''])
+  assert.equal(searchable('板ㄑㄧㄠ'), '板')
 })
