@@ -1,7 +1,7 @@
 /** 起訖站牌：短框與下方細條寫什麼（utils/stationMark.js）。不連網路 */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { phrase, railFull, railTag, tagColor, tagSize } from '@/utils/stationMark'
+import { otherName, phrase, railFull, railTag, signCode, tagColor, tagSize } from '@/utils/stationMark'
 
 const tag = (kind, word, system, lines, id, code) => railTag({ kind, word, system, code, lines, id })
 
@@ -50,4 +50,11 @@ test('台鐵、高鐵的名稱：全名沒有多說什麼就用短框的字', ()
   assert.equal(railFull('高鐵', '高铁'), '高铁')
   assert.equal(railFull('Taiwan Railway', 'TRA'), 'Taiwan Railway')
   assert.equal(railFull('台湾高速鉄道', '高鉄'), '台湾高速鉄道')
+})
+
+test('車站清單：編號只寫車站標示上看得到的；站名後面是另一種寫法，一樣的不重複', () => {
+  assert.deepEqual([['TRTC', 'BL12'], ['KLRT', 'C1'], ['TRA', '1000'], ['THSR', '1000']].map(([System, StationID]) => signCode({ System, StationID })), ['BL12', 'C1', '', ''])
+  const name = { Zh_tw: '臺北車站', En: 'Taipei Main Station', Ja: '台北駅' }
+  assert.deepEqual([name.Zh_tw, name.Ja, name.En].map((main) => otherName(name, main)), ['Taipei Main Station', 'Taipei Main Station', '台北車站'])
+  assert.deepEqual([otherName({ Zh_tw: 'T1', En: 'T1' }, 'T1'), otherName({ Zh_tw: '南港' }, '南港'), otherName(undefined, '')], ['', '', ''])
 })

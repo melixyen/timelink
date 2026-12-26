@@ -260,7 +260,8 @@ client/
 │  ├─ components/
 │  │  ├─ ai/               AssistantDock（可拖動的圓球與視窗）、AssistantChat（對話）、useDrag
 │  │  ├─ HomeHero.vue      首頁主視覺（標題、支援的營運單位、發車看板時鐘、說明連結）
-│  │  ├─ StationSelect.vue 可搜尋的車站下拉選單
+│  │  ├─ StationSelect.vue 可搜尋的車站下拉選單（軌道運輸）；裡面的清單是 StationList.vue，首頁的選站視窗也用
+│  │  ├─ RailwayMap.vue    路網圖選站（圖＋操作列），首頁的選站視窗也用；RailwayMapPicker.vue 是包成整頁視窗的
 │  │  ├─ JourneyCard.vue   組合結果卡片（區段／時刻／車站／資訊／路線；票價合計與每張票的票價）
 │  │  ├─ ResultOverview.vue 結果總覽：頁籤切換路由圖表／路徑清單，底下共用快速排序
 │  │  ├─ JourneyDiagram.vue 路由圖表（每個組合一欄 SVG 直向路線圖，點了捲到該組合的卡片）
@@ -288,7 +289,10 @@ client/
   - 站名占中間到右邊，一行放不下就排兩行、縮小字，高度固定（`TripEndField` 的 `fit()`）。輸入框不能換行，所以平常顯示的是另一份文字，點進去才看到輸入框。
     清除鈕貼著右邊，對調鈕壓在起點站牌的右下角，那塊的細條讓出位置
   - 打字的候選（`composables/useEndSearch.js`）：中文一個字、英文數字兩個字開始找；車站先列本地找到的，再補後端模糊比對的（拼音、簡體），站牌問後端
-  - 地圖選站（`TripMapPicker`）：點一個位置，列出方圓 400 公尺內的車站（本地算距離）與站位（`public_bus_stop/nearby`），形狀與顏色見 `utils/stationMark.js`
+  - 不打字的選法是起訖下面一排按鈕：車站、地圖、目前位置（只選公車時沒有車站）。兩個視窗放在 `TripHomeView`、起訖共用：平板轉向時表單會換位置重建，視窗不能跟著關掉
+    - 車站（`StationPicker`）：路線清單（`StationList`）與路網圖（`RailwayMap`）是同一個視窗的兩種挑法。寬度不到 1024 用分頁切換、記住上次用的（localStorage `timelink.stationPicker`），以上兩邊並排。
+      兩邊連動：清單選了路線，圖移到那條線；圖上點了車站，清單換到那條線、停在那一站。清單點一下就選好，圖上點了要再按確定
+    - 地圖（`TripMapPicker`）：點一個位置，列出方圓 400 公尺內的車站（本地算距離）與站位（`public_bus_stop/nearby`），形狀與顏色見 `utils/stationMark.js`
   - 網址：和軌道運輸相同（`a b m w time by startTime endTime r noe noh card train`），多了 `ta`、`tb`（文字或名稱）、`use`（只用一種時）、`rad`（站牌範圍）、`mt`（最多轉乘）
   - 公車段是 `Mode: 'bus'` 的搭乘段（`utils/busLeg.js`）：路由圖表、路徑條、時間軸、選擇路由共用原本的元件，標誌寫路線號碼；時刻前面標「約」；
     時間軸多營運時段、可以搭的其他路線與路線頁連結；第三層是站牌列表（`TripBusStops`），網址 `train=leg<段號>`

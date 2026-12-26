@@ -542,8 +542,10 @@ onMounted(async () => {
 // 直接改網址列（hash 參數）也會重新查詢：自己 syncUrl 寫入的不算、card／train 不算，外面改的才動
 watch(
   () => route.query,
-  () => {
-    if (queriesEqual(route.query, formQuery())) return
+  (q, old) => {
+    // 網址一字不差：是對話視窗多記、退掉的那一筆（useBackClose），表單上改了還沒查的條件不能被蓋掉
+    if (JSON.stringify(q) === JSON.stringify(old)) return
+    if (queriesEqual(q, formQuery())) return
     applyQuery()
   },
 )

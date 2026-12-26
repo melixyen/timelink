@@ -780,6 +780,8 @@
   "trip.lock.fix": "確定",
   "trip.lock.none": "一致する駅・停留所はありません",
   "trip.net": "路線図",
+  "trip.pick.line": "路線一覧",
+  "trip.pick.search": "駅名を検索",
   "trip.map.open": "地図",
   "trip.map.title.from": "地図で出発地を選ぶ",
   "trip.map.title.to": "地図で目的地を選ぶ",

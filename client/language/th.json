@@ -780,6 +780,8 @@
   "trip.lock.fix": "ใช้ที่นี่",
   "trip.lock.none": "ไม่พบสถานีหรือป้ายที่ตรงกัน",
   "trip.net": "ผังเส้นทาง",
+  "trip.pick.line": "ตามสาย",
+  "trip.pick.search": "ค้นหาสถานี",
   "trip.map.open": "แผนที่",
   "trip.map.title.from": "เลือกต้นทางบนแผนที่",
   "trip.map.title.to": "เลือกปลายทางบนแผนที่",

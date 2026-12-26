@@ -1,10 +1,10 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { usePublicStationStore } from '@/stores/publicStation'
 import { usePublicInfoStore } from '@/stores/publicInfo'
 import { usePublicLineStore } from '@/stores/publicLine'
-import { config } from '@/config'
+import { useStationSearch } from '@/composables/useStationSearch'
 import { nameOf } from '@/utils/format'
 import { TRAIN_SYSTEMS } from '@/utils/stationTimetable'
 
@@ -14,18 +14,8 @@ const infoStore = usePublicInfoStore()
 const lineStore = usePublicLineStore()
 const keyword = ref('')
 
-const local = computed(() =>
-  keyword.value.trim() ? stationStore.searchLocal(keyword.value, 500) : stationStore.stations,
-)
-
-const remoteExtra = computed(() => {
-  const kw = keyword.value.trim()
-  if (!kw) return []
-  const seen = new Set(local.value.map((s) => s.StationUID))
-  return stationStore.remoteResults.filter((s) => !seen.has(s.StationUID))
-})
-
-const rows = computed(() => [...local.value, ...remoteExtra.value])
+const matches = useStationSearch(keyword, 500)
+const rows = computed(() => (keyword.value.trim() ? matches.value : stationStore.stations))
 
 const columns = computed(() => [
   { key: 'name', label: t('stations.col.name'), class: 'strong' },
@@ -48,19 +38,6 @@ function stationLink(row) {
 }
 
 const lineUid = (line) => (typeof line === 'string' ? line : line.LineUID)
-
-let timer = null
-watch(keyword, (val) => {
-  clearTimeout(timer)
-  const kw = val.trim()
-  if (!kw) {
-    stationStore.remoteResults = []
-    return
-  }
-  timer = setTimeout(() => {
-    if (stationStore.searchLocal(kw, 1).length === 0) stationStore.searchRemote(kw, config.stationSearchLimit)
-  }, 350)
-})
 
 onMounted(() => {
   stationStore.ensureLoaded().catch(() => {})

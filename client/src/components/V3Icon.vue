@@ -56,6 +56,7 @@ defineProps({
       <circle cx="12" cy="12" r="9" />
       <path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.7M12 17h.01" />
     </template>
+    <path v-else-if="name === 'list'" stroke-width="2.4" d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" />
     <path v-else-if="name === 'filter'" stroke-width="2.6" d="M4 6h16M7 12h10M10 18h4" />
     <path v-else-if="name === 'edit'" stroke-width="2.4" d="M4 20h4L19 9l-4-4L4 16z" />
     <path v-else-if="name === 'back' || name === 'chevl'" stroke-width="2.4" d="m15 5-7 7 7 7" />

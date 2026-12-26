@@ -43,6 +43,16 @@ export function tagSize(word) {
   return n <= big ? 16 : n <= mid ? 14 : 12
 }
 
+/** 台鐵、高鐵看是哪一家；捷運、輕軌看路線與編號 */
+export const byOperator = (s) => ['tra', 'thsr'].includes(railKind(s.System))
+/** 車站標示上看得到的編號：捷運、輕軌才有；台鐵、高鐵的車站代碼（1000、TPE）旅客用不到，不寫 */
+export const signCode = (s) => (byOperator(s) ? '' : s.StationID || '')
+/** 對照車站標示用的另一種寫法：站名（main）寫英文時是中文，其他是英文；兩個一樣時不寫 */
+export function otherName(name, main) {
+  const other = main === name?.En ? name?.Zh_tw?.replace(/臺/g, '台') : name?.En
+  return other && other !== main ? other : ''
+}
+
 /** 台鐵、高鐵的名稱：全名沒有比短框的字長（資料只有「台鐵」）就用短框的字，日文、簡體的寫法才會前後一致 */
 export const railFull = (system, word) => (system.length > word.length ? system : word)
 

@@ -3,12 +3,10 @@
  * 首頁的起點或終點：一塊站牌，直接在上面打字。左邊是起點／終點與短框，中間到右邊整塊是站名（最多兩行，高度固定）。
  *   打字 → 下面列出符合的車站與站牌（名稱＋公司、路線或縣市），點一個就「鎖定」：站牌變黃底、左邊出現短框（車站編號，或是哪一家），查詢用的是它的代碼
  *   沒有點、只打字 → 白底，查詢時由後端用文字比對；查完寫出實際用的是哪裡
- * 下排是其他選法，依選用的交通工具出現：車站清單、路網圖（鐵路）、地圖、目前位置
+ * 下排是不打字的選法，一排放得下：車站（鐵路；路線清單與路網圖都在裡面，見 StationPicker）、地圖、目前位置
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import RailwayMapPicker from '@/components/RailwayMapPicker.vue'
-import StationSelect from '@/components/StationSelect.vue'
 import StationMark from '@/components/trip/StationMark.vue'
 import V3Icon from '@/components/V3Icon.vue'
 import { useEndSearch } from '@/composables/useEndSearch'
@@ -18,7 +16,7 @@ import { usePublicLineStore } from '@/stores/publicLine'
 import { usePublicStationStore } from '@/stores/publicStation'
 import { hasMapsKey } from '@/utils/googleMaps'
 import { nameOf, textOn } from '@/utils/format'
-import { busKind, MARK_WORDS, markColor, phrase, railFull, railKind, railTag, tagColor, tagSize } from '@/utils/stationMark'
+import { busKind, byOperator, MARK_WORDS, markColor, phrase, railFull, railKind, railTag, signCode, tagColor, tagSize } from '@/utils/stationMark'
 import { busStationCode, geoCode, parseEnd } from '@/utils/tripEnd'
 
 const props = defineProps({
@@ -31,7 +29,8 @@ const props = defineProps({
 /** 代碼（空字串＝沒有鎖定）與名稱或打的字 */
 const code = defineModel('code', { type: String, default: '' })
 const text = defineModel('text', { type: String, default: '' })
-const emit = defineEmits(['map'])
+/** 打開選站的視窗（起點、終點共用，在 TripHomeView） */
+const emit = defineEmits(['stations', 'map'])
 
 const { t } = useI18n()
 const info = usePublicInfoStore()
@@ -51,7 +50,6 @@ const typing = ref(null)
 const settled = ref(false)
 const locating = ref(false)
 const message = ref('')
-const netOpen = ref(false)
 
 const end = computed(() => parseEnd(code.value))
 const station = computed(() => (end.value?.kind === 'rail' ? stations.stationMap.get(end.value.uid) : null))
@@ -61,14 +59,12 @@ const name = computed(() => (end.value?.kind === 'rail' ? (waiting.value ? '' : 
 const shown = computed(() => typing.value ?? name.value)
 
 const word = (kind) => t(MARK_WORDS[kind])
-/** 台鐵、高鐵看是哪一家；捷運、輕軌看路線的顏色與編號 */
-const byOperator = (s) => ['tra', 'thsr'].includes(railKind(s.System))
 const railColor = (s) => (byOperator(s) ? markColor(railKind(s.System)) : lines.lineColor((s.Lines || [])[0]))
 /** 候選的第二行：公司、路線、捷運與輕軌的編號；公司和路線同名（台灣高鐵）只寫一次 */
 function railSub(s) {
   const system = info.systemName(s.System)
   const line = (s.Lines || []).map((uid) => lines.lineName(uid)).join('、')
-  const parts = byOperator(s) ? [railFull(system, word(railKind(s.System))), line] : [system, line, s.StationID]
+  const parts = [byOperator(s) ? railFull(system, word(railKind(s.System))) : system, line, signCode(s)]
   return [...new Set(parts)].filter(Boolean).join('・')
 }
 const busSub = (g) => [bus.scopeLabel(g.City || g.Scope), t(`trip.kind.${busKind(g.Scope)}`)].join('・')
@@ -191,6 +187,11 @@ function useHere() {
   )
 }
 const locked = computed(() => !!code.value)
+// 從別處換了（用視窗選好、按了對調）：前一次的訊息和打到一半的字都收掉
+watch([code, text], () => {
+  message.value = ''
+  if (typing.value !== null && (code.value || text.value !== typing.value)) close()
+})
 
 /** 站名的排法：一行放得下就一行，不然兩行，字從大試到小（[最大, 最小] px）；三行以上只留給窄欄裡特別長的英文站名，高度都一樣 */
 const ROWS = [[21, 17], [17, 12.5], [12.5, 11.5], [11.5, 11]]
@@ -282,19 +283,11 @@ onBeforeUnmount(() => watcher.disconnect())
     </div>
 
     <div class="tef__by">
-      <template v-if="uses.rail">
-        <StationSelect :model-value="end?.kind === 'rail' ? code : ''" class="tef__pick" @update:model-value="lock($event)">
-          <template #trigger="{ toggle, open: on }">
-            <button type="button" class="tef__btn" :class="{ 'is-on': on }" @click="toggle"><V3Icon name="station" :size="15" />{{ t('nav.stations') }}</button>
-          </template>
-        </StationSelect>
-        <button type="button" class="tef__btn" @click="netOpen = true"><V3Icon name="line" :size="15" />{{ t('trip.net') }}</button>
-      </template>
+      <button v-if="uses.rail" type="button" class="tef__btn" @click="emit('stations')"><V3Icon name="station" :size="15" />{{ t('nav.stations') }}</button>
       <button v-if="canMap" type="button" class="tef__btn" @click="emit('map')"><V3Icon name="map" :size="15" />{{ t('trip.map.open') }}</button>
       <button type="button" class="tef__btn" :disabled="locating" @click="useHere"><V3Icon name="locate" :size="15" />{{ locating ? t('bus.board.locating') : t('bus.od.here') }}</button>
     </div>
     <p v-if="message" class="tef__msg" role="alert">{{ message }}</p>
-    <RailwayMapPicker v-if="uses.rail" v-model="netOpen" :selected="end?.kind === 'rail' ? code : ''" @confirm="lock($event)" />
   </div>
 </template>
 
@@ -545,23 +538,21 @@ onBeforeUnmount(() => watcher.disconnect())
   color: var(--v3-text-3);
   cursor: default;
 }
+/* 一排排滿，寬度照字的長短分：九種語言在最窄的 296px 都放得下 */
 .tef__by {
   display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
+  gap: 6px;
   margin-top: 7px;
-}
-.tef__pick {
-  width: auto;
 }
 .tef__btn {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   justify-content: center;
-  flex: 0 1 auto;
+  flex: 1 1 auto;
+  min-width: 0;
   min-height: 34px;
-  padding: 4px 9px;
+  padding: 4px;
   border: 1px solid var(--v3-line);
   border-radius: 999px;
   background: #fff;
@@ -569,10 +560,10 @@ onBeforeUnmount(() => watcher.disconnect())
   font: inherit;
   font-size: 13px;
   font-weight: 700;
+  white-space: nowrap;
   cursor: pointer;
 }
-.tef__btn:hover,
-.tef__btn.is-on {
+.tef__btn:hover {
   border-color: var(--v3-blue);
 }
 .tef__btn:disabled {
@@ -588,14 +579,6 @@ onBeforeUnmount(() => watcher.disconnect())
   margin: 6px 2px 0;
   font-size: 13px;
   color: #b3261e;
-}
-/* 桌機左欄窄：四個選法排得進一行 */
-@media (min-width: 1024px) {
-  .tef__btn {
-    padding: 4px 7px;
-    gap: 3px;
-    font-size: 12px;
-  }
 }
 @media (pointer: coarse) {
   .tef__btn {

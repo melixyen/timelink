@@ -3,20 +3,17 @@
  * 首頁的查詢表單：選用交通工具 → 起點、終點 → 日子與時刻（SearchBoard）→ 進階條件（SearchAdvanced）→「尋找」。
  * 日子、時刻、模式、排序、不搭的列車和軌道運輸的表單是同樣的元件；選站的方法與條件跟著選用的交通工具出現
  */
-import { computed, ref } from 'vue'
+import { computed, inject } from 'vue'
 import { useI18n } from 'vue-i18n'
 import SearchAdvanced from '@/components/SearchAdvanced.vue'
 import SearchBoard from '@/components/SearchBoard.vue'
 import TransportToggle from '@/components/trip/TransportToggle.vue'
 import TripEndField from '@/components/trip/TripEndField.vue'
-import TripMapPicker from '@/components/trip/TripMapPicker.vue'
 import TripOptions from '@/components/trip/TripOptions.vue'
 import V3Icon from '@/components/V3Icon.vue'
-import { useBackClose } from '@/composables/useBackClose'
 import { busName } from '@/stores/bus'
 import { hasTransport } from '@/stores/transports'
 import { usesOf, useTripSearchStore } from '@/stores/tripSearch'
-import { hasMapsKey } from '@/utils/googleMaps'
 import { useText } from '@/utils/tripEnd'
 
 defineProps({
@@ -47,26 +44,16 @@ function usedEnd(side) {
   return !form[side] && x && search.asked?.[`${side}Text`] === form[`${side}Text`] ? { code: x.StationUID, name: busName(x.StationName) } : null
 }
 
-/* 地圖選站：起點、終點共用一個；手機按上一頁先關地圖 */
-const mapSide = ref('from')
-const mapOpen = ref(false)
-useBackClose(mapOpen)
-function openMap(side) {
-  mapSide.value = side
-  mapOpen.value = true
-}
-function pickMap({ code, text }) {
-  form[mapSide.value] = code
-  form[`${mapSide.value}Text`] = text
-}
+/** 打開選站的視窗：browse('from'|'to', 'stations'|'map')，視窗在頁面上（TripHomeView） */
+const browse = inject('browseStations')
 </script>
 
 <template>
   <form class="v3-form tsf" :class="`is-${variant}`" @submit.prevent="emit('submit')">
     <TransportToggle v-if="items.length > 1" v-model="uses" :items="items" />
     <div class="tsf__ends">
-      <TripEndField v-model:code="form.from" v-model:text="form.fromText" :label="t('trip.from')" :uses="uses" :used="usedEnd('from')" @map="openMap('from')" />
-      <TripEndField v-model:code="form.to" v-model:text="form.toText" :label="t('trip.to')" :uses="uses" :used="usedEnd('to')" @map="openMap('to')" />
+      <TripEndField v-model:code="form.from" v-model:text="form.fromText" :label="t('trip.from')" :uses="uses" :used="usedEnd('from')" @stations="browse('from', 'stations')" @map="browse('from', 'map')" />
+      <TripEndField v-model:code="form.to" v-model:text="form.toText" :label="t('trip.to')" :uses="uses" :used="usedEnd('to')" @stations="browse('to', 'stations')" @map="browse('to', 'map')" />
       <button type="button" class="tsf__swap" :aria-label="t('search.exchange')" :title="t('search.exchange')" @click="exchange"><V3Icon name="swap" :size="18" /></button>
     </div>
     <SearchBoard :search="search" short />
@@ -79,7 +66,6 @@ function pickMap({ code, text }) {
     </button>
     <div v-if="search.error" class="v3-form__error" role="alert">{{ search.error }}</div>
     <router-link v-if="variant === 'panel'" to="/about" class="v3-form__help">{{ t('hero.help') }}</router-link>
-    <TripMapPicker v-if="hasMapsKey()" v-model="mapOpen" :title="t(`trip.map.title.${mapSide}`)" :uses="uses" :code="form[mapSide]" @pick="pickMap" />
   </form>
 </template>
 

@@ -780,6 +780,8 @@
   "trip.lock.fix": "選定",
   "trip.lock.none": "沒有符合的車站或站牌",
   "trip.net": "路網圖",
+  "trip.pick.line": "路線清單",
+  "trip.pick.search": "搜尋站名",
   "trip.map.open": "地圖",
   "trip.map.title.from": "在地圖上選起點",
   "trip.map.title.to": "在地圖上選終點",
