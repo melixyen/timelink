@@ -2,12 +2,12 @@
  * 首頁起訖的代碼：和路由字串（utils/routeCode.js）、app_trip/trips 的 from／to 是同一套寫法。不依賴 Vue，node:test 直接測（client/tests/trip/tripEnd.test.js）。
  *   TRA-1000                   車站（StationUID）
  *   STOP-<StopUID>             站牌
- *   BUS-<縣市>-<StationID>      站位（同一個地點的幾支站牌）
+ *   BUS-<縣市>-<StationID>      站位（同一個地點的幾支站牌）；同一個地方登記成好幾個站位時接著寫：BUS-TPE-1793-NWT-50041
  *   GEO-<緯度>-<經度>           座標，乘以十萬的整數（路由字串用 . 分段，不能有小數點）
  * 有代碼＝鎖定了；沒有代碼、只有文字＝查詢時由後端比對
  */
 import { distance } from '@/ai/resolve'
-import { OD_RADIUS_DEFAULT } from '@/utils/busOd'
+import { OD_RADIUS_DEFAULT, stationKeys } from '@/utils/busOd'
 
 /** 代碼 → { kind: 'rail'|'stop'|'station'|'geo', … }；空的、寫錯的回 null */
 export function parseEnd(code) {
@@ -15,8 +15,10 @@ export function parseEnd(code) {
   if (!s) return null
   let m = /^STOP-([A-Z]{3}[A-Za-z0-9-]+)$/.exec(s)
   if (m) return { kind: 'stop', stop: m[1] }
-  m = /^BUS-([A-Z]{3})-([A-Za-z0-9]+)$/.exec(s)
-  if (m && m[2] !== '0') return { kind: 'station', scope: m[1], station: m[2] }
+  if (/^BUS(-[A-Z]{3}-[A-Za-z0-9]+)+$/.test(s)) {
+    const [first, ...more] = [...s.matchAll(/-([A-Z]{3})-([A-Za-z0-9]+)/g)].map((x) => ({ scope: x[1], station: x[2] }))
+    return [first, ...more].some((x) => x.station === '0') ? null : { kind: 'station', ...first, ...(more.length ? { more } : {}) }
+  }
   m = /^GEO-(\d{6,7})-(\d{7,8})(?:-\d{1,4})?$/.exec(s)
   if (m) return { kind: 'geo', lat: Number(m[1]) / 1e5, lon: Number(m[2]) / 1e5 }
   if (/^(STOP|BUS|GEO)-/.test(s)) return null
@@ -24,7 +26,7 @@ export function parseEnd(code) {
 }
 
 /** 起訖欄位（components/EndField.vue）用的寫法：讀代碼、站位 → 代碼、座標 → 代碼。公車客運的起訖用 utils/busOd.js 的 odCodes */
-export const tripCodes = { parse: parseEnd, stop: (g) => busStationCode(g), point: (lat, lon) => geoCode(lat, lon) }
+export const tripCodes = { parse: parseEnd, stop: (g) => stopCode(g), point: (lat, lon) => geoCode(lat, lon) }
 
 /** 讀出來的站牌、站位 → 代碼（記住站牌在哪個縣市用，stores/bus.js 的 cityOf） */
 export const placeCode = (e) => (e.kind === 'station' ? `BUS-${e.scope}-${e.station}` : `STOP-${e.stop}`)
@@ -36,6 +38,12 @@ export const geoCode = (lat, lon) => `GEO-${Math.round(Number(lat) * 1e5)}-${Mat
 /** public_bus_stop 的站位（search 的 Groups、nearby 的 Stations）→ 代碼：沒有站位代碼的用第一支站牌 */
 export function busStationCode(g) {
   return g.StationID && g.StationID !== '0' ? `BUS-${g.Scope}-${g.StationID}` : `STOP-${g.StopUIDs[0]}`
+}
+
+/** 清單上併成一筆的站位（mergeStops）→ 代碼：選了那一筆，裡面的站牌全部算進去 */
+export function stopCode(g) {
+  const keys = stationKeys(g)
+  return keys.length ? `BUS-${keys.map((k) => `${k.Scope}-${k.StationID}`).join('-')}` : busStationCode(g)
 }
 
 /** 某一點附近 radius 公尺內的車站，近的在前：[{ station, meters }] */

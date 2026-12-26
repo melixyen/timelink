@@ -27,9 +27,10 @@ function same($what, $got, $want)
 
 /* 起訖代碼 */
 foreach (['TRA-1000' => 'rail', 'STOP-TPE12345' => 'stop', 'BUS-TPE-2219' => 'station', 'GEO-2504780-12151700' => 'geo', 'GEO-2504780-12151700-400' => 'geo',
-          'STOP-1' => null, 'BUS-TPE-0' => null, 'BUS-TPE' => null, 'GEO-25.04-121.5' => null, 'GEO-2504780-12151700-0' => null, 'GEO-9904780-12151700' => null] as $code => $type) {
+          'BUS-TPE-1793-NWT-50041' => 'station', 'STOP-1' => null, 'BUS-TPE-0' => null, 'BUS-TPE' => null, 'BUS-TPE-1793-NWT' => null, 'BUS-TPE-1793-NWT-0' => null, 'BUS-TPE-1793-50041' => null, 'GEO-25.04-121.5' => null, 'GEO-2504780-12151700-0' => null, 'GEO-9904780-12151700' => null] as $code => $type) {
     same($code, appTripsEndCode($code)['type'] ?? null, $type);
 }
+same('好幾個站位：第一個是代表，全部都算', array_slice(appTripsEndCode('BUS-TPE-1793-NWT-50041'), 1), ['scope' => 'TPE', 'station' => '1793', 'keys' => ['TPE:1793', 'NWT:50041']]);
 same('座標來回', array_slice(appTripsEndCode(appTripsGeoCode([25.0478, 121.517])), 1, 2), ['lat' => 25.0478, 'lon' => 121.517]);
 
 /* 路由字串：公車段 */

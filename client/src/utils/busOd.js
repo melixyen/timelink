@@ -64,14 +64,20 @@ export function mergeStops(groups) {
 
 const hasStation = (g) => !!g.StationID && String(g.StationID) !== '0' && !/[:,]/.test(g.StationID)
 
-/** 站位（mergeStops 併過的也可以）→ 端點字串：併進來的站位，後端從第一個帶不到的也寫進去，選了才會全部算到 */
-export function stopSpec(g) {
+/** 站位（mergeStops 併過的也可以）→ 要寫進代碼的站位：併進來的，後端從前面的帶不到的也要寫，選了才會全部算到 */
+export function stationKeys(g) {
   const keys = []
   for (const x of (g.Same || [g]).filter(hasStation)) {
     const covered = keys.some((k) => k.StationID === x.StationID ||
       (k.Position && x.Position && distanceM(k.Position.Lat, k.Position.Lon, x.Position.Lat, x.Position.Lon) <= COVERED_M))
     if (!covered) keys.push(x)
   }
+  return keys
+}
+
+/** 站位 → 端點字串 */
+export function stopSpec(g) {
+  const keys = stationKeys(g)
   if (!keys.length) return formatOdEnd({ kind: 'stop', stop: g.StopUIDs[0] })
   return `s:${keys.map((k) => `${k.Scope}:${k.StationID}`).join(',')}`
 }

@@ -322,7 +322,7 @@ client/
   - `stores/tripSearch.js`：用 `stores/search.js` 的 `setupSearch()`，換掉起訖、查詢與路由清單。只選鐵路、兩端都是車站時直接打 `journeys`，結果和軌道運輸一樣
   - `components/trip/TripSearchForm.vue`：「搭乘」一排開關（`TransportToggle`：一種交通工具一個核取方塊，至少留一種；完整名稱是提示）→ 起訖（`EndPair`，見「起訖欄位」）→ `SearchBoard`、`SearchAdvanced`，都和軌道運輸的表單共用。選站的方法與條件跟著選用的交通工具出現
   - 起訖代碼的寫法（`utils/tripEnd.js`）和路由字串、API 的 `from`／`to` 是同一套：
-    車站 `TRA-1000`、站牌 `STOP-<StopUID>`、站位 `BUS-<縣市>-<StationID>`、座標 `GEO-<緯度×10⁵>-<經度×10⁵>`
+    車站 `TRA-1000`、站牌 `STOP-<StopUID>`、站位 `BUS-<縣市>-<StationID>`（從清單選的，併進來的其他站位接著寫，後端全部算進去；地圖上選的只寫那一個）、座標 `GEO-<緯度×10⁵>-<經度×10⁵>`
   - 不打字的選法是起訖下面一排按鈕：車站、地圖、目前位置（只選公車時沒有車站）
     - 車站：見「選站視窗」
     - 地圖（`TripMapPicker`）：點一個位置，列出方圓 400 公尺內的車站（本地算距離）與站位（`public_bus_stop/nearby`），形狀與顏色見 `utils/stationMark.js`

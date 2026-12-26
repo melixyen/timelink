@@ -632,7 +632,7 @@ function actionAppTrip()
                       'full_search' => '1＝研究工具：時段內 extra 再加 0～3 每個排除條件所有互不支配的方案，最多算 ' . APP_JOURNEY_FULL_SECONDS . ' 秒；同一 IP ' . (int) QUERY_FULL_SEARCH_IP_SECONDS . ' 秒內最多 ' . (int) QUERY_FULL_SEARCH_IP_TIMES . ' 次'],
                      txapiUrl('app_trip', 'journeys', ['from' => 'TRA-0950', 'to' => 'TRA-1210', 'week' => 1, 'start' => '08:00', 'end' => '10:00'])],
         'trips' => ['appTripTrips', '首頁的旅程查詢：鐵路與公車一起找，每個方案的格式和 journeys 相同（公車段多 Mode＝bus 與站牌、子路線、營運時段等欄位），標籤與排序合在一起算',
-                     ['from' => '起點：車站 StationUID、站牌 STOP-<StopUID>、站位 BUS-<縣市>-<StationID>，或座標 GEO-<緯度>-<經度>（乘以十萬的整數，可再接 -<半徑公尺>）', 'from_text' => '起點只有文字時（沒有給 from）：先找同名的車站，再用站牌資料找地點；有給 from 座標時是那個地方的名稱',
+                     ['from' => '起點：車站 StationUID、站牌 STOP-<StopUID>、站位 BUS-<縣市>-<StationID>（同一個地方的其他站位可以接著寫 -<縣市>-<StationID>），或座標 GEO-<緯度>-<經度>（乘以十萬的整數，可再接 -<半徑公尺>）', 'from_text' => '起點只有文字時（沒有給 from）：先找同名的車站，再用站牌資料找地點；有給 from 座標時是那個地方的名稱',
                       'to' => '終點，寫法同 from', 'to_text' => '終點的文字，同 from_text', 'use' => 'rail（鐵路捷運）、bus（公車客運），用逗號一起給（預設兩種都用）',
                       'date' => 'YYYY-MM-DD（或 week）', 'search_time' => 'HH:MM：只給一個時刻，列出各種走法最接近的一班', 'start' => '時段起 HH:MM（不給 search_time 時）', 'end' => '時段迄', 'by' => 'dep（出發，預設）／arr（抵達）',
                       'sort' => 'arrival／transfers／duration／fare', 'extra' => '排除位元 0～3（1 不搭臺鐵對號、2 不搭高鐵）', 'max_transfers' => '最多轉乘次數（接駁公車也算）', 'r' => '車站或座標附近多少公尺內的站牌（預設 ' . APP_BUS_NEARBY_RADIUS_DEFAULT . '，最多 ' . APP_BUS_NEARBY_RADIUS_MAX . '）',

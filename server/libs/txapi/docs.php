@@ -524,14 +524,14 @@ GET https://{$host}/txapi/app_trip/trips?from=THSR-1040&to=BUS-TPE-2219&use=bus&
 
 | 參數 | 說明 |
 | --- | --- |
-| `from`、`to` | 代碼：車站 `TRA-1000`、站牌 `STOP-<StopUID>`、站位 `BUS-<縣市>-<StationID>`、座標 `GEO-<緯度>-<經度>`（乘以十萬的整數，可再接 `-<半徑公尺>`） |
+| `from`、`to` | 代碼：車站 `TRA-1000`、站牌 `STOP-<StopUID>`、站位 `BUS-<縣市>-<StationID>`（同一個地方登記成好幾個站位時接著寫，例如 `BUS-TPE-1793-NWT-50041`，全部算進去；同名、在其中任何一個 100 m 內的本來就會算到，不必寫）、座標 `GEO-<緯度>-<經度>`（乘以十萬的整數，可再接 `-<半徑公尺>`） |
 | `from_text`、`to_text` | 沒有代碼時用文字找：先找名稱相同的車站，再用站牌資料找地點。有代碼時是顯示用的名稱 |
 | `use` | `rail`、`bus`，逗號分隔；沒給是全部 |
 | `week` 或 `date`；`search_time`，或 `start`、`end`；`by`、`sort`、`extra`、`limit`、`max_transfers` | 同 `journeys` |
 | `r` | 車站、座標附近多少公尺內的站牌都算 |
 | `routes` | 只查這幾條路由（逗號分隔，可以有公車段；頭尾要和 `from`、`to` 相同），要和 `start`、`end` 一起給 |
 
-- `data.From`、`data.To` 是實際用的起訖（`StationUID` 是上面的代碼；公車站牌另有 `City`，站牌所在的縣市，和代碼裡主管的縣市可能不同）。沒有方案時 `Reason` 是 `noPlan`、`nearDest`（起訖太近）或 `placeNotFound`（`Missing` 是哪一端）；`Incomplete` 是查不成的資料
+- `data.From`、`data.To` 是實際用的起訖（`StationUID` 是上面的代碼，好幾個站位時是第一個；公車站牌另有 `City`，站牌所在的縣市，和代碼裡主管的縣市可能不同）。沒有方案時 `Reason` 是 `noPlan`、`nearDest`（起訖太近）或 `placeNotFound`（`Missing` 是哪一端）；`Incomplete` 是查不成的資料
 - 起訖不是車站時，除了最近的車站，也試附近幾個有直達公車、班次多的車站（`APP_TRIPS_STATIONS`、`APP_TRIPS_STATIONS_KM`）
 - 查一個時刻、那個營運日已經沒有方案時列隔天首班起（以抵達為準時是前一天末班以前），`meta` 帶 `base`、`base_time`、`base_week`，同 `journeys`
 - 方案的 `Kind`：`rail` 只有鐵路（兩端都是車站時就是 `journeys` 的結果）、`mixed` 鐵路接公車或步行、`bus` 只有公車

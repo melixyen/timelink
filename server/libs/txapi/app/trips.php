@@ -6,7 +6,7 @@
  * 起訖與路由字串是同一套寫法（route.php）：
  *   TRA-1000                 車站（StationUID）
  *   STOP-TPE12345            站牌（StopUID）
- *   BUS-TPE-2219             站位（縣市＋StationID，同一個地點的幾支站牌）
+ *   BUS-TPE-2219             站位（縣市＋StationID，同一個地點的幾支站牌）；同一個地方登記成好幾個站位時接著寫：BUS-TPE-1793-NWT-50041
  *   GEO-2504780-12151700     座標（乘以十萬的整數），可再接 -<半徑公尺>
  *   *_text                   只有文字：先找名字完全相同的車站，再用站牌資料找地點
  *
@@ -113,7 +113,7 @@ function appTripsEndParam($p)
     }
     $end = appTripsEndCode($code);
     if ($end === null) {
-        appFail(40020, ['param' => $p, 'detail' => '公車的站牌寫 STOP-<StopUID>、站位寫 BUS-<縣市>-<StationID>、座標寫 GEO-<緯度>-<經度>（乘以十萬的整數，可再接 -<半徑公尺>）']);
+        appFail(40020, ['param' => $p, 'detail' => '公車的站牌寫 STOP-<StopUID>、站位寫 BUS-<縣市>-<StationID>（同一個地方的其他站位可以接著寫）、座標寫 GEO-<緯度>-<經度>（乘以十萬的整數，可再接 -<半徑公尺>）']);
     }
     return $end['type'] === 'rail' ? ['type' => 'rail', 'uid' => appStationParam($p)] : $end + ['label' => $text !== null && mb_check_encoding($text, 'UTF-8') ? mb_substr(trim($text), 0, (int) APP_PLAN_NAME_MAX) : ''];
 }
@@ -128,7 +128,15 @@ function appTripsEndCode($code)
         return preg_match('/^[A-Z]{3}[A-Za-z0-9-]+$/', $m[2]) ? ['type' => 'stop', 'stop' => $m[2]] : null;
     }
     if ($m[1] === 'BUS') {
-        return preg_match('/^([A-Z]{3})-([A-Za-z0-9]+)$/', $m[2], $x) && $x[2] !== '0' ? ['type' => 'station', 'scope' => $x[1], 'station' => $x[2]] : null;
+        if (!preg_match('/^[A-Z]{3}-[A-Za-z0-9]+(?:-[A-Z]{3}-[A-Za-z0-9]+)*$/', $m[2])) {
+            return null;
+        }
+        $keys = array_map(function ($x) { return implode(':', $x); }, array_chunk(explode('-', $m[2]), 2));
+        if (count($keys) > APP_BUS_SEARCH_LIMIT_MAX || preg_grep('/:0$/', $keys)) {
+            return null;
+        }
+        list($scope, $sid) = explode(':', $keys[0]);
+        return ['type' => 'station', 'scope' => $scope, 'station' => $sid, 'keys' => $keys];
     }
     // 台灣（含離島）都是北緯、東經，不必寫正負號
     if (!preg_match('/^(\d{6,7})-(\d{7,8})(?:-(\d{1,4}))?$/', $m[2], $x) || $x[1] > 9000000 || $x[2] > 18000000) {
@@ -173,7 +181,10 @@ function appTripsEnd(array $p, array $q, $near, array $env)
         $od = ['kind' => 'geo', 'lat' => $pos[0], 'lon' => $pos[1], 'r' => $p['r'] ?? $q['r']];
         $code = appTripsGeoCode($pos);
     } else {
-        $od = $p['type'] === 'stop' ? ['kind' => 'stop', 'stops' => [$p['stop']]] : ['kind' => 'station', 'keys' => [$p['scope'] . ':' . $p['station']]];
+        // 站位可以有好幾個：位置、名稱、路由字串用第一個；其他的已經不在資料裡就略過
+        $od = $p['type'] === 'stop' ? ['kind' => 'stop', 'stops' => [$p['stop']]] : ['kind' => 'station', 'keys' => array_values(array_filter($p['keys'], function ($k) {
+            return (bool) appBusOdStationRows(...explode(':', $k));
+        }))];
         $code = $p['type'] === 'stop' ? 'STOP-' . $p['stop'] : 'BUS-' . $p['scope'] . '-' . $p['station'];
         $rows = $p['type'] === 'stop' ? array_values(appBusStops([$p['stop']])) : appBusOdStationRows($p['scope'], $p['station']);
         if (!$rows) {

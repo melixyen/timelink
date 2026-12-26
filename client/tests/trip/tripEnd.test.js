@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createSaved } from '@/composables/useSavedRoutes'
 import { BUS_COLOR, busLegColor, busLineColor, isBusLeg } from '@/utils/busLeg'
-import { parseOdEnd } from '@/utils/busOd'
+import { mergeStops, parseOdEnd, stopSpec } from '@/utils/busOd'
 import { busLine, parseRouteCode } from '@/utils/routeCode'
 import { busStationCode, geoCode, isRailEnd, parseEnd, parseUse, placeCode, searchable, stationsNear, tripCodes, useText } from '@/utils/tripEnd'
 
@@ -11,6 +11,8 @@ test('起訖代碼：和後端 trips.php 的 appTripsEndCode 同樣的規則', (
   assert.deepEqual(parseEnd('TRA-1000'), { kind: 'rail', uid: 'TRA-1000' })
   assert.deepEqual(parseEnd('STOP-TPE12345'), { kind: 'stop', stop: 'TPE12345' })
   assert.deepEqual(parseEnd('BUS-TPE-2219'), { kind: 'station', scope: 'TPE', station: '2219' })
+  assert.deepEqual(parseEnd('BUS-TPE-1793-TPE-1000079-NWT-50041'), { kind: 'station', scope: 'TPE', station: '1793', more: [{ scope: 'TPE', station: '1000079' }, { scope: 'NWT', station: '50041' }] })
+  assert.deepEqual(['BUS-TPE-1793-NWT', 'BUS-TPE-1793-NWT-0', 'BUS-TPE-1793-50041'].map(parseEnd), [null, null, null])
   assert.deepEqual(parseEnd('GEO-2504780-12151700'), { kind: 'geo', lat: 25.0478, lon: 121.517 })
   assert.deepEqual(['', null, 'STOP-1', 'BUS-TPE-0', 'BUS-TPE', 'GEO-25-121', '台北', '<b>'].map(parseEnd), Array(8).fill(null))
   assert.deepEqual([isRailEnd('THSR-1000'), isRailEnd('STOP-TPE1'), isRailEnd('')], [true, false, false])
@@ -80,4 +82,16 @@ test('記住站牌縣市用的代碼：旅程和公車客運兩種寫法指到�
   assert.equal(placeCode(parseOdEnd('p:TTT77')), tripCodes.stop({ Scope: 'TTT', StationID: '0', StopUIDs: ['TTT77'] }))
   assert.equal(placeCode(tripCodes.parse('BUS-NWT-60077')), 'BUS-NWT-60077')
   assert.equal(tripCodes.point(25.0143, 121.4638), 'GEO-2501430-12146380')
+})
+
+test('從清單選站牌：併成一筆的站位全部寫進代碼，和公車客運的起訖同一套；遠的、別的縣市的同名站牌不會進來', () => {
+  const at = (Scope, StationID, Lat, Lon, name = '龍山寺') => ({ Scope, StationID, StationName: { Zh_tw: name }, StopUIDs: [`${Scope}${StationID}`], Position: { Lat, Lon } })
+  // 第二個 50 公尺（後端自己帶得到，不必寫）、第三個 200 公尺、第四個 400 公尺、第五個在別的縣市
+  const list = mergeStops([at('TPE', '1', 25, 121.5), at('TPE', '2', 25.00045, 121.5), at('NWT', '3', 25.0018, 121.5), at('TPE', '4', 25.0036, 121.5), at('TNN', '5', 23, 120.2)])
+  assert.deepEqual(list.map(tripCodes.stop), ['BUS-TPE-1-NWT-3', 'BUS-TPE-4', 'BUS-TNN-5'])
+  assert.equal(stopSpec(list[0]), 's:TPE:1,NWT:3')
+  // 記縣市、判斷站牌種類用第一個
+  assert.equal(placeCode(parseEnd('BUS-TPE-1-NWT-3')), 'BUS-TPE-1')
+  // 沒有站位代碼的用站牌代碼
+  assert.equal(tripCodes.stop({ Scope: 'TTT', StationID: '0', StopUIDs: ['TTT77'] }), 'STOP-TTT77')
 })
