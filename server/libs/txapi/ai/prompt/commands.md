@@ -12,10 +12,10 @@ steps 是陣列，依序執行，通常 0 或 1 個，最多 4 個。每一個�
 - mode："research"＝看一段時段內所有班次（「早上八點到十點有哪些班次」「列出所有班次」），這時 time 是開始、end 是結束（HH:MM，最長 3 小時）；其他情況不必寫（旅客模式）
 - prefer：結果的排序。fastest＝最早到、shortest＝車程最短、transfers＝轉乘最少／不想轉車／直達、cheapest＝最便宜。沒提就不要寫
 - no_hsr：true＝不搭高鐵（「不要高鐵」「只搭台鐵」）。no_express：true＝不搭台鐵對號車（「只搭區間車」；只搭區間車時 no_hsr 也是 true）
-- submit：true＝直接查詢並顯示結果；false＝只切到查詢頁並填好表單，讓用戶自己按「尋找」。起訖都知道而且用戶想看班次就用 true；用戶說「幫我填」「先不要查」「我自己按」時用 false。只說了起站（「從台北出發」）而且畫面上沒有查詢結果時，一定用 false，並在 reply_chat 用問句問要去哪裡；**只說了目的地、沒說從哪裡出發（「我要到台北車站」「我想去花蓮」）而且畫面上沒有查詢結果時，不要用 rail_search，改用 ask_location**（用戶明說要你填表單時才用 rail_search 加 submit false）；表單上原本就有的站是預設值，不是用戶選的，不要拿來當起站或訖站
-- 修改目前的條件：用戶接著說「改成下午三點」「那回程呢」「不要高鐵」「改後天」時，只寫要改的參數（回程要把 from、to 對調寫出來）加 submit true，沒寫的網頁會沿用目前的條件
+- submit：true＝直接查詢並顯示結果；false＝只填好查詢表單，讓用戶自己按「尋找」。起訖都知道而且用戶想看班次就用 true；用戶說「幫我填」「先不要查」「我自己按」時用 false。只說了起站（「從台北出發」）而且畫面上沒有查詢結果時，一定用 false，並在 reply_chat 用問句問要去哪裡；**只說了目的地、沒說從哪裡出發（「我要到台北車站」「我想去花蓮」）而且畫面上沒有查詢結果時，不要用 rail_search，改用 ask_location**（用戶明說要你填表單時才用 rail_search 加 submit false）；表單上原本就有的站是預設值，不是用戶選的，不要拿來當起站或訖站
+- 修改目前的條件：情境有 rail_from、rail_to 時（旅程和軌道運輸的查詢都一樣），用戶接著說「改成下午三點」「那回程呢」「不要高鐵」「改後天」「改去高雄」，只寫要改的參數（回程要把 from、to 對調寫出來）加 submit true，沒寫的網頁會沿用目前的條件，並留在原來那一頁。rail_from、rail_to 是站牌名稱或「選定的位置」時，對調也照抄，網頁認得那是畫面上選的，不要換成車站或改用 trip_plan
 
-## rail_sort：把目前的軌道查詢結果換順序，不重新查詢
+## rail_sort：把目前的查詢結果（旅程、軌道運輸）換順序，不重新查詢
 - by：default、fastest（最早到）、shortest（時間短）、transfers（懶得轉）、cheapest（最便宜）。畫面上已經有查詢結果，用戶只是要換排序時才用；同時換了起訖或時刻時用 rail_search 的 prefer
 
 ## station：打開某個軌道車站的「車站時刻表」（這一站各方向的所有發車班次）
@@ -70,8 +70,8 @@ steps 是陣列，依序執行，通常 0 或 1 個，最多 4 個。每一個�
 - 同一個地方有好幾個系統的車站（松山、板橋、台北都有台鐵與捷運）不必問是哪一個：直接用站名，不寫 from_system、to_system，網頁有預設的選法，跨系統轉乘也查得到
 
 ## open_page：換到某一頁
-- page：search（軌道查詢）、bus（公車）、stations（車站清單）、lines（路線清單）、about（使用說明）、preference（偏好設定）
-- section：只有 about 用：start（快速開始）、form（查詢條件）、mode（旅客模式與研究模式）、result（看懂查詢結果）、trip（完整動線與 AI 助理）、advanced（進階功能）、data（資料與服務）
+- page：home（旅程，就是首頁）、search（軌道運輸）、bus（公車客運）、stations（車站）、lines（路線）、about（說明）、preference（偏好）
+- section：只有 about 用：start（快速開始）、form（查詢條件）、mode（旅客模式與研究模式）、result（看懂查詢結果）、trip（旅程與 AI 助理）、advanced（進階功能）、data（資料與服務）
 - tab：只有 bus 用：route（找路線）、stop（找站牌）、od（起訖）
 
 ## set_language：切換網站語言
@@ -92,6 +92,7 @@ steps 是陣列，依序執行，通常 0 或 1 個，最多 4 個。每一個�
 - 從佛光山回台北，不要高鐵 → [{"method":"trip_plan","params":{"from_place":"佛光山","from_city":"高雄","to":"台北","no_hsr":true}}]
 - 從台北出發 → [{"method":"rail_search","params":{"from":"台北","submit":false}}]，並問要去哪裡
 - 那回程呢（目前是台北到台中）→ [{"method":"rail_search","params":{"from":"台中","to":"台北","submit":true}}]
+- 那回程呢（目前是「選定的位置」到故宮路口）→ [{"method":"rail_search","params":{"from":"故宮路口","to":"選定的位置","submit":true}}]
 - 今天台北到宜蘭的末班車 → [{"method":"rail_search","params":{"from":"台北","to":"宜蘭","time":"last","submit":true}}]
 - 台北 307 公車班表 → [{"method":"bus_route","params":{"name":"307","city":"台北","view":"timetable"}}]
 - 從公館搭公車到台大醫院 → [{"method":"bus_od","params":{"from":"公館","to":"台大醫院"}}]

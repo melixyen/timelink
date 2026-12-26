@@ -64,7 +64,7 @@ const SPEC = {
   ask_options: { params: { options }, required: ['options'] },
   open_page: {
     params: {
-      page: oneOf('search', 'bus', 'stations', 'lines', 'about', 'preference'),
+      page: oneOf('home', 'search', 'bus', 'stations', 'lines', 'about', 'preference'),
       section: oneOf('start', 'form', 'mode', 'result', 'trip', 'advanced', 'data'),
       tab: oneOf('route', 'stop', 'od'),
     },

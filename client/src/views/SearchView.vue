@@ -101,6 +101,8 @@ function queriesEqual(a, b) {
 }
 
 
+const showResults = computed(() => search.searched || search.loading)
+
 /** 自己剛寫進網址的條件：網址變成這個時，不用再套回表單 */
 let wrote = null
 
@@ -115,11 +117,14 @@ function syncUrl(query, keepView = false, push = false) {
 }
 
 /**
- * 手機從查詢表單查詢時，結果（路由圖表）那層多寫一筆瀏覽紀錄，手機的返回鍵／上一頁就能回到查詢表單，
- * 跟打開卡片、列車時刻表一樣。之後在結果頁改條件、換時間、篩選都只取代這一筆，不會越疊越多。
- * 桌機不寫（桌機的結果與表單在同一頁）。
+ * 前一筆瀏覽紀錄的網址條件（不是這一頁時是 null）。畫面上的返回、關閉看它決定：前一筆就是要回去的那一層就退回去，
+ * 跟按返回鍵一樣；不是（分享連結直接打開的）才取代現在這一筆
  */
-let resultPushed = false
+function prevQuery() {
+  const back = window.history.state?.back
+  const prev = back && router.resolve(back)
+  return prev?.name === page.name ? prev.query : null
+}
 
 /**
  * 查詢要等後端，等的時候用戶可能已經換頁：離開後不能再改網址，否則會被拉回這一頁。
@@ -169,14 +174,14 @@ watch(formOpen, (v) => {
 async function doSearch(keepView = false) {
   // 少了起訖站時留著表單，錯誤訊息在表單裡
   if (search.canSearch) formOpen.value = false
+  // 手機從查詢表單查詢時，結果多寫一筆瀏覽紀錄，返回鍵／上一頁就能回到表單，跟打開卡片、時刻表一樣。之後在結果頁改條件、
+  // 換時間、篩選都只取代這一筆，不會越疊越多。桌機不寫（結果與表單在同一頁）
   const fromStart = isMobile.value && keepView !== true && !page.read(route.query)
   const query = await ask(search.run())
   if (!query) return
   rememberSearch()
   ifHere(() => {
-    const push = fromStart && search.searched
-    syncUrl(query, keepView === true, push)
-    if (push) resultPushed = true
+    syncUrl(query, keepView === true, fromStart && search.searched)
     afterSearch(keepView === true)
   })
 }
@@ -209,9 +214,8 @@ function clearResults() {
 /** 手機結果頁左上角返回：清掉結果回到搜尋首頁，表單上填好的條件留著 */
 function backToForm() {
   clearResults()
-  // 從查詢表單查進來的：退回那一筆紀錄（跟按返回鍵一樣）；從分享連結直接進來的：換成沒有條件的網址
-  if (resultPushed) {
-    resultPushed = false
+  const prev = prevQuery()
+  if (prev && !page.read(prev)) {
     router.back()
     return
   }
@@ -333,30 +337,22 @@ const stopsTarget = computed(() => {
   return i >= 0 ? { leg: legs[i], journey } : null
 })
 
-/** 自己 push 進歷史的畫面狀態：關閉時用上一頁回去（手機的返回鍵也能關） */
-let pushedDepth = 0
 function viewQuery(extra) {
   const q = { ...route.query, ...extra }
   for (const k of Object.keys(q)) if (q[k] === undefined || q[k] === null) delete q[k]
   return q
 }
+/** 打開一層（卡片、時刻表）多寫一筆瀏覽紀錄，手機的返回鍵也能關 */
 function pushView(extra) {
-  pushedDepth += 1
   router.push({ path: page.path, query: viewQuery(extra) })
 }
-function popView(extra) {
-  if (pushedDepth > 0) {
-    pushedDepth -= 1
-    router.back()
-  } else router.replace({ path: page.path, query: viewQuery(extra) })
+/** 關掉 key（card｜train）那一層 */
+function popView(key, extra) {
+  if (!route.query[key]) return
+  const prev = prevQuery()
+  if (prev && !prev[key] && queriesEqual(prev, route.query)) router.back()
+  else router.replace({ path: page.path, query: viewQuery(extra) })
 }
-// 使用者自己按上一頁時，計數跟著減
-watch(
-  () => [route.query.card, route.query.train],
-  ([card, train], [oldCard, oldTrain]) => {
-    if ((oldTrain && !train) || (oldCard && !card)) pushedDepth = Math.max(0, pushedDepth - 1)
-  },
-)
 
 /* ---------- 手機第二層 ---------- */
 const deckOpen = computed(() => isMobile.value && cardParam.value >= 0)
@@ -370,7 +366,7 @@ function setDeckIndex(i) {
 }
 function closeDeck() {
   if (cardParam.value >= 0) current.value = cardParam.value
-  popView({ card: undefined, train: undefined })
+  popView('card', { card: undefined, train: undefined })
 }
 watch(deckOpen, (v, old) => {
   if (v) trainLockScroll()
@@ -393,7 +389,7 @@ function openStops({ leg, journey }) {
   pushView({ card: String(j + 1), train: legKey(leg, n) })
 }
 function closeStops(v) {
-  if (!v) popView({ train: undefined, card: isMobile.value ? route.query.card : undefined })
+  if (!v) popView('train', { train: undefined, card: isMobile.value ? route.query.card : undefined })
 }
 const stopsOpen = computed({ get: () => !!stopsTarget.value && !isBusLeg(stopsTarget.value.leg), set: closeStops })
 /** 公車段的第三層是這條路線的站牌列表 */
@@ -540,7 +536,6 @@ async function applyQuery() {
     search.pickedRoutes.join(',') === routes.join(',')
   // 網址沒帶起訖站（改回 #/、點 logo、點選單的「軌道運輸」）：回到搜尋首頁，清掉結果，表單上填好的條件留著
   if (!ends) {
-    resultPushed = false
     if (search.searched || search.loading || search.journeys.length) clearResults()
     return
   }
@@ -574,12 +569,12 @@ watch(
     if (JSON.stringify(q) === JSON.stringify(old)) return
     const own = wrote && queriesEqual(q, wrote)
     wrote = null
-    if (own || queriesEqual(q, formQuery())) return
+    // 和表單一樣、結果也還在畫面上才不必查：回到表單時結果清掉了，再按下一頁（或 AI 助理打開同一個查詢）要查出來
+    if (own || (showResults.value && queriesEqual(q, formQuery()))) return
     applyQuery()
   },
 )
 
-const showResults = computed(() => search.searched || search.loading)
 /** 卡片的固定 key（換排序時同一個方案不重建，才有移動動畫） */
 const cardKeys = computed(() => journeyKeys(search.visibleJourneys))
 const byKey = computed(() => (search.meta?.by === 'arr' ? 'arr' : 'dep'))

@@ -16,7 +16,9 @@ import { createAiClient } from '@/ai/client'
 import { fetchToken } from '@/ai/direct'
 import { normalizeSteps } from '@/ai/steps'
 import { planHref, planStep, railQuery } from '@/ai/plan'
-import { findStation, formatPosition, positionInText, systemCodes } from '@/ai/resolve'
+import { findStation, nameOf, positionInText, systemCodes } from '@/ai/resolve'
+import { buildState } from '@/ai/state'
+import { OD_RADIUS_DEFAULT } from '@/utils/busOd'
 import { nextSlot } from '@/utils/nextSlot'
 import { QUESTIONS } from './questions.mjs'
 
@@ -74,14 +76,17 @@ const matches = (want, got) => {
   return String(code(want)) === String(got ?? '')
 }
 
-/** 方案查詢打了幾次：一句話最多一次 */
+/** 題目的畫面 → 操作計畫要的資料，和 stores/assistant.js 的 env 同一形狀。trips：方案查詢打了幾次，一句話最多一次 */
 function envOf(ctx = {}, trips = { n: 0 }) {
   const now = new Date()
   const slot = nextSlot(now)
+  const home = ctx.page === 'home'
   const form = { mode: 'traveler', from: 'TRA-1000', to: 'TRA-0960', week: slot.week, time: slot.time, start: '07:00', end: '09:00', by: 'dep', sort: 'arrival', extra: 0 }
+  // 首頁的旅程才有的欄位（stores/tripSearch.js）
+  if (home) Object.assign(form, { fromText: '', toText: '', use: '', r: OD_RADIUS_DEFAULT, max: '' })
   for (const [k, v] of Object.entries(ctx.form || {})) form[k] = code(v)
   return {
-    now, form, searched: !!ctx.searched, hasBus: true, maxRange: 180,
+    now, form, home, searched: !!ctx.searched, fromChosen: !!ctx.form?.from, hasBus: true, maxRange: 180,
     stations: async () => stations,
     stationSearch: async (q) => (await api('public_station/search', { q, limit: 5 })).stations,
     busRoutes: async (q) => (await api('public_bus_route/search', { q, limit: 100 })).Routes || [],
@@ -92,19 +97,24 @@ function envOf(ctx = {}, trips = { n: 0 }) {
     tripPlan: async (q) => (trips.n++, api('app_trip/plan', JSON.parse(JSON.stringify(q)))),
   }
 }
+/** 送給 LLM 的目前畫面：和網頁用同一支 buildState，只有查詢結果直接寫成文字列 */
 function stateOf(ctx, env) {
-  const extra = { ...(env.position && { position: `已取得（${formatPosition(env.position)}）` }), ...(ctx.plans && { plans: ctx.plans }), ...(ctx.auto && { auto: true }) }
-  const langs = { ...extra, lang: ctx.noLang ? undefined : ctx.lang || 'zh-TW', browser_lang: ctx.browser || 'zh-TW' }
-  // 還沒查過：表單上的起訖是預設站，不是用戶選的，不送（和 stores/assistant.js 一樣）
-  if (!ctx.searched) return { page: '軌道查詢', ...langs }
-  const name = (uid) => stations.find((s) => s.StationUID === uid)?.StationName?.Zh_tw
-  const d = new Date(env.now)
-  d.setDate(d.getDate() + ((((env.form.week - d.getDay()) % 7) + 7) % 7))
-  const ymd = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-  return {
-    page: '軌道查詢', ...langs, rail_from: name(env.form.from), rail_to: name(env.form.to), rail_date: ymd, rail_time: env.form.time, rail_by: env.form.by,
-    results: ctx?.results || [],
-  }
+  const s = buildState({
+    page: ctx.page || 'search',
+    lang: ctx.noLang ? undefined : ctx.lang || 'zh-TW',
+    browserLang: ctx.browser || 'zh-TW',
+    form: env.form,
+    searched: env.searched,
+    // 表單上原本的站是預設站，題目有寫的才是用戶選的
+    chosen: { from: !!ctx.form?.from, to: !!ctx.form?.to },
+    journeys: [],
+    stationZh: (uid) => nameOf(stations.find((x) => x.StationUID === uid)),
+    now: env.now,
+    position: env.position,
+    plans: ctx.plans,
+    auto: ctx.auto,
+  })
+  return ctx.results ? { ...s, results: ctx.results } : s
 }
 
 let retried = 0
@@ -150,7 +160,7 @@ async function ask(item, tries = 0) {
     if (p.options) options = p.options
   }
   const out = { ms, body, trips: trips.n, steps, effects, error, choices, need, cards, note, options, href: planHref(effects) }
-  out.bad = check(item.expect, { q: item.q, ...out })
+  out.bad = judge(item.expect, { q: item.q, ...out })
   if (item.then) {
     // 用戶按了按鈕：帶著剛才真的對話，把座標代送出去
     const history = [...(ctx.history || []), { role: 'user', text: item.q }, { role: 'assistant', text: body.reply_chat || '' }]
@@ -159,6 +169,9 @@ async function ask(item, tries = 0) {
   }
   return out
 }
+
+/** 有好幾種都算對的題目（expect 是陣列）：符合其中一種就好，都不符合時列出最接近的那一種差在哪裡 */
+const judge = (expect, r) => [expect].flat().map((x) => check(x, r)).sort((a, b) => a.length - b.length)[0]
 
 /** 第一張卡片查班次用的條件，寫成軌道查詢頁的網址參數（題目用 a、b、w、time、by 核對） */
 const firstQuery = (c) => (c?.Kind === 'rail' ? railQuery(c.Query) : {})

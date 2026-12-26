@@ -8,23 +8,14 @@
  */
 import TripMapPicker from '@/components/trip/TripMapPicker.vue'
 import TripSearchForm from '@/components/trip/TripSearchForm.vue'
-import { t } from '@/i18n'
 import { createSaved } from '@/composables/useSavedRoutes'
-import { usePublicStationStore } from '@/stores/publicStation'
-import { useTripSearchStore } from '@/stores/tripSearch'
+import { endName, useTripSearchStore } from '@/stores/tripSearch'
 import { OD_RADIUS_DEFAULT } from '@/utils/busOd'
 import { hasMapsKey } from '@/utils/googleMaps'
-import { isRailEnd, parseEnd, parseUse, useText } from '@/utils/tripEnd'
+import { endQuery, isRailEnd, parseEnd, parseUse, useText } from '@/utils/tripEnd'
 
 const saved = createSaved('timelink.favTrips', 'timelink.recentTrips', { favs: 'timelink.favRoutes', recents: 'timelink.recentRoutes' })
 const str = (v) => (v === undefined || v === null ? '' : String(Array.isArray(v) ? v[0] : v))
-
-/** 起訖的名稱：車站用目前語言的站名，座標沒有名稱時寫「選定的位置」，其他用選的時候記下的名稱 */
-export function endName(item, side) {
-  const code = item[side]
-  if (isRailEnd(code)) return usePublicStationStore().stationName(code)
-  return item[`${side}Text`] || (parseEnd(code)?.kind === 'geo' ? t('trip.point') : code || '')
-}
 
 export const tripPage = {
   path: '/',
@@ -41,13 +32,7 @@ export const tripPage = {
     form[`${side}Text`] = text
   },
   mapPicker: hasMapsKey() ? TripMapPicker : null,
-  query: (form) => ({
-    ta: isRailEnd(form.from) ? undefined : form.fromText || undefined,
-    tb: isRailEnd(form.to) ? undefined : form.toText || undefined,
-    use: form.use || undefined,
-    rad: form.r !== OD_RADIUS_DEFAULT ? String(form.r) : undefined,
-    mt: form.max !== '' ? form.max : undefined,
-  }),
+  query: endQuery,
   read(q) {
     const out = {}
     for (const [side, code, text] of [['from', 'a', 'ta'], ['to', 'b', 'tb']]) {

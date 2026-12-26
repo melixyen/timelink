@@ -162,7 +162,7 @@ test('公車起訖：同名地點挑兩端最近的；一端找不到仍帶入�
 
 test('畫面狀態：沒查過不送預設站，查過才送條件與結果', () => {
   const base = { page: 'search', lang: 'ja', browserLang: 'en-US', form: FORM, journeys: [], stationZh: (u) => u, bus: {}, now: NOW }
-  assert.deepEqual(buildState({ ...base, searched: false, chosen: false }), { page: '軌道查詢', lang: 'ja', browser_lang: 'en-US' })
+  assert.deepEqual(buildState({ ...base, searched: false, chosen: false }), { page: '軌道運輸', lang: 'ja', browser_lang: 'en-US' })
   // 只有到站是用戶說的：起站是預設站，不能送，LLM 會當成要從那裡出發
   const half = buildState({ ...base, searched: false, chosen: { from: false, to: true } })
   assert.deepEqual(['rail_from' in half && half.rail_from !== undefined, !!half.rail_to], [false, true])
@@ -177,12 +177,84 @@ test('畫面狀態：沒查過不送預設站，查過才送條件與結果', ()
   const home = buildState({ ...base, page: 'home', stationZh: () => '', form: { ...FORM, from: '', to: '', fromText: '瑞芳', toText: '九份' }, searched: true, journeys: [ride] })
   assert.deepEqual([home.rail_from, home.rail_to], ['瑞芳', '九份'])
   assert.match(home.results[0], /瑞芳─公車 788→九份老街$/)
+  // 座標沒有名稱：用固定的說法，LLM 才知道已經有起點
+  assert.equal(buildState({ ...base, page: 'home', stationZh: () => '', form: { ...FORM, from: 'GEO-2501360-12146280', fromText: '', to: '', toText: '九份' }, searched: true }).rail_from, '選定的位置')
 })
 
-test('排序：看的是目前這一頁有沒有結果', async () => {
-  const p = await planStep(step('rail_sort', { by: 'cheapest' }), env({ searched: false, shown: true }))
-  assert.equal(p.effects[0].type, 'railSort')
-  assert.equal((await planStep(step('rail_sort', { by: 'cheapest' }), env({ searched: true, shown: false }))).error.key, 'noResult')
+// ---------------------------------------------------------------- 首頁的旅程
+
+const HOME_FORM = { ...FORM, to: 'TRA-3300', week: 5, time: '09:00', fromText: '', toText: '', use: '', r: 300, max: '' }
+const home = (form = {}, o = {}) => env({ home: true, searched: true, form: { ...HOME_FORM, ...form }, ...o })
+
+test('首頁：接著改條件、換目的地、回程都留在首頁；全新的起訖才開軌道運輸', async () => {
+  const go = async (params, form) => planHref((await planStep(step('rail_search', { submit: true, ...params }), home(form))).effects)
+  assert.equal(await go({ time: '15:00' }), '/?a=TRA-1000&b=TRA-3300&w=5&time=15%3A00')
+  assert.equal(await go({ no_hsr: true }, { use: 'rail', r: 500, max: '1' }), '/?a=TRA-1000&b=TRA-3300&w=5&time=09%3A00&noh=1&use=rail&rad=500&mt=1')
+  assert.equal(await go({ to: '花蓮' }), '/?a=TRA-1000&b=TRA-7000&w=5&time=09%3A00')
+  assert.equal(await go({ from: '台中', to: '台北' }), '/?a=TRA-3300&b=TRA-1000&w=5&time=09%3A00')
+  assert.equal(await go({ mode: 'research', time: '08:00', end: '10:00' }), '/?a=TRA-1000&b=TRA-3300&w=5&m=research&startTime=08%3A00&endTime=10%3A00')
+  assert.equal(await go({ from: '花蓮', to: '左營' }), '/search?a=TRA-7000&b=THSR-1070&w=3&time=10%3A05')
+  const sort = await planStep(step('rail_search', { time: '15:00', prefer: 'cheapest', submit: true }), home())
+  assert.deepEqual(sort.effects.map((e) => e.type), ['route', 'railSort'])
+})
+
+test('首頁：起訖是站牌、座標、打字的地點時，照畫面上的名稱認得出是哪一端', async () => {
+  const stop = { to: 'BUS-TPE-9449', toText: '故宮路口' }
+  const point = { from: 'GEO-2501360-12146280', fromText: '' }
+  const go = async (params, form, o) => Object.fromEntries(new URLSearchParams(planHref((await planStep(step('rail_search', { submit: true, ...params }), home(form, o))).effects).slice(2)))
+  const same = { w: '5', time: '09:00' }
+  assert.deepEqual(await go({ time: '15:00' }, stop), { ...same, a: 'TRA-1000', b: 'BUS-TPE-9449', tb: '故宮路口', time: '15:00' })
+  assert.deepEqual(await go({ from: '故宮路口', to: '台北' }, stop), { ...same, a: 'BUS-TPE-9449', b: 'TRA-1000', ta: '故宮路口' })
+  assert.deepEqual(await go({ from: '台中', to: '選定的位置' }, point), { ...same, a: 'TRA-3300', b: 'GEO-2501360-12146280' })
+  assert.deepEqual(await go({ from: '選定的位置', to: '花蓮' }, point), { ...same, a: 'GEO-2501360-12146280', b: 'TRA-7000' })
+  assert.deepEqual(await go({ from: '故宮路口', to: '花蓮' }, stop), { ...same, a: 'BUS-TPE-9449', b: 'TRA-7000', ta: '故宮路口' })
+  assert.deepEqual(await go({ from: '九份', to: '台北' }, { to: '', toText: '九份' }), { ...same, b: 'TRA-1000', ta: '九份' })
+  // 還沒查過、只在表單選好：兩端都說了就查；沒說起點而且用戶選過就用選的
+  assert.deepEqual(await go({ from: '選定的位置', to: '花蓮', time: '15:00' }, point, { searched: false, fromChosen: true }), { ...same, time: '15:00', a: 'GEO-2501360-12146280', b: 'TRA-7000' })
+  // 兩端都不是車站、都沒有代碼：不能當成同一站
+  assert.deepEqual(await go({ time: '15:00' }, { from: '', fromText: '九份', to: '', toText: '佛光山' }), { ...same, time: '15:00', ta: '九份', tb: '佛光山' })
+})
+
+test('首頁：還沒查過時說改時間、只填表單，填在首頁的表單', async () => {
+  for (const params of [{ time: '15:00', submit: true }, { to: '花蓮', submit: false }]) {
+    const p = await planStep(step('rail_search', params), home({}, { searched: false }))
+    assert.deepEqual([planHref(p.effects), p.effects.map((e) => e.type)], ['/', ['railForm', 'route', 'highlight']])
+  }
+})
+
+test('首頁：改去地標、從地標出發時列方案，另一端和條件用畫面上的', async () => {
+  const sent = async (method, p, form) => (await ask(method, p, { Cards: [railCard()] }, { home: true, searched: true, form: { ...HOME_FORM, ...form } }))[1][0]
+  const terms = { date: '2026-12-25', time: '09:00', by: 'dep' }
+  const point = { from: 'GEO-2501360-12146280' }
+  assert.deepEqual(await sent('rail_search', { place: '九份' }, point), { from_lat: 25.0136, from_lon: 121.4628, to_place: '九份', ...terms })
+  assert.deepEqual(await sent('rail_search', { place: '九份' }, { from: 'BUS-TPE-9449', fromText: '故宮路口', use: 'bus', max: '1' }), { from_place: '故宮路口', from_scope: 'TPE', to_place: '九份', ...terms, only: 'bus', max_transfers: 1 })
+  assert.deepEqual(await sent('rail_search', { from: '九份' }, { to: 'STOP-TPE1234', toText: '故宮路口' }), { from_place: '九份', to_place: '故宮路口', to_scope: 'TPE', ...terms })
+  assert.deepEqual(await sent('rail_search', { from: '九份', submit: true }, { ...point, to: 'GEO-2504780-12151700' }), { from_place: '九份', to_lat: 25.0478, to_lon: 121.517, ...terms })
+  // LLM 照文件用 trip_plan：畫面上的「選定的位置」換回座標
+  assert.deepEqual(await sent('trip_plan', { from: '選定的位置', to: '台中', place: '九份' }, point), { from_lat: 25.0136, from_lon: 121.4628, to: 'TRA-3300', to_place: '九份' })
+})
+
+test('回程、重說一次：高鐵站還是高鐵站，不會因為同名換成台鐵', async () => {
+  const on = env({ searched: true, form: { ...FORM, from: 'THSR-1000', to: 'THSR-1040', week: 5, time: '09:00', extra: 1 } })
+  const q = async (p, e = on) => route(await planStep(step('rail_search', { submit: true, ...p }), e)).query
+  assert.deepEqual(await q({ from: '台中', to: '台北' }), { a: 'THSR-1040', b: 'THSR-1000', w: '5', time: '09:00', noe: '1' })
+  assert.deepEqual(await q({ from: '台北', to: '台中', time: '15:00' }), { a: 'THSR-1000', b: 'THSR-1040', w: '5', time: '15:00', noe: '1' })
+  // 說了別的系統、只有一端相同：不是原來那一組
+  assert.equal((await q({ from: '台北', from_system: '台鐵', to: '台中' })).a, 'TRA-1000')
+  const other = { from: '台北', to: '花蓮' }
+  assert.deepEqual(await q(other), { a: 'TRA-1000', b: 'TRA-7000', w: '3', time: '10:05' })
+  // 用戶只說了一端，另一端是 LLM 照畫面寫的：沿用畫面上的站、日期與時刻；兩端都說了才是新的查詢
+  const kept = { a: 'THSR-1000', b: 'TRA-7000', w: '5', time: '09:00', noe: '1' }
+  for (const text of ['改去花蓮好了', '花蓮に変更して', 'Change it to Hualien']) assert.deepEqual(await q(other, { ...on, text }), kept, text)
+  assert.deepEqual(await q({ from: '花蓮', to: '台中' }, { ...on, text: '改從花蓮出發' }), { ...kept, a: 'TRA-7000', b: 'THSR-1040' })
+  for (const text of ['台北到花蓮', '台北から花蓮まで', 'Taipei to Hualien', '从台北到花莲', '타이베이에서 화롄까지']) assert.equal((await q(other, { ...on, text })).time, '10:05', text)
+})
+
+test('排序：看的是畫面上那個查詢有沒有結果；回首頁開旅程', async () => {
+  assert.equal((await planStep(step('rail_sort', { by: 'cheapest' }), home())).effects[0].type, 'railSort')
+  assert.equal((await planStep(step('rail_sort', { by: 'cheapest' }), home({}, { searched: false }))).error.key, 'noResult')
+  const open = async (page) => planHref((await planStep(normalizeSteps([step('open_page', { page })])[0], env())).effects)
+  assert.deepEqual([await open('home'), await open('search'), await open('about')], ['/', '/search', '/about'])
 })
 
 // ---------------------------------------------------------------- 位置與方案卡片
@@ -427,11 +499,11 @@ test('停止：中斷連線，之後還能再送', async () => {
 
 test('情境：台灣時間（和裝置時區無關）、畫面狀態、前面的對話、回話語言', () => {
   // UTC 12/23 16:30＝台灣 12/24 00:30
-  const text = contextText('改成<b>下午</b>', { page: '軌道查詢', lang: 'zh-TW', rail_from: '台北', evil: 'x', results: ['1. 甲', 5], auto: false }, [{ role: 'user', text: '太舊' }, { role: 'user', text: '去台中' }, { role: 'assistant', text: '好' }], { now: new Date('2026-12-23T16:30:00Z'), hasBus: false, historyMax: 2 })
+  const text = contextText('改成<b>下午</b>', { page: '軌道運輸', lang: 'zh-TW', rail_from: '台北', evil: 'x', results: ['1. 甲', 5], auto: false }, [{ role: 'user', text: '太舊' }, { role: 'user', text: '去台中' }, { role: 'assistant', text: '好' }], { now: new Date('2026-12-23T16:30:00Z'), hasBus: false, historyMax: 2 })
   assert.ok(text.startsWith('現在：2026-12-24（星期四）00:30（台灣時間）\n'), text)
   assert.ok(text.includes('今天 2026-12-24（四）、明天 2026-12-25（五）、後天 2026-12-26（六）、2026-12-27（日）'))
   assert.ok(text.includes('公車客運目前沒有開放'))
-  assert.ok(text.includes('目前畫面：page＝軌道查詢；rail_from＝台北\n'))
+  assert.ok(text.includes('目前畫面：page＝軌道運輸；rail_from＝台北\n'))
   assert.ok(text.includes('依這裡回答）：\n- 1. 甲\n前面的對話：\n用戶：去台中\n助理：好\n回話語言（用戶這句話的文字）：繁體中文。'))
   assert.ok(!text.includes('evil') && !text.includes('太舊'))
 })

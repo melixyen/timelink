@@ -11,10 +11,19 @@ import { defineStore } from 'pinia'
 import { api } from '@/api/txapi'
 import { waitTurn } from '@/ai/wait'
 import { config } from '@/config'
+import { t } from '@/i18n'
+import { usePublicStationStore } from '@/stores/publicStation'
 import { hasTransport } from '@/stores/transports'
 import { setupSearch } from '@/stores/search'
 import { OD_RADIUS_DEFAULT } from '@/utils/busOd'
-import { isRailEnd, parseUse, useText } from '@/utils/tripEnd'
+import { isRailEnd, parseEnd, parseUse, useText } from '@/utils/tripEnd'
+
+/** 起訖的名稱：車站用目前語言的站名，座標沒有名稱時寫「選定的位置」，其他用選的時候記下的名稱 */
+export function endName(item, side) {
+  const code = item[side]
+  if (isRailEnd(code)) return usePublicStationStore().stationName(code)
+  return item[`${side}Text`] || (parseEnd(code)?.kind === 'geo' ? t('trip.point') : code || '')
+}
 
 /** 這次查詢真的會用的交通工具（公車沒開放時只有鐵路） */
 export function usesOf(form) {

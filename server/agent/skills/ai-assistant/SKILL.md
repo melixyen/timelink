@@ -79,6 +79,8 @@ AssistantChat → stores/assistant.js → ai/client.js（CHANG_JSON SDK）
 - **語言**：以用戶這句話的內容為主，介面語言次之，瀏覽器語言只當輔助。文字種類由程式（`langOf`、`aiLangOf`）先判斷再告訴 LLM（繁簡、中英夾雜時 LLM 自己判斷不穩定）；拉丁字母的語言由 LLM 分辨。繁體回話裡夾的簡體字由程式換回來（`replyOf`、`aiReply`）
 - LLM 只給站名、路線名，代碼由前端查；找不到時顯示前端的說明，不用 LLM 事先寫的「我幫你查」
 - 只知道起站時只填表單；只知道目的地時請用戶提供位置；都不拿表單的預設站去查；末班車用「隔天 03:55 前抵達」、首班車用「04:00 後出發」查
+- **接著改條件（「改成下午三點」「那回程呢」）改的是畫面上的那個查詢，而且留在原來那一頁**：首頁的旅程和軌道運輸各有自己的查詢，在別的頁面時是最後看的那一個（`stores/assistant.js` 的 `onScreen`）；用戶把起訖兩端都說了、和畫面上的不同，才算新的查詢，開軌道運輸（`plan.js` 的 `isNew`）；用戶只說了一端，另一端是 LLM 照畫面寫的不算（`onScreen`、`resolve.js` 的 `saidIn`）。
+  LLM 只看得到名稱：首頁選的站牌、地圖上點的位置（畫面狀態寫「選定的位置」）、台鐵還是高鐵站，由前端照名稱認回原本選的那一端（`plan.js` 的 `onScreen`、`pinned`），不重新找
 - LLM 供應商瞬間限流時自動再試一次，還是失敗才回錯誤（聊天室有「重試」）
 
 ## 圓球與彈窗
@@ -139,5 +141,5 @@ AssistantChat → stores/assistant.js → ai/client.js（CHANG_JSON SDK）
 - `cd client && npm test`：指令檢查、連線（換 token、情境、語言、重試、忙碌、停止、SSE）、操作計畫（不連網路）
 - `cd server && php agent/skills/ai-assistant/scripts/plan_test.php`：挑方案的規則（假資料，不讀離線資料、不連網路）。改了 `plan.php` 就跑
 - 真的 LLM 來回：`TDX_BASE=<本機後端> TDX_PAT=<後臺 PAT> node --import ./tests/bus/_setup/register.mjs tests/ai/ask_llm.mjs`（在 `client/` 執行）。
-  題目在 `client/tests/ai/questions.mjs`，每題寫明最後的網址、表單值或回話條件；`--only=r,b` 只跑部分、`--jobs=3` 同時幾題、`--save=檔案` 存原始回應。
+  題目在 `client/tests/ai/questions.mjs`，每題寫明最後的網址、表單值或回話條件（有好幾種都算對時寫成陣列），站在首頁問的加 `ctx.page: 'home'`；`--only=r,b` 只跑部分、`--jobs=3` 同時幾題、`--save=檔案` 存原始回應。
   連法看後端的 `AI_CHAT_DIRECT`，和網頁相同；本機要經過 HTTP 代理才能對外時加 `NODE_USE_ENV_PROXY=1`。沒帶 PAT 會碰到次數限制。改了提示文件、指令表、`plan.js` 或 `plan.php` 之後跑一次；LLM 每次回答不同，偶爾一兩題不符合時先用 `--only` 重問幾次再判斷

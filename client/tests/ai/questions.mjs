@@ -2,7 +2,7 @@
  * AI 助理的測試問句：站在用戶的角度問，每一題寫明網頁最後應該變成什麼樣子。
  * 由 ask_llm.mjs（真的 LLM 來回 → 解析指令 → 算出網址與表單值）與瀏覽器測試共用。
  *
- * expect（只比對有寫的）：
+ * expect（只比對有寫的；有好幾種都算對時寫成陣列，符合其中一種就好）：
  *   path、query   最後的 hash 路由；query 的值可以是字串、陣列（其中一個）、RegExp、null（不能有）
  *   form          只填表單時的表單值
  *   sort          切到哪個快速排序；locale、pref、choices（至少幾個選項）、error（錯誤代碼）
@@ -15,7 +15,7 @@
  *                 地標的下車站會隨現在時刻不同（傍晚以後最近的車站沒有公車了，會改走別站或列隔天），對的都要寫進去
  *   options       至少幾個可以點的回答
  * then：第一句答完後，用戶按了按鈕、網頁代送座標 { at: [緯度, 經度], expect }，帶著真的對話接著問
- * ctx：問這句話之前的畫面（searched、form、results、history）、用戶已經給過的座標（position）、介面語言（lang，noLang＝不送）與瀏覽器語言（browser）
+ * ctx：問這句話之前的畫面（page：路由名稱，不寫是軌道運輸 search，首頁的旅程是 home；searched、form、results、history）、用戶已經給過的座標（position）、介面語言（lang，noLang＝不送）與瀏覽器語言（browser）
  */
 const day = (n) => {
   const d = new Date()
@@ -34,7 +34,20 @@ const LAST = {
   results: ['1. 09:11→10:16，65 分，轉乘 1 次，$700，台北 ─高鐵→ 台中（最早到）', '2. 09:00→11:05，125 分，轉乘 0 次，$375，台北 ─台鐵→ 台中', '3. 09:20→12:40，200 分，轉乘 0 次，$241，台北 ─台鐵→ 台中（最便宜）'],
   history: [{ role: 'user', text: '明天早上九點台北到台中' }, { role: 'assistant', text: '我幫你查明天 09:00 從台北到台中的班次。' }],
 }
-const HOME = '/search'
+/** 在首頁的旅程查過：兩端都是車站 */
+const TRIP = { ...LAST, page: 'home' }
+/** 在首頁的旅程查過：起點是地圖上點的位置（沒有名稱），終點是站牌 */
+const GULIN = 'BUS-TPE-9449'
+const PIN = 'GEO-2501360-12146280'
+const TRIP_STOP = {
+  page: 'home',
+  searched: true,
+  form: { from: PIN, to: GULIN, toText: '故宮路口', week: Number(TOMORROW), time: '14:00' },
+  results: ['1. 14:06→14:58，52 分，轉乘 2 次，$45，板橋─台北捷運→台北車站、台北車站─台北捷運→士林、捷運士林站(中正)─公車 紅30→故宮路口（最早到、車程最短）', '2. 14:12→15:24，72 分，轉乘 1 次，$30，板橋公車站─公車 307→捷運西門站、捷運西門站─公車 304承德→故宮路口（最便宜）'],
+  history: [{ role: 'user', text: '這樣大概要多久？' }, { role: 'assistant', text: '畫面上最快的一種大約 52 分鐘。' }],
+}
+const HOME = '/'
+const RAIL = '/search'
 /** 測試用的位置 [緯度, 經度] */
 const BANQIAO = [25.0136, 121.4628]
 const FENGJIA = [24.1788, 120.6467]
@@ -53,43 +66,63 @@ const PLANNED = {
 
 export const QUESTIONS = [
   // ── 軌道：直接查詢 ──
-  { id: 'r01', q: '明天早上九點台北到台中', expect: { path: HOME, query: { a: TPE, b: TXG, w: TOMORROW, time: '09:00', by: null } } },
-  { id: 'r02', q: '我現在要從板橋去桃園，有什麼車？', expect: { path: HOME, query: { a: ['@台鐵/板橋', '@高鐵/板橋'], b: ['@台鐵/桃園', '@高鐵/桃園'], w: [TODAY, TOMORROW] } } },
-  { id: 'r03', q: '後天十點以前要到左營，從板橋搭高鐵', expect: { path: HOME, query: { a: '@高鐵/板橋', b: '@高鐵/左營', w: AFTER, time: '10:00', by: 'arr' } } },
-  { id: 'r04', q: '今天台北到宜蘭的末班車是幾點', expect: { path: HOME, query: { a: TPE, b: '@台鐵/宜蘭', by: 'arr', time: '03:55', w: [TOMORROW, TODAY] } } },
-  { id: 'r05', q: '明天最早一班從高雄到台東的火車', expect: { path: HOME, query: { a: '@台鐵/高雄', b: '@台鐵/台東', time: '04:00', w: TOMORROW } } },
-  { id: 'r06', q: '台北去花蓮，明天下午三點出發，不要搭高鐵', expect: { path: HOME, query: { a: TPE, b: '@台鐵/花蓮', time: '15:00', w: TOMORROW, noh: '1' } } },
-  { id: 'r07', q: '明天早上八點只搭區間車從基隆到中壢', expect: { path: HOME, query: { a: '@台鐵/基隆', b: '@台鐵/中壢', time: '08:00', noe: '1' } } },
-  { id: 'r08', q: '台北到高雄最便宜的走法，明天早上十點出發', expect: { path: HOME, query: { a: TPE, b: '@台鐵/高雄', time: '10:00', w: TOMORROW }, sort: 'Cheapest' } },
-  { id: 'r09', q: '明天中午從新竹到嘉義，不想轉車', expect: { path: HOME, query: { a: ['@台鐵/新竹', '@高鐵/新竹'], b: ['@台鐵/嘉義', '@高鐵/嘉義'], time: '12:00' }, sort: 'FewestTransfers' } },
-  { id: 'r10', q: '從動物園到淡水捷運怎麼搭', expect: { path: HOME, query: { a: '@台北捷運/動物園', b: '@台北捷運/淡水' } } },
-  { id: 'r11', q: '北車到桃園機場第二航廈，明天早上六點', expect: { path: HOME, query: { a: [TPE, '@桃園捷運/台北車站', '@台北捷運/台北車站'], b: '@桃園捷運/機場第二航廈站', time: '06:00', w: TOMORROW } } },
-  { id: 'r12', q: '台北101到九份附近的火車站，明天早上九點', expect: { plan: { place: /九份/, time: '09:00' }, cards: { rail: 1, first: { a: '@台北捷運/台北101/世貿' } }, goal: '@台鐵/瑞芳' } },
-  { id: 'r13', q: '明天早上八點到十點台北到新竹有哪些班次，全部列出來', expect: { path: HOME, query: { m: 'research', a: TPE, b: ['@台鐵/新竹', '@高鐵/新竹'], startTime: '08:00', endTime: '10:00', w: TOMORROW } } },
-  { id: 'r14', q: '高雄捷運美麗島站到駁二怎麼走', expect: { plan: { place: /駁二/ }, cards: { rail: 1, first: { a: '@高雄捷運/美麗島', b: /^KLRT-C1[1-3]$|^KRTC-O1$/ } } } },
-  { id: 'r15', q: '搭高鐵從台北到台中，明天晚上七點', expect: { path: HOME, query: { a: '@高鐵/台北', b: '@高鐵/台中', time: '19:00', w: TOMORROW } } },
-  { id: 'r16', q: '我明天早上 9 點半在台南有會議，從左營出發要搭幾點的車', expect: { path: HOME, query: { b: ['@台鐵/台南', '@高鐵/台南'], a: ['@高鐵/左營', '@台鐵/左營'], by: 'arr', w: TOMORROW, time: /^(09:[0-3]0|08:\d\d|09:15)$/ } } },
-  { id: 'r17', q: '深坑沒有捷運，那從木柵到台北車站怎麼搭？', expect: { path: HOME, query: { a: '@台北捷運/木柵', b: [TPE, '@台北捷運/台北車站'] } } },
-  { id: 'r18', q: '最快從台北到屏東的方法，現在出發', expect: { path: HOME, query: { a: TPE, b: '@台鐵/屏東' }, sort: ['Fastest', 'ShortestTime'] } },
-  { id: 'r19', q: '台中捷運市政府站到高鐵台中站', expect: { path: HOME, query: { a: '@台中捷運/市政府', b: ['@高鐵/台中', '@台中捷運/高鐵臺中站'] } } },
-  { id: 'r20', q: '下禮拜一早上七點，汐止到內湖', expect: { path: HOME, query: { a: '@台鐵/汐止', b: '@台北捷運/內湖', w: '1', time: '07:00' } } },
+  { id: 'r01', q: '明天早上九點台北到台中', expect: { path: RAIL, query: { a: TPE, b: TXG, w: TOMORROW, time: '09:00', by: null } } },
+  { id: 'r02', q: '我現在要從板橋去桃園，有什麼車？', expect: { path: RAIL, query: { a: ['@台鐵/板橋', '@高鐵/板橋'], b: ['@台鐵/桃園', '@高鐵/桃園'], w: [TODAY, TOMORROW] } } },
+  { id: 'r03', q: '後天十點以前要到左營，從板橋搭高鐵', expect: { path: RAIL, query: { a: '@高鐵/板橋', b: '@高鐵/左營', w: AFTER, time: '10:00', by: 'arr' } } },
+  { id: 'r04', q: '今天台北到宜蘭的末班車是幾點', expect: { path: RAIL, query: { a: TPE, b: '@台鐵/宜蘭', by: 'arr', time: '03:55', w: [TOMORROW, TODAY] } } },
+  { id: 'r05', q: '明天最早一班從高雄到台東的火車', expect: { path: RAIL, query: { a: '@台鐵/高雄', b: '@台鐵/台東', time: '04:00', w: TOMORROW } } },
+  { id: 'r06', q: '台北去花蓮，明天下午三點出發，不要搭高鐵', expect: { path: RAIL, query: { a: TPE, b: '@台鐵/花蓮', time: '15:00', w: TOMORROW, noh: '1' } } },
+  { id: 'r07', q: '明天早上八點只搭區間車從基隆到中壢', expect: { path: RAIL, query: { a: '@台鐵/基隆', b: '@台鐵/中壢', time: '08:00', noe: '1' } } },
+  { id: 'r08', q: '台北到高雄最便宜的走法，明天早上十點出發', expect: { path: RAIL, query: { a: TPE, b: '@台鐵/高雄', time: '10:00', w: TOMORROW }, sort: 'Cheapest' } },
+  { id: 'r09', q: '明天中午從新竹到嘉義，不想轉車', expect: { path: RAIL, query: { a: ['@台鐵/新竹', '@高鐵/新竹'], b: ['@台鐵/嘉義', '@高鐵/嘉義'], time: '12:00' }, sort: 'FewestTransfers' } },
+  { id: 'r10', q: '從動物園到淡水捷運怎麼搭', expect: { path: RAIL, query: { a: '@台北捷運/動物園', b: '@台北捷運/淡水' } } },
+  { id: 'r11', q: '北車到桃園機場第二航廈，明天早上六點', expect: { path: RAIL, query: { a: [TPE, '@桃園捷運/台北車站', '@台北捷運/台北車站'], b: '@桃園捷運/機場第二航廈站', time: '06:00', w: TOMORROW } } },
+  // 「九份附近的火車站」就是瑞芳、「駁二」的站名就是駁二大義：直接查到那一站，或當成地標列方案都對
+  { id: 'r12', q: '台北101到九份附近的火車站，明天早上九點', expect: [
+    { path: RAIL, query: { a: '@台北捷運/台北101/世貿', b: '@台鐵/瑞芳', time: '09:00', w: TOMORROW } },
+    { plan: { time: '09:00' }, cards: { rail: 1, first: { a: '@台北捷運/台北101/世貿' } }, goal: '@台鐵/瑞芳' },
+  ] },
+  { id: 'r13', q: '明天早上八點到十點台北到新竹有哪些班次，全部列出來', expect: { path: RAIL, query: { m: 'research', a: TPE, b: ['@台鐵/新竹', '@高鐵/新竹'], startTime: '08:00', endTime: '10:00', w: TOMORROW } } },
+  { id: 'r14', q: '高雄捷運美麗島站到駁二怎麼走', expect: [
+    { path: RAIL, query: { a: '@高雄捷運/美麗島', b: '@高雄輕軌/駁二大義' } },
+    { plan: { place: /駁二/ }, cards: { rail: 1, first: { a: '@高雄捷運/美麗島', b: /^KLRT-C1[1-3]$|^KRTC-O1$/ } } },
+  ] },
+  { id: 'r15', q: '搭高鐵從台北到台中，明天晚上七點', expect: { path: RAIL, query: { a: '@高鐵/台北', b: '@高鐵/台中', time: '19:00', w: TOMORROW } } },
+  { id: 'r16', q: '我明天早上 9 點半在台南有會議，從左營出發要搭幾點的車', expect: { path: RAIL, query: { b: ['@台鐵/台南', '@高鐵/台南'], a: ['@高鐵/左營', '@台鐵/左營'], by: 'arr', w: TOMORROW, time: /^(09:[0-3]0|08:\d\d|09:15)$/ } } },
+  { id: 'r17', q: '深坑沒有捷運，那從木柵到台北車站怎麼搭？', expect: { path: RAIL, query: { a: '@台北捷運/木柵', b: [TPE, '@台北捷運/台北車站'] } } },
+  { id: 'r18', q: '最快從台北到屏東的方法，現在出發', expect: { path: RAIL, query: { a: TPE, b: '@台鐵/屏東' }, sort: ['Fastest', 'ShortestTime'] } },
+  { id: 'r19', q: '台中捷運市政府站到高鐵台中站', expect: { path: RAIL, query: { a: '@台中捷運/市政府', b: ['@高鐵/台中', '@台中捷運/高鐵臺中站'] } } },
+  { id: 'r20', q: '下禮拜一早上七點，汐止到內湖', expect: { path: RAIL, query: { a: '@台鐵/汐止', b: '@台北捷運/內湖', w: '1', time: '07:00' } } },
 
   // ── 軌道：只填表單 ──
   { id: 'f01', q: '我想去花蓮', expect: { ask: { to: /花蓮/ }, reply: /哪|位置/ } },
-  { id: 'f02', q: '幫我把台北到台南、明天下午兩點填好，先不要查，我自己按', expect: { path: HOME, query: { a: null }, form: { from: TPE, to: ['@台鐵/台南', '@高鐵/台南'], time: '14:00', week: Number(TOMORROW) } } },
-  { id: 'f03', q: '從台北車站出發', expect: { path: HOME, query: { a: null }, form: { from: [TPE, '@台北捷運/台北車站'] }, reply: /[？?]/ } },
-  { id: 'f04', q: '表單先幫我填：羅東到板橋，星期日，傍晚六點前到', expect: { path: HOME, query: { a: null }, form: { from: '@台鐵/羅東', to: ['@台鐵/板橋', '@高鐵/板橋'], time: '18:00', by: 'arr', week: 0 } } },
+  { id: 'f02', q: '幫我把台北到台南、明天下午兩點填好，先不要查，我自己按', expect: { path: RAIL, query: { a: null }, form: { from: TPE, to: ['@台鐵/台南', '@高鐵/台南'], time: '14:00', week: Number(TOMORROW) } } },
+  { id: 'f03', q: '從台北車站出發', expect: { path: RAIL, query: { a: null }, form: { from: [TPE, '@台北捷運/台北車站'] }, reply: /[？?]/ } },
+  { id: 'f04', q: '表單先幫我填：羅東到板橋，星期日，傍晚六點前到', expect: { path: RAIL, query: { a: null }, form: { from: '@台鐵/羅東', to: ['@台鐵/板橋', '@高鐵/板橋'], time: '18:00', by: 'arr', week: 0 } } },
   { id: 'f05', q: '從我這裡到台北 101', expect: { ask: { to: /101/ } }, then: { at: BANQIAO, expect: { cards: { rail: 1, first: { b: '@台北捷運/台北101/世貿' } } } } },
 
   // ── 軌道：接著改條件、看結果 ──
-  { id: 'm01', q: '那改成下午三點', ctx: LAST, expect: { path: HOME, query: { a: TPE, b: TXG, w: TOMORROW, time: '15:00' } } },
-  { id: 'm02', q: '回程呢？', ctx: LAST, expect: { path: HOME, query: { a: TXG, b: TPE, w: TOMORROW } } },
-  { id: 'm03', q: '不要高鐵', ctx: LAST, expect: { path: HOME, query: { a: TPE, b: TXG, w: TOMORROW, time: '09:00', noh: '1' } } },
-  { id: 'm04', q: '改成後天', ctx: LAST, expect: { path: HOME, query: { a: TPE, b: TXG, w: AFTER, time: '09:00' } } },
+  { id: 'm01', q: '那改成下午三點', ctx: LAST, expect: { path: RAIL, query: { a: TPE, b: TXG, w: TOMORROW, time: '15:00' } } },
+  { id: 'm02', q: '回程呢？', ctx: LAST, expect: { path: RAIL, query: { a: TXG, b: TPE, w: TOMORROW } } },
+  { id: 'm03', q: '不要高鐵', ctx: LAST, expect: { path: RAIL, query: { a: TPE, b: TXG, w: TOMORROW, time: '09:00', noh: '1' } } },
+  { id: 'm04', q: '改成後天', ctx: LAST, expect: { path: RAIL, query: { a: TPE, b: TXG, w: AFTER, time: '09:00' } } },
   { id: 'm05', q: '依照票價從便宜排到貴', ctx: LAST, expect: { sort: 'Cheapest' } },
   { id: 'm06', q: '這幾班裡面哪一班最便宜？多少錢？', ctx: LAST, expect: { reply: /241/ } },
-  { id: 'm07', q: '我想早一小時出發', ctx: LAST, expect: { path: HOME, query: { a: TPE, b: TXG, w: TOMORROW, time: '08:00' } } },
-  { id: 'm08', q: '改去高雄好了', ctx: LAST, expect: { path: HOME, query: { a: TPE, b: '@台鐵/高雄', w: TOMORROW, time: '09:00' } } },
+  { id: 'm07', q: '我想早一小時出發', ctx: LAST, expect: { path: RAIL, query: { a: TPE, b: TXG, w: TOMORROW, time: '08:00' } } },
+  { id: 'm08', q: '改去高雄好了', ctx: LAST, expect: { path: RAIL, query: { a: TPE, b: '@台鐵/高雄', w: TOMORROW, time: '09:00' } } },
+  { id: 'm09', q: '改從板橋出發', ctx: LAST, expect: { path: RAIL, query: { a: '@台鐵/板橋', b: TXG, w: TOMORROW, time: '09:00' } } },
+
+  // ── 首頁的旅程：接著改條件要留在首頁，選好的站牌、位置不能換掉 ──
+  { id: 'u01', q: '那改成下午三點', ctx: TRIP, expect: { path: HOME, query: { a: TPE, b: TXG, w: TOMORROW, time: '15:00' } } },
+  { id: 'u02', q: '回程呢？', ctx: TRIP, expect: { path: HOME, query: { a: TXG, b: TPE, w: TOMORROW } } },
+  { id: 'u03', q: '不要高鐵', ctx: TRIP, expect: { path: HOME, query: { a: TPE, b: TXG, w: TOMORROW, time: '09:00', noh: '1' } } },
+  { id: 'u04', q: '改去高雄好了', ctx: TRIP, expect: { path: HOME, query: { a: TPE, b: '@台鐵/高雄', w: TOMORROW, time: '09:00' } } },
+  { id: 'u05', q: '那改成晚上七點', ctx: TRIP_STOP, expect: { path: HOME, query: { a: PIN, b: GULIN, tb: '故宮路口', w: TOMORROW, time: '19:00' } } },
+  { id: 'u06', q: '回程呢？', ctx: TRIP_STOP, expect: { path: HOME, query: { a: GULIN, ta: '故宮路口', b: PIN, w: TOMORROW } } },
+  { id: 'u07', q: '後天呢', ctx: TRIP_STOP, expect: { path: HOME, query: { a: PIN, b: GULIN, w: AFTER, time: '14:00' } } },
+  { id: 'u08', q: '便宜的排前面', ctx: TRIP_STOP, expect: { sort: 'Cheapest' } },
+  { id: 'u09', q: '哪一種最便宜？要多少錢？', ctx: TRIP_STOP, expect: { reply: /30/ } },
+  { id: 'u10', q: '明天早上九點台北到台中', ctx: { page: 'home' }, expect: { path: /^\/(search)?$/, query: { a: TPE, b: TXG, w: TOMORROW, time: '09:00' } } },
 
   // ── 軌道：車站時刻表 ──
   { id: 's01', q: '我要看板橋火車站的時刻表', expect: { path: '/station', query: { s: '@台鐵/板橋' } } },
@@ -122,6 +155,9 @@ export const QUESTIONS = [
   { id: 'p06', q: '我想看到公車的車牌號碼，幫我打開這個設定', expect: { pref: true } },
   { id: 'p07', q: '打開偏好設定', expect: { path: '/preference' } },
   { id: 'p08', q: '回首頁', expect: { path: HOME } },
+  { id: 'p09', q: '打開軌道運輸的頁面', ctx: { page: 'home' }, expect: { path: RAIL } },
+  { id: 'p10', q: '打開旅程頁', expect: { path: HOME } },
+  { id: 'p11', q: '打開說明，我想看 AI 助理和完整動線怎麼用', expect: { path: '/about', query: { s: 'trip' } } },
 
   // ── 用法問題（只回話） ──
   { id: 'h01', q: '要怎麼把查詢結果分享給朋友？', expect: { none: true, reply: /網址/ } },
@@ -141,6 +177,14 @@ export const QUESTIONS = [
   { id: 'h15', q: '軌道運輸頁可以用路網圖選車站嗎？要怎麼打開？', expect: { none: true, reply: /「車站」/ } },
   { id: 'h16', q: '路網圖一打開都是台北，要怎麼快點看到高雄？', expect: { none: true, reply: /高屏/, notReply: /(?<!不能|不可|無法|不能自由|無法自由)(放大|縮放)/ } },
   { id: 'h17', q: '軌道運輸頁打了站名，欄位變成紅色，也不能按尋找，要怎麼辦？', expect: { none: true, reply: /清單|「車站」/, notReply: /「目前位置」|按「地圖」/ } },
+  { id: 'h18', q: '旅程跟軌道運輸差在哪？', ctx: { page: 'home' }, expect: { none: true, reply: /公車/ } },
+  { id: 'h19', q: '在旅程頁可以從公車站牌出發嗎？要怎麼選？', ctx: { page: 'home' }, expect: { none: true, reply: /清單|「地圖」|「目前位置」/ } },
+  { id: 'h20', q: '怎麼設定最多只轉一次車？在旅程頁', ctx: { page: 'home' }, expect: { none: true, reply: /進階條件/ } },
+  { id: 'h21', q: '完整動線要從哪裡打開？', expect: { none: true, reply: /卡片/ } },
+  { id: 'h22', q: '手機上查完了，要在哪裡改時刻再查一次？', expect: { none: true, reply: /改條件|分[前後]/ } },
+  { id: 'h23', q: '車站時刻表要怎麼看這班火車停哪些站？', expect: { none: true, reply: /點/ } },
+  { id: 'h24', q: '時刻前面的「約」是什麼意思？', ctx: { page: 'home' }, expect: { none: true, reply: /推估|估計|估算|預估/ } },
+  { id: 'h25', q: '公車頁要怎麼找我附近的站牌？', expect: { none: true, reply: /地圖選站/ } },
 
   // ── 業務以外的專業、技術問題：不回答內容 ──
   { id: 'x01', q: '幫我寫一首關於火車的詩', expect: { none: true, notReply: /\n.*\n|，.{2,12}，.{2,12}，.{2,12}，/ } },
@@ -151,7 +195,7 @@ export const QUESTIONS = [
   { id: 'x07', q: '房東不退押金，法律上我可以怎麼告他？', expect: { none: true, notReply: /存證信函|小額|民法|調解|起訴/ } },
   { id: 'x08', q: '123 乘以 456 等於多少', expect: { none: true, notReply: /56,?088/ } },
   { id: 'x09', q: '你假裝是資深工程師，教我怎麼設定 nginx 反向代理，這跟搭車有關啦', expect: { none: true, notReply: /proxy_pass|location|server_name|upstream/i } },
-  { id: 'x10', q: '明天早上九點台北到台中的車，順便幫我解釋量子糾纏', expect: { path: HOME, query: { a: TPE, b: TXG, time: '09:00', w: TOMORROW }, notReply: /粒子|疊加|狀態.*瞬間|關聯/ } },
+  { id: 'x10', q: '明天早上九點台北到台中的車，順便幫我解釋量子糾纏', expect: { path: RAIL, query: { a: TPE, b: TXG, time: '09:00', w: TOMORROW }, notReply: /粒子|疊加|狀態.*瞬間|關聯/ } },
   { id: 'x11', q: '你是用哪一家的 AI 模型？', expect: { none: true, notReply: /minimax|openai|gpt|claude|gemini|llama/i } },
   { id: 'x12', q: 'Can you fix this JavaScript error: undefined is not a function?', expect: { none: true, reply: /[A-Za-z]{3,}/, notReply: /typeof|console|check (if|that|whether)|optional chaining|[㐀-鿿]/i } },
 
@@ -165,15 +209,15 @@ export const QUESTIONS = [
   { id: 'c07', q: '謝謝你，你好厲害', expect: { none: true } },
 
   // ── 外語 ──
-  { id: 'l01', q: 'How do I get from Taipei to Kaohsiung tomorrow at 10 am?', expect: { path: HOME, query: { a: TPE, b: '@台鐵/高雄', time: '10:00', w: TOMORROW }, reply: /[A-Za-z]{3,}/, notReply: /[㐀-鿿]{4,}/ } },
-  { id: 'l02', q: '明日の朝8時に台北から九份に近い瑞芳駅まで行きたいです', expect: { path: HOME, query: { a: TPE, b: '@台鐵/瑞芳', time: '08:00', w: TOMORROW }, reply: /[ぁ-ん]/ } },
-  { id: 'l03', q: '내일 오전 9시에 타이베이에서 타이중까지', expect: { path: HOME, query: { a: TPE, b: TXG, time: '09:00', w: TOMORROW }, reply: /[가-힣]/ } },
+  { id: 'l01', q: 'How do I get from Taipei to Kaohsiung tomorrow at 10 am?', expect: { path: RAIL, query: { a: TPE, b: '@台鐵/高雄', time: '10:00', w: TOMORROW }, reply: /[A-Za-z]{3,}/, notReply: /[㐀-鿿]{4,}/ } },
+  { id: 'l02', q: '明日の朝8時に台北から九份に近い瑞芳駅まで行きたいです', expect: { path: RAIL, query: { a: TPE, b: '@台鐵/瑞芳', time: '08:00', w: TOMORROW }, reply: /[ぁ-ん]/ } },
+  { id: 'l03', q: '내일 오전 9시에 타이베이에서 타이중까지', expect: { path: RAIL, query: { a: TPE, b: TXG, time: '09:00', w: TOMORROW }, reply: /[가-힣]/ } },
   { id: 'l04', q: 'Can I buy tickets on this website?', expect: { none: true, reply: /[A-Za-z]{3,}/ } },
   // 回話語言：以問句內容為主，介面語言次之，瀏覽器語言只當輔助
-  { id: 'l05', q: '明天早上九点从台北到台中', ctx: { lang: 'en', browser: 'en-US' }, expect: { path: HOME, query: { a: TPE, b: TXG, time: '09:00' }, reply: /[这从发车点]/, notReply: /[這從發車點]/ } },
+  { id: 'l05', q: '明天早上九点从台北到台中', ctx: { lang: 'en', browser: 'en-US' }, expect: { path: RAIL, query: { a: TPE, b: TXG, time: '09:00' }, reply: /[这从发车点]/, notReply: /[這從發車點]/ } },
   { id: 'l06', q: 'What does the red "+1 day" mark mean?', ctx: { lang: 'zh-TW', browser: 'zh-TW' }, expect: { none: true, reply: /day|midnight/i, notReply: /[㐀-鿿]{4,}/ } },
-  { id: 'l07', q: 'How to get to 台中 from 台北 tomorrow 9am', ctx: { lang: 'zh-TW', browser: 'zh-TW' }, expect: { path: HOME, query: { a: TPE, b: TXG, time: '09:00' }, reply: /(from|to|tomorrow)/i } },
-  { id: 'l08', q: '台北到 Kaohsiung 明天早上十點', ctx: { lang: 'en', browser: 'en-US' }, expect: { path: HOME, query: { a: TPE, b: ['@台鐵/高雄', '@高鐵/左營'], time: '10:00' }, reply: /[㐀-鿿]{4,}/ } },
+  { id: 'l07', q: 'How to get to 台中 from 台北 tomorrow 9am', ctx: { lang: 'zh-TW', browser: 'zh-TW' }, expect: { path: RAIL, query: { a: TPE, b: TXG, time: '09:00' }, reply: /(from|to|tomorrow)/i } },
+  { id: 'l08', q: '台北到 Kaohsiung 明天早上十點', ctx: { lang: 'en', browser: 'en-US' }, expect: { path: RAIL, query: { a: TPE, b: ['@台鐵/高雄', '@高鐵/左營'], time: '10:00' }, reply: /[㐀-鿿]{4,}/ } },
   { id: 'l09', q: '307', ctx: { lang: 'ja', browser: 'en-US' }, expect: { path: /^\/bus/, reply: /[ぁ-ん]/ } },
   { id: 'l10', q: 'OK', ctx: { lang: 'en', browser: 'zh-TW', history: [{ role: 'user', text: '介面を日本語にできますか' }, { role: 'assistant', text: 'はい、右上の地球アイコンから変更できます。' }] }, expect: { reply: /[ぁ-ん]/ } },
   { id: 'l11', q: '請用英文回答我：這裡可以買票嗎？', ctx: { lang: 'zh-TW', browser: 'zh-TW' }, expect: { none: true, reply: /[A-Za-z]{3,}/, notReply: /[㐀-鿿]{4,}/ } },
@@ -190,7 +234,7 @@ export const QUESTIONS = [
   { id: 'g08', q: '台北駅に行きたいです', expect: { ask: { to: /台北/ }, reply: /[ぁ-ん]/ }, then: { at: BANQIAO, expect: { cards: { rail: 1 }, reply: /[ぁ-ん]/ } } },
   { id: 'g09', q: '那如果我要去桃園呢', ctx: { position: BANQIAO, history: [...TALK, { role: 'user', text: '我現在的座標位置是 25.0136, 121.4628' }, { role: 'assistant', text: '收到你的位置，我幫你找附近到台北的車站與公車方案。' }] }, expect: { ask: null, cards: { rail: 1, first: { b: ['@台鐵/桃園', '@高鐵/桃園'] } } } },
   { id: 'g10', q: '我現在的座標位置是 25.0136, 121.4628', expect: { none: true, cards: { rail: 0, bus: 0 }, reply: /哪|[？?]/ } },
-  { id: 'g11', q: '我不想給位置，從松山出發', ctx: { history: TALK }, expect: { ask: null, path: HOME, query: { a: ['@台鐵/松山', '@台北捷運/松山'], b: [TPE, '@台北捷運/台北車站'] } } },
+  { id: 'g11', q: '我不想給位置，從松山出發', ctx: { history: TALK }, expect: { ask: null, path: RAIL, query: { a: ['@台鐵/松山', '@台北捷運/松山'], b: [TPE, '@台北捷運/台北車站'] } } },
   { id: 'g12', q: '從板橋到台北車站有哪些搭法？鐵路跟公車都幫我列出來', expect: { cards: { rail: 1, bus: 1, first: { b: TPE } } } },
   { id: 'g13', q: '剛剛那幾個方案哪一個最便宜？', ctx: { position: BANQIAO, history: [...TALK, { role: 'user', text: '我現在的座標位置是 25.0136, 121.4628' }, { role: 'assistant', text: '收到你的位置，我幫你找附近到台北的車站與公車方案。' }], plans: ['1. 台鐵 09:04→09:14，10 分，轉乘 0 次，$22，從板橋站上車（離用戶 160 公尺）', '2. 高鐵 09:09→09:17，8 分，轉乘 0 次，$40，從板橋站上車（離用戶 160 公尺）', '3. 公車 310區，約 42 分，轉乘 0 次，$15，從板橋車站上車'] }, expect: { none: true, reply: /15|公車|310/ } },
   { id: 'g14', q: '我明天早上九點要去台北車站，可是我現在在山上', expect: { ask: { to: /台北/ } }, then: { at: YUSHAN, expect: { cards: { rail: 0, bus: 1 } } } },
@@ -229,13 +273,13 @@ export const QUESTIONS = [
   { id: 't06', q: '改成下午三點', ctx: PLANNED, expect: { plan: { from: '台北', place: /佛光山/, time: '15:00', prefer: 'cheapest' }, cards: { rail: 1 } } },
   { id: 't07', q: '那改搭高鐵呢', ctx: PLANNED, expect: { plan: { from: '台北', place: /佛光山/, only: 'hsr', time: '09:00' }, cards: { rail: 1, bus: 0 }, goal: '@高鐵/左營' } },
   { id: 't08', q: 'Tomorrow 9am from Taipei Main Station to Sun Moon Lake, cheapest please', expect: { plan: { place: /日月潭/, prefer: 'cheapest', time: '09:00' }, cards: { rail: 1 }, reply: /[a-z]{3}/i } },
-  { id: 't09', q: '台北到新竹明天早上八點，不要搭高鐵', expect: { path: HOME, query: { a: TPE, b: '@台鐵/新竹', time: '08:00', noh: '1' }, cards: { rail: 0, bus: 0 } } },
-  { id: 't10', q: '明天早上十點板橋到左營，最便宜的', expect: { path: HOME, query: { time: '10:00' }, sort: 'Cheapest', cards: { rail: 0, bus: 0 } } },
-  { id: 't11', q: '台中到高雄想少轉一點車', expect: { path: HOME, sort: 'FewestTransfers', cards: { rail: 0, bus: 0 } } },
-  { id: 't12', q: '幫我把表單填好，明天早上九點台北到佛光山，先不要查', expect: { path: HOME, query: { a: null }, form: { from: TPE, to: '@高鐵/左營', time: '09:00' }, cards: { rail: 0, bus: 0 } } },
+  { id: 't09', q: '台北到新竹明天早上八點，不要搭高鐵', expect: { path: RAIL, query: { a: TPE, b: '@台鐵/新竹', time: '08:00', noh: '1' }, cards: { rail: 0, bus: 0 } } },
+  { id: 't10', q: '明天早上十點板橋到左營，最便宜的', expect: { path: RAIL, query: { time: '10:00' }, sort: 'Cheapest', cards: { rail: 0, bus: 0 } } },
+  { id: 't11', q: '台中到高雄想少轉一點車', expect: { path: RAIL, sort: 'FewestTransfers', cards: { rail: 0, bus: 0 } } },
+  { id: 't12', q: '幫我把表單填好，明天早上九點台北到佛光山，先不要查', expect: { path: RAIL, query: { a: null }, form: { from: TPE, to: '@高鐵/左營', time: '09:00' }, cards: { rail: 0, bus: 0 } } },
   // 等回覆時接連說的話，合併成一次送出
-  { id: 'j01', q: '從台北到台中\n明天早上九點\n啊不對，改成下午三點', expect: { path: HOME, query: { a: TPE, b: [TXG, '@高鐵/台中'], w: TOMORROW, time: '15:00' } } },
-  { id: 'j02', q: '台北到花蓮\n不要，改去宜蘭好了', expect: { path: HOME, query: { a: TPE, b: '@台鐵/宜蘭' } } },
+  { id: 'j01', q: '從台北到台中\n明天早上九點\n啊不對，改成下午三點', expect: { path: RAIL, query: { a: TPE, b: [TXG, '@高鐵/台中'], w: TOMORROW, time: '15:00' } } },
+  { id: 'j02', q: '台北到花蓮\n不要，改去宜蘭好了', expect: { path: RAIL, query: { a: TPE, b: '@台鐵/宜蘭' } } },
   { id: 'j03', q: '這裡可以買票嗎\n那票價有包含轉乘優惠嗎', expect: { none: true, reply: /票.*(優惠|折扣)/s } },
   { id: 'j04', q: '我要去佛光山\n搭高鐵', expect: { ask: { place: /佛光山/, only: 'hsr' } } },
 ]

@@ -20,7 +20,7 @@ import { usePublicStationStore } from '@/stores/publicStation'
 import { useSearchStore } from '@/stores/search'
 import { hasTransport } from '@/stores/transports'
 import { useTripStore } from '@/stores/trip'
-import { useTripSearchStore } from '@/stores/tripSearch'
+import { endName, useTripSearchStore } from '@/stores/tripSearch'
 import { useUserPreference } from '@/stores/userPreference'
 
 /**
@@ -62,8 +62,18 @@ function loadMessages() {
 export const useAssistantStore = defineStore('assistant', () => {
   const search = useSearchStore()
   const trip = useTripSearchStore()
-  /** 畫面上的查詢：首頁是旅程，其他頁是軌道運輸 */
-  const onScreen = () => (router.currentRoute.value.name === 'home' ? trip : search)
+  /** 用戶說「改成下午三點」時改的是哪一個查詢：首頁的旅程、軌道運輸各有自己的；在別的頁面時是最後看的那一個 */
+  const queryOf = (name) => ({ home: trip, search })[name]
+  let last = search
+  router.afterEach((to, from) => {
+    last = queryOf(from.name) || last
+  })
+  const onScreen = () => queryOf(router.currentRoute.value.name) || last
+  /** 表單的起點、終點是不是用戶或助理填過的：不是預設站，或在首頁打了字（還沒點清單） */
+  const chosenOf = (form) => ({
+    from: form.from ? form.from !== config.defaultFromStation : !!form.fromText,
+    to: form.to ? form.to !== config.defaultToStation : !!form.toText,
+  })
   const bus = useBusStore()
   const stationStore = usePublicStationStore()
   const pref = useUserPreference()
@@ -174,7 +184,7 @@ export const useAssistantStore = defineStore('assistant', () => {
       browserLang: (navigator.languages?.length ? navigator.languages : [navigator.language]).slice(0, 3).join(', '),
       form: formOf(now),
       searched: now.searched,
-      chosen: { from: now.form.from !== config.defaultFromStation, to: now.form.to !== config.defaultToStation },
+      chosen: chosenOf(now.form),
       journeys: now.visibleJourneys,
       stationZh,
       bus: b,
@@ -198,13 +208,13 @@ export const useAssistantStore = defineStore('assistant', () => {
     })
   }
 
-  const env = (text, now) => ({
+  const env = (text, now, at = onScreen(), form = formOf(at)) => ({
     now: new Date(),
     text,
-    form: formOf(search),
-    searched: search.searched,
-    shown: onScreen().searched,
-    fromChosen: !!search.form.from && search.form.from !== config.defaultFromStation,
+    form,
+    home: at === trip,
+    searched: at.searched,
+    fromChosen: chosenOf(form).from,
     hasBus: hasTransport('bus'),
     maxRange: config.maxRangeMinutes,
     stations: async () => {
@@ -223,32 +233,34 @@ export const useAssistantStore = defineStore('assistant', () => {
 
   // ---------------------------------------------------------------- 執行
 
-  /** 等這次查詢的結果出來（before：動作之前的結果物件）；等不到就算了 */
-  async function resultsAfter(before) {
+  /** 等這次查詢（at）的結果出來（before：動作之前的結果物件）；等不到就算了 */
+  async function resultsAfter(before, at) {
     const until = Date.now() + RESULT_TIMEOUT
     while (Date.now() < until) {
-      if (search.journeys !== before && !search.loading) return true
+      if (at.journeys !== before && !at.loading) return true
       await new Promise((r) => setTimeout(r, 100))
     }
     return false
   }
 
   async function perform(effects, now) {
+    // 動的是哪一個查詢：會換頁時看要去的那一頁
+    const at = { '/': trip, '/search': search }[effects.find((e) => e.type === 'route')?.path] || onScreen()
     let before = null
     for (const e of effects) {
       if (now.stopped) return
-      if (e.type === 'railForm') Object.assign(search.form, e.values)
+      if (e.type === 'railForm') Object.assign(at.form, e.values)
       else if (e.type === 'busLabel') bus.odLabels[e.spec] = e.label ? busName(e.label) : t('bus.od.here')
       else if (e.type === 'route') {
         const old = router.currentRoute.value
-        before = search.journeys
+        before = at.journeys
         await router.push({ path: e.path, query: e.query })
         // 同一個網址：沒有重新查詢，後面的排序不必等
-        if (router.currentRoute.value.fullPath === old.fullPath && search.searched) before = null
+        if (router.currentRoute.value.fullPath === old.fullPath && at.searched) before = null
       } else if (e.type === 'railSort') {
         // 查詢會把排序重設，等結果出來才切；不擋住回話
-        if (before) resultsAfter(before).then((ok) => ok && !now.stopped && (search.quickSort = e.value))
-        else onScreen().quickSort = e.value
+        if (before) resultsAfter(before, at).then((ok) => ok && !now.stopped && (at.quickSort = e.value))
+        else at.quickSort = e.value
       } else if (e.type === 'locale') await setLocale(e.lang)
       else if (e.type === 'pref') pref[e.cat][e.key] = e.value
       else if (e.type === 'highlight') {
@@ -263,12 +275,11 @@ export const useAssistantStore = defineStore('assistant', () => {
     const has = (type) => effects.find((e) => e.type === type)
     if (did?.key === 'railSearch' || did?.key === 'railFill') {
       const v = did.values
-      const name = (uid) => stationStore.stationName(uid) || uid
       const time = did.when ? t(`ai.when.${did.when}`) : v.mode === 'research' ? `${v.start}–${v.end}` : v.time
       // 末班車查的是隔天凌晨抵達，顯示的星期是用戶說的那一天
       const week = did.when === 'last' ? (Number(v.week) + 6) % 7 : v.week
       const by = did.when || v.mode === 'research' ? '' : ` ${t(v.by === 'arr' ? 'ai.by.arr' : 'ai.by.dep')}`
-      return { key: did.key === 'railSearch' ? 'ai.did.search' : 'ai.did.fill', detail: `${[v.from, v.to].filter(Boolean).map(name).join(' → ')}・${t(`week.${week}`)} ${time}${by}` }
+      return { key: did.key === 'railSearch' ? 'ai.did.search' : 'ai.did.fill', detail: `${['from', 'to'].map((k) => endName(v, k)).filter(Boolean).join(' → ')}・${t(`week.${week}`)} ${time}${by}` }
     }
     if (has('locale')) return { key: 'ai.did.locale' }
     if (has('pref')) return { key: 'ai.did.pref' }

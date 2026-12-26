@@ -7,6 +7,7 @@
  * 有代碼＝鎖定了；沒有代碼、只有文字＝查詢時由後端比對
  */
 import { distance } from '@/ai/resolve'
+import { OD_RADIUS_DEFAULT } from '@/utils/busOd'
 
 /** 代碼 → { kind: 'rail'|'stop'|'station'|'geo', … }；空的、寫錯的回 null */
 export function parseEnd(code) {
@@ -47,6 +48,15 @@ export function parseUse(text) {
   const on = String(text || '').split(',').filter((k) => USES.includes(k))
   return Object.fromEntries(USES.map((k) => [k, !on.length || on.includes(k)]))
 }
+
+/** 首頁比軌道運輸多出來的網址參數（起訖的文字、選用的交通工具、站牌範圍、最多轉乘），不必寫的是 undefined */
+export const endQuery = (form) => ({
+  ta: isRailEnd(form.from) ? undefined : form.fromText || undefined,
+  tb: isRailEnd(form.to) ? undefined : form.toText || undefined,
+  use: form.use || undefined,
+  rad: form.r !== OD_RADIUS_DEFAULT ? String(form.r) : undefined,
+  mt: form.max !== '' ? form.max : undefined,
+})
 
 /** 打到一半的注音 */
 const BOPOMOFO = /[\u02c7\u02ca\u02cb\u02d9\u3105-\u312f]/g

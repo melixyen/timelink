@@ -4,6 +4,24 @@
 agent 資料夾的規則與 skills 在 [server/agent/README.md](server/agent/README.md)。這是公開 repo：站址、PAT、密碼不寫在這裡，
 由 Melix 在對話開頭提供，只放環境變數。
 
+## 開發規範：每次改動 code，都要檢查 AI 助理有沒有同步
+
+聊天圓球的 LLM 只知道參考文件寫的事，也只能用指令表裡的指令操作網頁。程式改了、這兩邊沒跟著改，助理就會教錯步驟、開錯頁，而且不會有任何錯誤訊息。
+所以**改完 code、commit 之前，一定要逐項對照下表**，確認過不受影響才可以不改：
+
+| 這次改到 | 要檢查、一起改的 |
+| --- | --- |
+| 頁面、導航、路由、按鈕名稱與位置、操作步驟、手機和電腦的差別 | 參考文件 `server/libs/txapi/ai/prompt/site.md` |
+| 說明頁的文字（`client/language/*.json` 的 `about.*`） | 跑 `node server/agent/skills/ai-assistant/scripts/build_about.mjs` 重新產生 `prompt/about.md`，不要手改 |
+| 新增、改名、拿掉功能；查詢條件、可以選的值、網址參數 | 三處一起改：指令說明 `prompt/commands.md`、指令表 `client/src/ai/steps.js` 的 `SPEC`、把指令變成網頁動作的 `client/src/ai/plan.js` |
+| 頁面名稱、送給 LLM 的目前畫面與查詢結果 | `client/src/ai/state.js`、`client/src/ai/context.js`，以及內容相同的 `server/libs/txapi/ai/ai.php` |
+| 助理可以回答的範圍、回話語言與寫法 | `prompt/role.md` |
+
+- 參考文件照**現在的畫面**寫：按鈕、分頁、欄位用畫面上的字，手機和電腦不同就分開寫；拿掉的功能不能留在文件裡
+- 改到參考文件或指令時：先 `cd client && npm test`，再用真的 LLM 跑測試題（`client/tests/ai/questions.mjs`），和改之前比，答對的題數不能變少；新的頁面或指令要補題目
+- 回報時寫明參考文件和指令改了哪些，或是檢查過不用改
+- 做法與測試指令：[server/agent/skills/ai-assistant/SKILL.md](server/agent/skills/ai-assistant/SKILL.md)
+
 ## 本機環境同步線上的離線資料（查詢測試、比對前先做）
 
 新建的本機開發環境（或 AI 代理的工作區）沒有 TDX 離線資料，路由與時刻表查詢跑不起來。不要自己向 TDX 下載：

@@ -1,6 +1,7 @@
 /**
  * AI 助理：名稱 → 站碼、公車路線、站位。純函式，資料由呼叫端給（瀏覽器用 store，測試用 node 直接打 API）。
  */
+import { HANS } from '@/ai/context'
 
 export const norm = (s) => String(s || '').toLowerCase().replace(/臺/g, '台').replace(/[\s()（）・/／-]/g, '')
 
@@ -43,6 +44,14 @@ export function systemInText(text, name) {
 
 /** 站名比對用：去掉「站」「車站」；名字本身就是「台北車站」的先用原字比 */
 const bare = (s) => norm(s).replace(/(火車站|車站|站)$/, '')
+/** 是不是同一個名稱（「台中」「臺中站」） */
+export const sameName = (a, b) => !!bare(a) && bare(a) === bare(b)
+/** 用戶的話裡有沒有說到 name 這一站（中文站名，或同名車站的英文站名）。簡體字、漢字與英文以外的文字比不準，當成有說 */
+export function saidIn(text, name, stations) {
+  const t = norm(text)
+  if ([...t].some((c) => HANS.includes(c)) || (!/\p{Script=Han}/u.test(t) && /[^\x20-\x7e]/.test(t))) return true
+  return t.includes(bare(name)) || stations.some((s) => s.StationName?.En && sameName(s.StationName.Zh_tw, name) && t.includes(norm(s.StationName.En)))
+}
 
 /**
  * 站名 → 最合適的車站；找不到回 null。

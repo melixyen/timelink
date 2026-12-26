@@ -447,7 +447,7 @@ function aiContextText($message, array $state, array $history)
     }
     $rows = array_slice(array_values(array_filter(is_array($state['results'] ?? null) ? $state['results'] : [], 'is_string')), 0, AI_STATE_RESULTS_MAX);
     if ($rows) {
-        $out[] = "目前畫面上的軌道查詢結果（問哪一班最快、最便宜時依這裡回答）：\n" . implode("\n", array_map(function ($r) {
+        $out[] = "目前畫面上的查詢結果（問哪一班最快、最便宜時依這裡回答）：\n" . implode("\n", array_map(function ($r) {
             return '- ' . aiText($r, AI_STATE_RESULT_TEXT_MAX);
         }, $rows));
     }
