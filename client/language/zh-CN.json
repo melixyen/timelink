@@ -599,7 +599,7 @@
   "bus.rt.rateLimited": "公交动态查询达到限流，{n} 秒后自动继续更新",
   "bus.rt.vehicle": "有车在这站或正前往这站",
   "bus.mode.od": "起讫",
-  "bus.hint.od": "选好起点和终点，列出直达或换乘一次的公交。",
+  "bus.hint.od": "选好起点和终点，点“寻找”列出直达或换乘一次的公交。",
   "bus.od.fold": "收起",
   "bus.od.method": "选站方式",
   "bus.od.by.route": "线路站牌",

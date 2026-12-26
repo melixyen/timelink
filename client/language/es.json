@@ -599,7 +599,7 @@
   "bus.rt.rateLimited": "Live bus queries are rate limited; resuming in {n}s",
   "bus.rt.vehicle": "Hay un autobús en esta parada o en camino",
   "bus.mode.od": "Origen–destino",
-  "bus.hint.od": "Elige origen y destino para ver autobuses directos o con un transbordo.",
+  "bus.hint.od": "Elige origen y destino y pulsa «Buscar» para ver autobuses directos o con un transbordo.",
   "bus.od.fold": "Ocultar",
   "bus.od.method": "Cómo elegir",
   "bus.od.by.route": "Paradas de ruta",

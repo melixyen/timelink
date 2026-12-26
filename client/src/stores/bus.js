@@ -163,8 +163,8 @@ export const useBusStore = defineStore('bus', () => {
   // 首頁的查詢狀態（離開首頁再回來時保留）
   // near：地圖選站上次的點與半徑 { lat, lng, radius }；nearView、routeView：地圖的中心與縮放（從站牌頁回到地圖時還原）
   // stopView：站牌頁地圖的中心與縮放（重新打開同一個站位的地圖時還原）
-  const home = ref({ mode: 'route', q: '', near: null, nearView: null, routeView: null, stopView: null, odNear: null, odNearView: null })
-  // 起訖查詢：odLabels＝端點字串 → 顯示名稱（選站時記下，重新整理後改用查詢結果的站名）；
+  const home = ref({ mode: 'route', q: '', near: null, nearView: null, routeView: null, stopView: null, odNear: null, odNearView: null, od: { from: '', to: '' } })
+  // 起訖查詢：home.od＝欄位裡選好的兩端（去別頁再回來、給 AI 助理）；odLabels＝端點字串 → 顯示名稱（選站時記下，重新整理後改用查詢結果的站名）；
   // odPick＝路線頁「選站模式」點好的站 { side: 'from'|'to', spec, label }，首頁起訖分頁接手後清掉
   const odLabels = ref({})
   const odPick = ref(null)

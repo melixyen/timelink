@@ -599,7 +599,7 @@
   "bus.rt.rateLimited": "Live bus queries are rate limited; resuming in {n}s",
   "bus.rt.vehicle": "Ada bus di halte ini atau sedang menuju",
   "bus.mode.od": "Asal–tujuan",
-  "bus.hint.od": "Pilih asal dan tujuan untuk melihat bus langsung atau dengan satu kali transit.",
+  "bus.hint.od": "Pilih asal dan tujuan, lalu tekan \"Cari\" untuk melihat bus langsung atau dengan satu kali transit.",
   "bus.od.fold": "Tutup",
   "bus.od.method": "Cara memilih",
   "bus.od.by.route": "Halte rute",

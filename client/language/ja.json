@@ -599,7 +599,7 @@
   "bus.rt.rateLimited": "Live bus queries are rate limited; resuming in {n}s",
   "bus.rt.vehicle": "この停留所にバスがいる、または向かっています",
   "bus.mode.od": "乗換案内",
-  "bus.hint.od": "出発地と目的地を選ぶと、直通または1回乗り換えで行けるバスを表示します。",
+  "bus.hint.od": "出発地と目的地を選んで「検索」を押すと、直通または1回乗り換えで行けるバスを表示します。",
   "bus.od.fold": "閉じる",
   "bus.od.method": "選び方",
   "bus.od.by.route": "路線のバス停",

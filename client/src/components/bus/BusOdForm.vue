@@ -27,7 +27,7 @@ const props = defineProps({
   od: { type: Object, required: true },
   /** 首頁顯示中（進路線頁、站牌頁時 false） */
   active: { type: Boolean, default: true },
-  /** 兩端都選好後收成一列 */
+  /** 按「尋找」後收成一列 */
   fold: { type: Boolean, default: false },
 })
 const { t } = useI18n()
@@ -38,7 +38,7 @@ const canMap = hasMapsKey()
 
 const WAYS = ['routes', 'map', 'here']
 /** 起訖欄位讀寫的是 useBusOd 的端點 */
-const endOf = (side) => computed({ get: () => props.od[side].value, set: (v) => (v ? props.od.setEnd(side, v) : props.od.clearEnd(side)) })
+const endOf = (side) => computed({ get: () => props.od[side].value, set: (v) => props.od.setEnd(side, v) })
 const form = reactive({ from: endOf('from'), to: endOf('to') })
 /** 站名搜尋的結果只有選的時候知道叫什麼 */
 const onLocked = (side, spec, name) => (bus.odLabels[spec] = name || pointName(spec))
@@ -49,17 +49,19 @@ provide('browseStations', (s, way) => {
   else openRoutes()
 })
 
-/* ---------- 收成一列 ---------- */
-const editing = ref(false)
-const folded = computed(() => props.fold && props.od.ready.value && !editing.value)
+/* ---------- 尋找、收成一列 ---------- */
+function submit() {
+  props.od.submit()
+  window.scrollTo({ top: 0, behavior: 'instant' })
+}
+const folded = computed(() => props.fold && !!props.od.asked.value && !props.od.editing.value)
 const editBtn = ref(null)
 const fields = ref(null)
-watch([() => props.od.from.value, () => props.od.to.value], () => (editing.value = false))
 // 按的那個按鈕收掉了：焦點接到換上來的那一塊
 watch(folded, (on) => props.active && props.fold && nextTick(() => (on ? editBtn : fields).value?.focus({ preventScroll: true })))
 const line = computed(() => {
   const d = props.od.data.value
-  if (!d) return '\u00a0'
+  if (!d || props.od.loading.value) return '\u00a0'
   return d.Journeys.length ? t('bus.od.found', { d: d.Total.Direct, x: d.Total.Transfer }) : t('bus.od.matched', { a: d.Origin.Stations.length, b: d.Destination.Stations.length })
 })
 
@@ -155,16 +157,19 @@ function onPickStation(st) {
     <section v-if="folded" class="v3-band bod-band">
       <div class="v3-band__l1">
         <b class="v3-band__od">
-          <span>{{ od.nameOf('from') || '…' }}</span><span class="arw" aria-hidden="true">▶</span><span>{{ od.nameOf('to') || '…' }}</span>
+          <span>{{ od.askedName('from') || '…' }}</span><span class="arw" aria-hidden="true">▶</span><span>{{ od.askedName('to') || '…' }}</span>
         </b>
-        <button ref="editBtn" type="button" class="v3-band__edit" @click="editing = true"><V3Icon name="edit" :size="14" />{{ t('v3.band.edit') }}</button>
+        <button ref="editBtn" type="button" class="v3-band__edit" @click="od.editing.value = true"><V3Icon name="edit" :size="14" />{{ t('v3.band.edit') }}</button>
       </div>
       <div class="v3-band__l2">{{ line }}</div>
     </section>
-    <div v-show="!folded" ref="fields" class="bod-form__fields" tabindex="-1">
+    <form v-show="!folded" ref="fields" class="bod-form__fields" tabindex="-1" @submit.prevent="submit">
       <EndPair :form="form" :uses="{ rail: false, bus: true }" :ways="WAYS" end-key="trip" :codes="odCodes" :names="od.nameOf" @locked="onLocked" />
-      <button v-if="fold && od.ready.value" type="button" class="bod-form__fold" @click="editing = false"><V3Icon name="chevu" :size="13" />{{ t('bus.od.fold') }}</button>
-    </div>
+      <button type="submit" class="v3-go" :disabled="!od.ready.value || od.loading.value">
+        <V3Icon name="search" :size="20" />{{ t(od.loading.value ? 'search.loading' : fold && od.asked.value ? 'v3.form.again' : 'search.button') }}
+      </button>
+      <button v-if="fold && od.asked.value" type="button" class="bod-form__fold" @click="od.fold()"><V3Icon name="chevu" :size="13" />{{ t('bus.od.fold') }}</button>
+    </form>
 
     <V3Sheet v-model="sheetOpen" from="bottom" :title="t('bus.od.routeTitle', { end: t(`trip.${side}`) })">
       <div class="bod-pick">
@@ -212,6 +217,8 @@ function onPickStation(st) {
 
 <style scoped>
 .bod-form__fields {
+  display: grid;
+  gap: 12px;
   outline: none;
 }
 /* 旅程查詢結果上方的藍色帶子（v3.css 的 .v3-band），在這裡是一塊卡片 */
@@ -227,7 +234,7 @@ function onPickStation(st) {
   align-items: center;
   gap: 5px;
   min-height: 36px;
-  margin: 6px auto -6px;
+  margin: -6px auto;
   padding: 4px 14px;
   border: 0;
   background: none;

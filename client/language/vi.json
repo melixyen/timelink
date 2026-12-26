@@ -599,7 +599,7 @@
   "bus.rt.rateLimited": "Live bus queries are rate limited; resuming in {n}s",
   "bus.rt.vehicle": "Có xe ở trạm này hoặc đang đến",
   "bus.mode.od": "Đi từ–đến",
-  "bus.hint.od": "Chọn điểm đi và điểm đến để xem các tuyến đi thẳng hoặc đổi xe một lần.",
+  "bus.hint.od": "Chọn điểm đi và điểm đến rồi bấm \"Tìm kiếm\" để xem các tuyến đi thẳng hoặc đổi xe một lần.",
   "bus.od.fold": "Thu gọn",
   "bus.od.method": "Cách chọn",
   "bus.od.by.route": "Theo tuyến",

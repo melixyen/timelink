@@ -599,7 +599,7 @@
   "bus.rt.rateLimited": "公車動態查詢達到限流，{n} 秒後自動繼續更新",
   "bus.rt.vehicle": "有車在這站或正前往這站",
   "bus.mode.od": "起訖",
-  "bus.hint.od": "選好起點和終點，列出直達或轉乘一次的公車。",
+  "bus.hint.od": "選好起點和終點，按「尋找」列出直達或轉乘一次的公車。",
   "bus.od.fold": "收起",
   "bus.od.method": "選站方式",
   "bus.od.by.route": "路線站牌",

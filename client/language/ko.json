@@ -599,7 +599,7 @@
   "bus.rt.rateLimited": "Live bus queries are rate limited; resuming in {n}s",
   "bus.rt.vehicle": "버스가 이 정류장에 있거나 오는 중",
   "bus.mode.od": "출발·도착",
-  "bus.hint.od": "출발지와 도착지를 고르면 바로 가거나 한 번 갈아타는 버스를 보여 줍니다.",
+  "bus.hint.od": "출발지와 도착지를 고르고 '검색'을 누르면 바로 가거나 한 번 갈아타는 버스를 보여 줍니다.",
   "bus.od.fold": "접기",
   "bus.od.method": "고르는 방법",
   "bus.od.by.route": "노선 정류장",

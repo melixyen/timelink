@@ -141,9 +141,9 @@ function syncUrl() {
     else delete query.q
     if (mode.value === 'route') delete query.m
     else query.m = mode.value
-    // 起訖分頁的起訖點只在起訖分頁時留在網址
+    // 起訖分頁查的起訖點只在起訖分頁時留在網址
     for (const k of ['from', 'to']) {
-      const v = mode.value === 'od' ? od[k].value : ''
+      const v = mode.value === 'od' ? od.urlEnd(k) : ''
       if (v) query[k] = v
       else delete query[k]
     }
@@ -303,7 +303,7 @@ function routeSub(r) {
     </section>
 
     <section class="bus-home__result" aria-live="polite">
-      <BusOdResults v-if="mode === 'od'" :od="od" :brief="isMobile" />
+      <BusOdResults v-if="mode === 'od'" :od="od" :brief="isMobile && !od.editing.value" />
       <train-spinner v-else-if="loading" block :text="t('common.loading')" />
       <p v-else-if="error" class="bus-msg is-error">
         {{ error }}

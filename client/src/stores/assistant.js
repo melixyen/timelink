@@ -174,8 +174,11 @@ export const useAssistantStore = defineStore('assistant', () => {
       else if (r.params.kind === 'stop') b.query = nameOf(bus.peekStation(String(r.params.id).toUpperCase()))
       else {
         b.query = q.q && String(q.q)
-        b.from = q.from && (bus.odLabels[q.from] || String(q.from))
-        b.to = q.to && (bus.odLabels[q.to] || String(q.to))
+        // 起訖分頁：欄位裡選好的；有一端剛清掉時，用畫面上那次查詢的（網址上的）
+        for (const k of ['from', 'to']) {
+          const end = q.m === 'od' && (bus.home.od[k] || String(q[k] || ''))
+          if (end) b[k] = bus.odLabels[end] || end
+        }
       }
     }
     return buildState({

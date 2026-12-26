@@ -599,7 +599,7 @@
   "bus.rt.rateLimited": "Live bus queries are rate limited; resuming in {n}s",
   "bus.rt.vehicle": "A bus is at or heading to this stop",
   "bus.mode.od": "Trip",
-  "bus.hint.od": "Choose where to start and end to see direct and one-transfer buses.",
+  "bus.hint.od": "Choose where to start and end, then press Search to see direct and one-transfer buses.",
   "bus.od.fold": "Hide",
   "bus.od.method": "How to pick",
   "bus.od.by.route": "Route stops",
