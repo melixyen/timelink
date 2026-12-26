@@ -50,6 +50,8 @@ const stationStore = usePublicStationStore()
 const lineStore = usePublicLineStore()
 const page = useSearchPage()
 const search = page.store()
+/** 不能再查：查詢中，或表單有一端還沒選好 */
+const blocked = computed(() => search.loading || !search.canSearch)
 const layout = useLayout()
 const reduced = useReducedMotion()
 const isMobile = computed(() => layout.value === 'mobile')
@@ -149,11 +151,19 @@ function ifHere(fn) {
   else fn()
 }
 
-/** 等結果，回傳送出的條件（formQuery）：等的時候表單可能又改了，網址要寫查的那一個。被新的查詢取代時是 null */
+/** 等結果，回傳送出的條件（formQuery）：等的時候表單可能又改了，網址要寫查的那一個。被新的查詢取代、起訖還沒選好（沒有查）時是 null */
 async function ask(run) {
+  if (!search.canSearch) return null
   const query = formQuery()
   return (await run) === false ? null : query
 }
+
+/** 「改條件」收起時有一端還沒選好：回到打開時的，結果頁的起訖才是完整的 */
+let kept = null
+watch(formOpen, (v) => {
+  if (v) kept = page.saveItem(form)
+  else if (!search.canSearch) Object.assign(form, kept)
+})
 
 /** 查詢（表單的「尋找」、篩選的「套用」、換時間列共用） */
 async function doSearch(keepView = false) {
@@ -182,10 +192,10 @@ function pickSaved(r) {
   Object.assign(form, page.saveItem(r))
   doSearch()
 }
-const isFav = computed(() => saved.isFav(page.saveItem(form)))
-function toggleFav() {
-  saved.toggleFav(page.saveItem(form))
-}
+/** 星號是表單的那組起訖；有一端還沒選好時，是畫面上查到的那一組 */
+const favItem = computed(() => page.saveItem(!search.canSearch && search.searched && !search.failure ? search.asked : form))
+const isFav = computed(() => saved.isFav(favItem.value))
+const toggleFav = () => saved.toggleFav(favItem.value)
 
 /** 清掉結果、收起滑出的表單／篩選／右側面板，回到搜尋首頁（表單上填好的條件留著） */
 function clearResults() {
@@ -594,8 +604,8 @@ const byKey = computed(() => (search.meta?.by === 'arr' ? 'arr' : 'dep'))
           <p v-if="baseNote" class="v3-note is-warn">{{ baseNote }}</p>
           <div v-if="!isTraveler && search.pickedRoutes.length" class="v3-picked">
             <span>{{ t('search.picked.banner', { count: search.pickedRoutes.length }) }}</span>
-            <button type="button" @click="pickerOpen = true">{{ t('search.picked.change') }}</button>
-            <button type="button" :disabled="search.loading" @click="searchRoutes([])">{{ t('picker.showAll') }}</button>
+            <button type="button" :disabled="blocked" @click="pickerOpen = true">{{ t('search.picked.change') }}</button>
+            <button type="button" :disabled="blocked" @click="searchRoutes([])">{{ t('picker.showAll') }}</button>
           </div>
           <ResultViews
             v-if="search.journeys.length"
@@ -607,10 +617,10 @@ const byKey = computed(() => (search.meta?.by === 'arr' ? 'arr' : 'dep'))
             @pick="pickerOpen = true"
           >
             <template #below-tabs>
-              <TimeShift :disabled="search.loading" @shift="shiftTime" />
+              <TimeShift :disabled="blocked" @shift="shiftTime" />
             </template>
           </ResultViews>
-          <TimeShift v-else-if="search.searched && !search.loading" :disabled="search.loading" @shift="shiftTime" />
+          <TimeShift v-else-if="search.searched && !search.loading" :disabled="blocked" @shift="shiftTime" />
           <train-spinner v-if="search.loading" block :text="t('search.loading')" />
           <div v-else-if="search.failure" class="v3-note is-error">
             <b>{{ t('search.result.failed') }}</b>
@@ -667,13 +677,13 @@ const byKey = computed(() => (search.meta?.by === 'arr' ? 'arr' : 'dep'))
               <span v-if="!search.loading" class="v3-desk__count">{{ t('search.result.count', { count: resultCount }) }}</span>
               <p class="v3-desk__cond">{{ condLine }}</p>
             </div>
-            <TimeShift class="v3-desk__shift" :disabled="search.loading" @shift="shiftTime" />
+            <TimeShift class="v3-desk__shift" :disabled="blocked" @shift="shiftTime" />
           </div>
           <p v-if="baseNote" class="v3-note is-warn">{{ baseNote }}</p>
           <div v-if="!isTraveler && search.pickedRoutes.length" class="v3-picked">
             <span>{{ t('search.picked.banner', { count: search.pickedRoutes.length }) }}</span>
-            <button type="button" @click="pickerOpen = true">{{ t('search.picked.change') }}</button>
-            <button type="button" :disabled="search.loading" @click="searchRoutes([])">{{ t('picker.showAll') }}</button>
+            <button type="button" :disabled="blocked" @click="pickerOpen = true">{{ t('search.picked.change') }}</button>
+            <button type="button" :disabled="blocked" @click="searchRoutes([])">{{ t('picker.showAll') }}</button>
           </div>
           <div v-if="search.journeys.length" class="v3-desk__sort">
             <span>{{ t('search.quickSort.title') }}</span>

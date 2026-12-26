@@ -143,13 +143,35 @@ cp .env .env.local   # 本機想覆蓋時另存 .env.local（.env.local 不進�
 | `VITE_DEV_PROXY_TARGET` | `https://tdx.jiapi.net` | 開發模式同源 `/txapi` proxy 的轉發目標 |
 | `VITE_GA_ID` | （空） | Google Analytics measurement ID，留空不載入 |
 
+## 起訖欄位（旅程、軌道運輸共用）
+
+起訖是 `components/EndPair.vue`：兩個 `EndField` 和中間的對調鈕。欄位怎麼用由參數決定，兩頁只差這三個：
+
+| 參數 | 旅程 | 軌道運輸（預設值） | 說明 |
+| --- | --- | --- | --- |
+| `uses` | 跟著「搭乘」的開關 | 只有鐵路 | 找哪幾種站，也決定哪些代碼算選定 |
+| `ways` | 車站、地圖、目前位置 | 只有車站 | 欄位下面的按鈕：`stations`、`map`、`here` |
+| `fuzzy` | 開放 | 不開放 | 模糊比對：沒有選定、只打字也能查 |
+
+- 選定（表單裡有代碼）：黃底，左邊出現短框
+- 只打字、沒有選定：
+  - 開放模糊比對：白底，下方細條寫用文字比對，查詢時由後端比對；查完寫出實際用的地方，按「選定」就改成選定那裡
+  - 一定要選定：紅底白字，下方細條寫還沒選定。打的字只用來找站，不進表單、網址與常用路線；「尋找」、換時間、選擇路由都不能按。
+    網址帶來的代碼查不到車站時也是這樣
+- 短框（規則在 `utils/stationMark.js`）：捷運、輕軌寫車站標示上的編號（BL12）；台鐵、高鐵的車站代碼旅客用不到，寫是哪一家（外文 TRA、THSR）；公車、客運同一個顏色，靠字分辨（City Bus、Intercity Bus）。
+  下方細條寫營運單位與路線（台北捷運・板南線），量過放不下時營運單位改寫代碼（TRTC）
+- 站名占中間到右邊，一行放不下就排兩行、縮小字，高度固定（`EndField` 的 `fit()`）。輸入框不能換行，所以平常顯示的是另一份文字，點進去才看到輸入框。
+  清除鈕貼著右邊，對調鈕壓在起點站牌的右下角，那塊的細條讓出位置
+- 打字的候選（`composables/useEndSearch.js`）：中文一個字、英文數字兩個字開始找；車站先列本地找到的，再補後端模糊比對的（拼音、簡體），站牌問後端。
+  還沒選定的字，點回欄位會再列一次候選
+
 ## 選站視窗（旅程、軌道運輸共用）
 
 起訖的車站都在同一個視窗裡挑（`components/StationPicker.vue`），有兩種挑法：路線清單（`StationList`）與路網圖（`RailwayMap`）。
 寬度不到 1024 用分頁切換、記住上次用的（localStorage `timelink.stationPicker`），以上兩邊並排。
 兩邊連動：清單選了路線，圖移到那條線；圖上點了車站，清單換到那條線、停在那一站。清單點一下就選好，圖上點了要再按確定。
 
-- 視窗由 `EndPicker` 帶著，放在 `SearchView`、起訖共用，表單用 `inject('browseStations')` 打開。
+- 視窗由 `EndPicker` 帶著，放在 `SearchView`、起訖共用，`EndPair` 用 `inject('browseStations')` 打開。
   不放在表單裡：平板轉向時表單會換位置重建，視窗不能跟著關掉。
   選好的車站怎麼寫進表單、有沒有街道地圖，由各頁在 `composables/useSearchPage.js` 的 `setEnd`、`mapPicker` 決定；查詢與找站各頁照舊
 - 路網圖是整個台灣一張圖，可以一路捲下去；圖由 `public/canvasTaiwanRailwayMap` 畫，只畫看得到的地方。
@@ -270,6 +292,7 @@ client/
 │  ├─ components/
 │  │  ├─ ai/               AssistantDock（可拖動的圓球與視窗）、AssistantChat（對話）、useDrag
 │  │  ├─ HomeHero.vue      首頁主視覺（標題、支援的營運單位、發車看板時鐘、說明連結）
+│  │  ├─ EndPair.vue       起訖兩塊站牌與對調鈕（旅程、軌道運輸共用）；一塊是 EndField.vue，候選與地圖的記號是 StationMark.vue
 │  │  ├─ EndPicker.vue     選起訖的視窗（旅程、軌道運輸共用）：車站（StationPicker）與街道地圖
 │  │  ├─ StationPicker.vue 選車站的視窗：路線清單（StationList.vue）與路網圖（RailwayMap.vue）
 │  │  ├─ JourneyCard.vue   組合結果卡片（區段／時刻／車站／資訊／路線；票價合計與每張票的票價）
@@ -291,21 +314,16 @@ client/
 - `/` 旅程（`TripHomeView.vue`）：鐵路與公車一起查，畫面、動作、三層跳轉就是軌道運輸那一頁（`SearchView`），不同的地方集中在：
   - `composables/useSearchPage.js`：一頁要提供的東西（store、網址、表單、選站、常用路線、起訖名稱、空結果的說明），沒有 `provide` 時是軌道運輸；`tripPage.js` 是首頁的。結果元件一律用 `useSearch()` 取 store，不直接用 `useSearchStore`
   - `stores/tripSearch.js`：用 `stores/search.js` 的 `setupSearch()`，換掉起訖、查詢與路由清單。只選鐵路、兩端都是車站時直接打 `journeys`，結果和軌道運輸一樣
-  - `components/trip/TripSearchForm.vue`：「搭乘」一排開關（`TransportToggle`：一種交通工具一個核取方塊，至少留一種；完整名稱是提示）→ 起訖（`TripEndField`）→ `SearchBoard`、`SearchAdvanced`（和軌道運輸的表單共用）。選站的方法與條件跟著選用的交通工具出現
-  - 起訖有代碼＝鎖定（黃底、左邊出現短框）；只有文字＝查詢時由後端比對，查完寫出實際用的地方，按「選定」就改成鎖定那裡。代碼的寫法（`utils/tripEnd.js`）和路由字串、API 的 `from`／`to` 是同一套：
+  - `components/trip/TripSearchForm.vue`：「搭乘」一排開關（`TransportToggle`：一種交通工具一個核取方塊，至少留一種；完整名稱是提示）→ 起訖（`EndPair`，見「起訖欄位」）→ `SearchBoard`、`SearchAdvanced`，都和軌道運輸的表單共用。選站的方法與條件跟著選用的交通工具出現
+  - 起訖代碼的寫法（`utils/tripEnd.js`）和路由字串、API 的 `from`／`to` 是同一套：
     車站 `TRA-1000`、站牌 `STOP-<StopUID>`、站位 `BUS-<縣市>-<StationID>`、座標 `GEO-<緯度×10⁵>-<經度×10⁵>`
-  - 短框（規則在 `utils/stationMark.js`）：捷運、輕軌寫車站標示上的編號（BL12）；台鐵、高鐵的車站代碼旅客用不到，寫是哪一家（外文 TRA、THSR）；公車、客運同一個顏色，靠字分辨（City Bus、Intercity Bus）。
-    下方細條寫營運單位與路線（台北捷運・板南線），量過放不下時營運單位改寫代碼（TRTC）
-  - 站名占中間到右邊，一行放不下就排兩行、縮小字，高度固定（`TripEndField` 的 `fit()`）。輸入框不能換行，所以平常顯示的是另一份文字，點進去才看到輸入框。
-    清除鈕貼著右邊，對調鈕壓在起點站牌的右下角，那塊的細條讓出位置
-  - 打字的候選（`composables/useEndSearch.js`）：中文一個字、英文數字兩個字開始找；車站先列本地找到的，再補後端模糊比對的（拼音、簡體），站牌問後端
   - 不打字的選法是起訖下面一排按鈕：車站、地圖、目前位置（只選公車時沒有車站）
-    - 車站：和軌道運輸同一個視窗，見「選站視窗」
+    - 車站：見「選站視窗」
     - 地圖（`TripMapPicker`）：點一個位置，列出方圓 400 公尺內的車站（本地算距離）與站位（`public_bus_stop/nearby`），形狀與顏色見 `utils/stationMark.js`
   - 網址：和軌道運輸相同（`a b m w time by startTime endTime r noe noh card train`），多了 `ta`、`tb`（文字或名稱）、`use`（只用一種時）、`rad`（站牌範圍）、`mt`（最多轉乘）
   - 公車段是 `Mode: 'bus'` 的搭乘段（`utils/busLeg.js`）：路由圖表、路徑條、時間軸、選擇路由共用原本的元件，標誌寫路線號碼；時刻前面標「約」；
     時間軸多營運時段、可以搭的其他路線與路線頁連結；第三層是站牌列表（`TripBusStops`），網址 `train=leg<段號>`
-- `/search` 軌道運輸（導覽列名稱，英文 Railway）時刻檢索：出發站／到達站、乘車時間、星期幾、出發或到達時刻、排序、不搭的列車；
+- `/search` 軌道運輸（導覽列名稱，英文 Railway）時刻檢索：出發站／到達站（一定要選定車站，見「起訖欄位」）、乘車時間、星期幾、出發或到達時刻、排序、不搭的列車；
   結果依接軌時刻的呈現方式列出每一種組合（區段、列車時刻、車站、列車資訊、路線資訊）。
   還沒查詢、網址也沒帶起訖站時，上方顯示主視覺 `HomeHero`，查詢面板疊在它下緣；查詢後主視覺收起。
   結果卡片上方是結果總覽 `ResultOverview`：上方方框頁籤（`train-tabs` 的 `box`）切換「路由圖表」與「路徑」（直式路徑清單 `RouteColumns`：每條路徑一欄 `RouteStrip`，欄頂勾選，最快 1／2／3 切換；路徑數用頁籤的計數圓圈 `badge`，不寫進名稱），

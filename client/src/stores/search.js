@@ -7,6 +7,7 @@ import { config } from '@/config'
 import { buildRouteText } from '@/utils/format'
 import { nextSlot } from '@/utils/nextSlot'
 import { usePublicLineStore } from '@/stores/publicLine'
+import { usePublicStationStore } from '@/stores/publicStation'
 
 /** 星期幾（依目前語言） */
 export function weekNames() {
@@ -48,9 +49,14 @@ export function byOptions() {
 /**
  * 時刻檢索（轉乘查詢）。
  * 資料來源：/txapi/app_trip/journeys（路由與時刻表組合由後端計算，前端只負責呈現）；
- * 旅客模式帶 search_time，研究模式帶 start、end
+ * 旅客模式帶 search_time，研究模式帶 start、end。
+ * 起訖一定要是選定的車站：車站資料載入後，查不到的代碼（舊網址、寫錯的）不能查
  */
-export const useSearchStore = defineStore('search', () => setupSearch())
+export const useSearchStore = defineStore('search', () => {
+  const stations = usePublicStationStore()
+  const chosen = (uid) => !!uid && (!stations.loaded || stations.stationMap.has(uid))
+  return setupSearch({ ready: (f) => chosen(f.from) && chosen(f.to) })
+})
 
 /**
  * 查詢條件與結果。首頁的旅程（stores/tripSearch.js）用同一套，不同的地方由參數換掉：

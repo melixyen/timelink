@@ -7,7 +7,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import BusFullPanel from '@/components/bus/BusFullPanel.vue'
-import StationMark from '@/components/trip/StationMark.vue'
+import StationMark from '@/components/StationMark.vue'
 import V3Icon from '@/components/V3Icon.vue'
 import { busName, useBusStore } from '@/stores/bus'
 import { usePublicInfoStore } from '@/stores/publicInfo'

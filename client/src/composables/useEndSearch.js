@@ -65,10 +65,12 @@ export function useEndSearch(uses, max = 6) {
       const [far, hit] = await Promise.all([
         use.rail && near.length < max ? stations.searchRemote(q, max) : [],
         use.bus ? bus.searchStops(q.replace(/\s+/g, '').replace(/臺/g, '台').toLowerCase()).catch(() => null) : null,
+        use.rail && stations.ensureLoaded().catch(() => {}),
       ])
       if (my !== seq) return
-      // 已經列出來的位置不動，補的接在後面：不會在要點的那一刻換了順序
-      rail.value = [...near, ...far.map((s) => stations.stationMap.get(s.StationUID)).filter((s) => s && !near.some((x) => x.StationUID === s.StationUID))].slice(0, max)
+      // 已經列出來的位置不動，補的接在後面：不會在要點的那一刻換了順序。打字時車站資料還沒載入完的，這時再找一次
+      const first = near.length || !use.rail ? near : local(q)
+      rail.value = [...first, ...far.map((s) => stations.stationMap.get(s.StationUID)).filter((s) => s && !first.some((x) => x.StationUID === s.StationUID))].slice(0, max)
       stops.value = mergeNear(sortStopGroups(hit?.Groups || [])).slice(0, 40)
       searching.value = false
     }, 250)

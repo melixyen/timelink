@@ -123,7 +123,7 @@ defineExpose({ centerActive: (smooth) => diagram.value?.centerActive(smooth) })
     <template v-else>
       <div class="v3-ov__routes-head">
         <p class="v3-ov__hint">{{ t('v3.routes.hint') }}</p>
-        <button v-if="!search.isTraveler" type="button" class="v3-pickbtn" :disabled="search.loading" @click="emit('pick')">
+        <button v-if="!search.isTraveler" type="button" class="v3-pickbtn" :disabled="search.loading || !search.canSearch" @click="emit('pick')">
           <V3Icon name="line" :size="15" />{{ t('picker.open') }}
         </button>
       </div>

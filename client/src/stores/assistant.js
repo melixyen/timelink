@@ -146,6 +146,14 @@ export const useAssistantStore = defineStore('assistant', () => {
 
   const stationZh = (uid) => nameOf(stationStore.stationMap.get(uid))
 
+  /** 查詢的條件；有一端剛清掉、還沒選定時，用畫面上那次查詢的 */
+  function formOf({ form, searched, asked }) {
+    const out = { ...form }
+    if (!searched || !asked) return out
+    for (const [code, text] of [['from', 'fromText'], ['to', 'toText']]) if (!out[code] && !out[text]) Object.assign(out, { [code]: asked[code], [text]: asked[text] })
+    return out
+  }
+
   function currentState(auto) {
     const r = router.currentRoute.value
     const q = r.query
@@ -164,7 +172,7 @@ export const useAssistantStore = defineStore('assistant', () => {
       page: r.name,
       lang: i18n.global.locale.value,
       browserLang: (navigator.languages?.length ? navigator.languages : [navigator.language]).slice(0, 3).join(', '),
-      form: now.form,
+      form: formOf(now),
       searched: now.searched,
       chosen: { from: now.form.from !== config.defaultFromStation, to: now.form.to !== config.defaultToStation },
       journeys: now.visibleJourneys,
@@ -193,10 +201,10 @@ export const useAssistantStore = defineStore('assistant', () => {
   const env = (text, now) => ({
     now: new Date(),
     text,
-    form: { ...search.form },
+    form: formOf(search),
     searched: search.searched,
     shown: onScreen().searched,
-    fromChosen: search.form.from !== config.defaultFromStation,
+    fromChosen: !!search.form.from && search.form.from !== config.defaultFromStation,
     hasBus: hasTransport('bus'),
     maxRange: config.maxRangeMinutes,
     stations: async () => {
@@ -260,7 +268,7 @@ export const useAssistantStore = defineStore('assistant', () => {
       // 末班車查的是隔天凌晨抵達，顯示的星期是用戶說的那一天
       const week = did.when === 'last' ? (Number(v.week) + 6) % 7 : v.week
       const by = did.when || v.mode === 'research' ? '' : ` ${t(v.by === 'arr' ? 'ai.by.arr' : 'ai.by.dep')}`
-      return { key: did.key === 'railSearch' ? 'ai.did.search' : 'ai.did.fill', detail: `${name(v.from)} → ${name(v.to)}・${t(`week.${week}`)} ${time}${by}` }
+      return { key: did.key === 'railSearch' ? 'ai.did.search' : 'ai.did.fill', detail: `${[v.from, v.to].filter(Boolean).map(name).join(' → ')}・${t(`week.${week}`)} ${time}${by}` }
     }
     if (has('locale')) return { key: 'ai.did.locale' }
     if (has('pref')) return { key: 'ai.did.pref' }

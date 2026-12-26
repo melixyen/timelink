@@ -3,12 +3,12 @@
  * 首頁的查詢表單：選用交通工具 → 起點、終點 → 日子與時刻（SearchBoard）→ 進階條件（SearchAdvanced）→「尋找」。
  * 日子、時刻、模式、排序、不搭的列車和軌道運輸的表單是同樣的元件；選站的方法與條件跟著選用的交通工具出現
  */
-import { computed, inject } from 'vue'
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import EndPair from '@/components/EndPair.vue'
 import SearchAdvanced from '@/components/SearchAdvanced.vue'
 import SearchBoard from '@/components/SearchBoard.vue'
 import TransportToggle from '@/components/trip/TransportToggle.vue'
-import TripEndField from '@/components/trip/TripEndField.vue'
 import TripOptions from '@/components/trip/TripOptions.vue'
 import V3Icon from '@/components/V3Icon.vue'
 import { busName } from '@/stores/bus'
@@ -34,28 +34,17 @@ const more = computed(() => [
   form.max !== '' && t('trip.max.short', { n: form.max }),
 ].filter(Boolean))
 
-function exchange() {
-  Object.assign(form, { from: form.to, to: form.from, fromText: form.toText, toText: form.fromText })
-}
-
 /** 只打了字的一端，上次查詢實際用的是哪裡；字改了就不寫 */
 function usedEnd(side) {
   const x = search.data?.[side === 'from' ? 'From' : 'To']
   return !form[side] && x && search.asked?.[`${side}Text`] === form[`${side}Text`] ? { code: x.StationUID, name: busName(x.StationName) } : null
 }
-
-/** 打開選站的視窗：browse('from'|'to', 'stations'|'map')，見 EndPicker */
-const browse = inject('browseStations')
 </script>
 
 <template>
-  <form class="v3-form tsf" :class="`is-${variant}`" @submit.prevent="emit('submit')">
+  <form class="v3-form" :class="`is-${variant}`" @submit.prevent="emit('submit')">
     <TransportToggle v-if="items.length > 1" v-model="uses" :items="items" />
-    <div class="tsf__ends">
-      <TripEndField v-model:code="form.from" v-model:text="form.fromText" :label="t('trip.from')" :uses="uses" :used="usedEnd('from')" @stations="browse('from', 'stations')" @map="browse('from', 'map')" />
-      <TripEndField v-model:code="form.to" v-model:text="form.toText" :label="t('trip.to')" :uses="uses" :used="usedEnd('to')" @stations="browse('to', 'stations')" @map="browse('to', 'map')" />
-      <button type="button" class="tsf__swap" :aria-label="t('search.exchange')" :title="t('search.exchange')" @click="exchange"><V3Icon name="swap" :size="18" /></button>
-    </div>
+    <EndPair :form="form" :uses="uses" :ways="['stations', 'map', 'here']" :used="usedEnd" fuzzy />
     <SearchBoard :search="search" short />
     <SearchAdvanced :search="search" :rail="uses.rail" :more="more">
       <TripOptions v-model:r="form.r" v-model:max="form.max" :bus="uses.bus" />
@@ -64,39 +53,7 @@ const browse = inject('browseStations')
       <V3Icon name="search" :size="20" />
       {{ search.loading ? t('search.loading') : buttonLabel || t('search.button') }}
     </button>
-    <div v-if="search.error" class="v3-form__error" role="alert">{{ search.error }}</div>
+    <div v-if="search.error && !search.canSearch" class="v3-form__error" role="alert">{{ search.error }}</div>
     <router-link v-if="variant === 'panel'" to="/about" class="v3-form__help">{{ t('hero.help') }}</router-link>
   </form>
 </template>
-
-<style scoped>
-.tsf__ends {
-  position: relative;
-  display: grid;
-  gap: 12px;
-}
-/* 對調鈕壓在起點站牌的右下角，站名那排的右邊留給清除鈕；起點的細條讓出它的位置 */
-.tsf__ends > :first-child :deep(.tef__strip) {
-  padding-right: 52px;
-}
-.tsf__swap {
-  position: absolute;
-  top: 51px;
-  right: 6px;
-  z-index: 2;
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border: 3px solid #fff;
-  border-radius: 50%;
-  background: var(--v3-navy);
-  color: var(--v3-yellow);
-  box-shadow: 0 2px 6px rgba(11, 28, 54, 0.3);
-  cursor: pointer;
-}
-.tsf__swap:focus-visible {
-  outline: 2.5px solid var(--v3-blue);
-  outline-offset: 2px;
-}
-</style>
