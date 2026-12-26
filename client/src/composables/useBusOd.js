@@ -3,6 +3,7 @@
  * - 欄位（from、to）和查的那一組（asked）分開：按「尋找」才查 public_bus_od/plan（store 快取）並寫進網址，改欄位不查、也不動畫面上的結果
  * - 網址 #/bus?m=od&from=<端點>&to=<端點>（端點寫法見 utils/busOd.js）是查的那一組；從外部換了網址（分享連結、上一頁、AI 助理）才蓋掉欄位，
  *   兩端都有就直接查。開關地圖、進出路線頁時網址的起訖沒變，選到一半的欄位留著
+ * - 手機第一次按「尋找」多寫一筆瀏覽紀錄（同旅程、軌道運輸）：返回鍵回到填好的表單，下一頁再看到結果；之後改條件都只取代這一筆
  * - 轉乘先列 10 個，「看更多」改 limit=30 再查一次
  * - 路線頁「選站模式」點好的站放在 bus.odPick，回到首頁時接手
  */
@@ -77,33 +78,33 @@ export function useBusOd() {
     return run()
   }
 
-  /** 按「尋找」 */
-  function submit() {
+  /** 按「尋找」。step：表單和結果各是一筆瀏覽紀錄（手機） */
+  function submit(step = false) {
     if (!ready.value) return
+    const first = step && !(inUrl.from && inUrl.to)
     ask(from.value, to.value)
     inUrl = { from: from.value, to: to.value }
-    router.replace({ path: '/bus', query: { ...route.query, m: 'od', ...inUrl } })
+    router[first ? 'push' : 'replace']({ path: '/bus', query: { ...route.query, m: 'od', ...inUrl } })
   }
 
-  /** 網址的起訖換了：蓋掉欄位；兩端都有就查，只有一端時等用戶選另一端 */
+  /** 網址的起訖換了：兩端都有就查那一組；少了一端是還沒查的那一筆，收掉結果、欄位留著（網址寫的那一端和欄位不同時才照網址） */
   function adopt() {
     if (route.params.id || route.query.m !== 'od') return
     const end = (v) => (parseOdEnd(v) ? String(v) : '')
     const next = { from: end(route.query.from), to: end(route.query.to) }
     if (next.from === inUrl.from && next.to === inUrl.to) return
     inUrl = next
-    from.value = next.from
-    to.value = next.to
-    if (ready.value) {
+    const same = (!next.from || next.from === from.value) && (!next.to || next.to === to.value)
+    if (!same || (next.from && next.to)) [from.value, to.value] = [next.from, next.to]
+    if (next.from && next.to) {
       ask(next.from, next.to)
       return
     }
     seq++
     asked.value = null
-    data.value = null
     loading.value = false
     error.value = ''
-    askName(next.from || next.to)
+    if (!same) askName(next.from || next.to)
   }
 
   /** 沒有查詢結果可以對照站名（只選了一端就重新整理、查詢失敗）：另外問 */

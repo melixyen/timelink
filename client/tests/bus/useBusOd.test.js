@@ -103,7 +103,6 @@ test('網址換成別的起訖（上一頁、AI 助理）：蓋掉欄位；只�
   await x.settle()
   assert.deepEqual(x.form(), ['', C])
   assert.equal(x.od.asked.value, null)
-  assert.equal(x.od.data.value, null)
   assert.equal(x.asked.length, 2)
 })
 
@@ -116,6 +115,60 @@ test('「收起」：有一端還沒選好時回到查的那一組，兩端都�
   x.od.fold()
   assert.deepEqual(x.form(), [A, C])
   assert.equal(x.od.editing.value, false)
+})
+
+test('手機：返回鍵從結果回到填好的表單，下一頁再看到結果；改條件重查不多寫一筆', async () => {
+  const x = await open('/bus?m=od')
+  const step = async (fn) => {
+    fn()
+    await x.settle()
+  }
+  x.od.setEnd('from', A)
+  x.od.setEnd('to', B)
+  await step(() => x.od.submit(true))
+  assert.deepEqual(x.url(), [A, B])
+  await step(() => x.router.back())
+  assert.deepEqual(x.url(), [undefined, undefined])
+  assert.deepEqual(x.form(), [A, B])
+  assert.equal(x.od.asked.value, null)
+  assert.deepEqual([x.od.nameOf('from'), x.od.nameOf('to')], ['板橋車站', '捷運西門站'], '名稱是查詢結果裡的，回到表單還要寫得出來')
+  await step(() => x.router.forward())
+  assert.ok(x.od.asked.value)
+  await step(() => {
+    x.od.setEnd('to', C, NAMES[C])
+    x.od.submit(true)
+  })
+  assert.deepEqual(x.url(), [A, C])
+  await step(() => x.router.back())
+  assert.deepEqual([x.url(), x.form()], [[undefined, undefined], [A, C]], '退一次就回到表單，欄位是最後查的')
+})
+
+test('電腦：按「尋找」不多寫瀏覽紀錄', async () => {
+  const x = await open('/bus')
+  await x.router.push('/bus?m=od')
+  x.od.setEnd('from', A)
+  x.od.setEnd('to', B)
+  x.od.submit()
+  await x.settle()
+  x.router.back()
+  await x.settle()
+  assert.equal(x.router.currentRoute.value.fullPath, '/bus')
+})
+
+test('結果還沒回來就返回：晚到的結果不會把畫面叫回來', async () => {
+  const x = await open('/bus?m=od')
+  let done
+  x.bus.getOdPlan = () => new Promise((r) => (done = r))
+  x.od.setEnd('from', A, NAMES[A])
+  x.od.setEnd('to', B, NAMES[B])
+  x.od.submit(true)
+  await x.settle()
+  assert.equal(x.od.loading.value, true)
+  x.router.back()
+  await x.settle()
+  done({ Origin: { Stations: [] }, Destination: { Stations: [] }, Journeys: [], Total: { Direct: 0, Transfer: 0 } })
+  await x.settle()
+  assert.deepEqual([x.od.asked.value, x.od.loading.value, x.od.data.value], [null, false, null])
 })
 
 test('去別頁再回來：選到一半的欄位還在', async () => {

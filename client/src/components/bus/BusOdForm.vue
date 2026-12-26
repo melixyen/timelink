@@ -50,10 +50,8 @@ provide('browseStations', (s, way) => {
 })
 
 /* ---------- 尋找、收成一列 ---------- */
-function submit() {
-  props.od.submit()
-  window.scrollTo({ top: 0, behavior: 'instant' })
-}
+// 換了一組結果、返回表單都從頭看起
+watch(() => props.od.asked.value, () => props.active && window.scrollTo({ top: 0, behavior: 'instant' }))
 const folded = computed(() => props.fold && !!props.od.asked.value && !props.od.editing.value)
 const editBtn = ref(null)
 const fields = ref(null)
@@ -163,7 +161,7 @@ function onPickStation(st) {
       </div>
       <div class="v3-band__l2">{{ line }}</div>
     </section>
-    <form v-show="!folded" ref="fields" class="bod-form__fields" tabindex="-1" @submit.prevent="submit">
+    <form v-show="!folded" ref="fields" class="bod-form__fields" tabindex="-1" @submit.prevent="od.submit(fold)">
       <EndPair :form="form" :uses="{ rail: false, bus: true }" :ways="WAYS" end-key="trip" :codes="odCodes" :names="od.nameOf" @locked="onLocked" />
       <button type="submit" class="v3-go" :disabled="!od.ready.value || od.loading.value">
         <V3Icon name="search" :size="20" />{{ t(od.loading.value ? 'search.loading' : fold && od.asked.value ? 'v3.form.again' : 'search.button') }}
