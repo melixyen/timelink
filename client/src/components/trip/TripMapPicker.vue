@@ -425,10 +425,6 @@ onBeforeUnmount(() => {
 
 <style>
 /* 面板的標題列：整頁面板本身沒有留邊 */
-.v3-sheet.is-right:has(.tmp) .v3-sheet__head {
-  margin: 0;
-  padding: 8px 10px 8px 16px;
-}
 /* 地圖標記下方的站名（Google 地圖自己畫的元素，scoped 選不到）：白色描邊，壓在地圖上也看得清楚 */
 .trip-map-name {
   text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff, 0 0 4px #fff;

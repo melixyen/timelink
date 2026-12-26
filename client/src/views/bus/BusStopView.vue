@@ -88,6 +88,7 @@ const savedItem = computed(() => {
     id: busStationKey(scope.value, data.value.StationID, props.stopUid),
     stop: props.stopUid,
     scope: scope.value,
+    city: p?.City || '',
     name: p?.StopName || null,
     n: poles.value.length,
   }

@@ -16,6 +16,7 @@ import { busName, useBusStore } from '@/stores/bus'
 import { usePublicInfoStore } from '@/stores/publicInfo'
 import { usePublicLineStore } from '@/stores/publicLine'
 import { usePublicStationStore } from '@/stores/publicStation'
+import { hereCode, pointName } from '@/stores/tripSearch'
 import { hasMapsKey } from '@/utils/googleMaps'
 import { nameOf, textOn } from '@/utils/format'
 import { busKind, byOperator, MARK_WORDS, markColor, phrase, railFull, railKind, railTag, signCode, tagColor, tagSize } from '@/utils/stationMark'
@@ -29,6 +30,8 @@ const props = defineProps({
   ways: { type: Array, required: true },
   /** 開放模糊比對：只打字、沒有選定也能查。不開放＝一定要選定一站 */
   fuzzy: { type: Boolean, default: false },
+  /** 位置附近多少公尺內的站牌都算 */
+  radius: { type: Number, default: 0 },
   /** 只有文字時，上次查詢實際用的地方：{ code, name } */
   used: { type: Object, default: null },
 })
@@ -69,7 +72,7 @@ const locked = computed(() => {
 const name = computed(() => {
   if (end.value?.kind === 'rail') return waiting.value ? '' : stations.stationName(end.value.uid)
   if (code.value && !locked.value) return code.value
-  return text.value || (code.value ? t('trip.point') : '')
+  return text.value || (code.value ? pointName(code.value) : '')
 })
 const shown = computed(() => typing.value ?? name.value)
 /** 一定要選定、卻只有文字 */
@@ -99,9 +102,9 @@ const plate = computed(() => {
   if (e?.kind === 'stop' || e?.kind === 'station') {
     const scope = e.scope || e.stop.slice(0, 3)
     const kind = busKind(scope)
-    return { word: word(kind), color: tagColor(kind), strips: [[t('trip.plate.stop'), kind === 'city' && bus.scopeLabel(scope)].filter(Boolean).join('・')] }
+    return { word: word(kind), color: tagColor(kind), strips: [[t('trip.plate.stop'), bus.scopeLabel(bus.cityOf(code.value))].filter(Boolean).join('・')] }
   }
-  if (e?.kind === 'geo') return { icon: 'locate', color: tagColor('point'), strips: [`${e.lat.toFixed(5)}, ${e.lon.toFixed(5)}`] }
+  if (e?.kind === 'geo') return { icon: 'locate', color: tagColor('point'), strips: [props.uses.bus && props.radius ? t('trip.radius.short', { r: props.radius }) : ''] }
   return null
 })
 /** 細條的字：有幾種寫法時從最完整的排起，用第一個放得下的（strip，由 fitStrip 決定） */
@@ -197,8 +200,9 @@ function useHere() {
       locating.value = false
       // 等定位時已經改選別的地方：不蓋掉
       if (code.value + text.value !== was) return
-      // 取到小數 4 位（約 11 公尺）：找附近的站夠用，又不會把位置記得太細。不記名稱：之後打開時已經不是「目前位置」
-      lock(geoCode(coords.latitude.toFixed(4), coords.longitude.toFixed(4)))
+      // 取到小數 4 位（約 11 公尺）：找附近的站夠用，又不會把位置記得太細。不記名稱：之後打開時已經不是「目前位置」（hereCode）
+      hereCode.value = geoCode(coords.latitude.toFixed(4), coords.longitude.toFixed(4))
+      lock(hereCode.value)
     },
     () => {
       locating.value = false

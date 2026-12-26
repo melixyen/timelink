@@ -166,6 +166,7 @@ function appTripsEnd(array $p, array $q, $near, array $env)
                 'plan' => ['kind' => 'station', 'pos' => $pos, 'station' => $s, 'place' => '', 'out' => ['Guess' => false]]];
     }
     $name = null;
+    $city = null;
     if ($p['type'] === 'geo') {
         $pos = [$p['lat'], $p['lon']];
         $name = $p['name'] ?? (($p['label'] ?? '') !== '' ? ['Zh_tw' => $p['label'], 'En' => $p['label']] : null);
@@ -181,8 +182,9 @@ function appTripsEnd(array $p, array $q, $near, array $env)
         $c = appBusOdCentroid($rows);
         $pos = $c === null ? null : [round($c['lat'] / 1e5, 5), round($c['lon'] / 1e5, 5)];
         $name = appBusName($rows[0]['name_zh'], $rows[0]['name_en']);
+        $city = $rows[0]['city'];
     }
-    return ['kind' => 'place', 'pos' => $pos, 'station' => null, 'code' => $code, 'name' => $name, 'od' => $od,
+    return ['kind' => 'place', 'city' => $city, 'pos' => $pos, 'station' => null, 'code' => $code, 'name' => $name, 'od' => $od,
             'plan' => ['kind' => 'place', 'pos' => $pos, 'station' => null, 'place' => $name['Zh_tw'] ?? $code, 'out' => ['Guess' => false]]];
 }
 
@@ -243,7 +245,8 @@ function appTripsCompute(array $q, array $env)
             return [['Reason' => 'placeNotFound', 'Missing' => $k] + $out, $meta];
         }
         $out[$k === 'from' ? 'From' : 'To'] = ['StationUID' => $end['code'], 'StationName' => $end['name'], 'Kind' => $end['kind'] === 'station' ? 'rail' : 'bus',
-                                               'Position' => $end['pos'] === null ? null : ['Lat' => $end['pos'][0], 'Lon' => $end['pos'][1]]];
+                                               'Position' => $end['pos'] === null ? null : ['Lat' => $end['pos'][0], 'Lon' => $end['pos'][1]]]
+            + (empty($end['city']) ? [] : ['City' => $end['city']]);
     }
     // 同一處的兩個車站（很近，或在同一個轉乘群組）：有火車、捷運可以搭才列，沒有就是走過去，不列公車（見下面查鐵路的地方）
     $same = appPlanDistance($from['pos'], $to['pos']) <= APP_PLAN_SAME_PLACE;

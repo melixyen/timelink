@@ -5,7 +5,7 @@
  *   from="top"：從上方滑下（手機「改條件」的查詢表單），下緣有把手，往上推或點遮罩收起
  *   from="right"：從右邊滑進的整頁（手機第三層列車時刻表）
  * 半透明遮罩：點遮罩收起；Esc 收起（只有最上面的一層回應）；開著時鎖住頁面捲動；
- * 打開時把焦點移進面板，收起時還給原本的按鈕
+ * 打開時把焦點移進面板（用的人已經把游標放進面板裡的輸入框就不動），收起時還給原本的按鈕
  */
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -44,7 +44,7 @@ watch(
       trainModalStack.push(token)
       trainLockScroll()
       document.addEventListener('keydown', onKey)
-      nextTick(() => panel.value?.focus({ preventScroll: true }))
+      nextTick(() => panel.value?.contains(document.activeElement) || panel.value?.focus({ preventScroll: true }))
     } else if (old) {
       release()
       lastFocus?.focus?.({ preventScroll: true })

@@ -531,7 +531,7 @@ GET https://{$host}/txapi/app_trip/trips?from=THSR-1040&to=BUS-TPE-2219&use=bus&
 | `r` | 車站、座標附近多少公尺內的站牌都算 |
 | `routes` | 只查這幾條路由（逗號分隔，可以有公車段；頭尾要和 `from`、`to` 相同），要和 `start`、`end` 一起給 |
 
-- `data.From`、`data.To` 是實際用的起訖（`StationUID` 是上面的代碼）。沒有方案時 `Reason` 是 `noPlan`、`nearDest`（起訖太近）或 `placeNotFound`（`Missing` 是哪一端）；`Incomplete` 是查不成的資料
+- `data.From`、`data.To` 是實際用的起訖（`StationUID` 是上面的代碼；公車站牌另有 `City`，站牌所在的縣市，和代碼裡主管的縣市可能不同）。沒有方案時 `Reason` 是 `noPlan`、`nearDest`（起訖太近）或 `placeNotFound`（`Missing` 是哪一端）；`Incomplete` 是查不成的資料
 - 起訖不是車站時，除了最近的車站，也試附近幾個有直達公車、班次多的車站（`APP_TRIPS_STATIONS`、`APP_TRIPS_STATIONS_KM`）
 - 查一個時刻、那個營運日已經沒有方案時列隔天首班起（以抵達為準時是前一天末班以前），`meta` 帶 `base`、`base_time`、`base_week`，同 `journeys`
 - 方案的 `Kind`：`rail` 只有鐵路（兩端都是車站時就是 `journeys` 的結果）、`mixed` 鐵路接公車或步行、`bus` 只有公車

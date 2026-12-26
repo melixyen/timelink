@@ -2,7 +2,7 @@
 /**
  * 公車首頁「起訖」分頁的表單（Melix 2026-12-23：起訖支援三種選站法，上車、下車各選一次）：
  *   上車、下車兩格＋交換；點一格打開選站面板，三種方式可以混用：
- *   1. 站名：輸入文字 → public_bus_stop/search（站位）→ 點一個（後端另外帶入同名 100 m 內的對向站位）
+ *   1. 站名：輸入文字 → public_bus_stop/search（站位，同一個地方的同名站位併成一筆，mergeStops）→ 點一個，併進來的全部一起算
  *   2. 路線站牌：搜路線 → 進路線頁「選站模式」（網址 odpick=from|to）→ 點一站回來
  *   3. 地圖（有 Google 地圖金鑰時）：點地圖或定位，半徑 200／300／500 m，用整個範圍或只用一個站位；另有「目前位置」（不用地圖，300 m）
  * 地圖開著時網址是 #/bus?m=od&map=od&side=from|to&lat=&lng=&r=（push；關掉是上一頁）
@@ -19,7 +19,8 @@ import { hasMapsKey } from '@/utils/googleMaps'
 import { closeMapQuery } from '@/utils/busMapRoute'
 import { busName, sortRoutes, sortStopGroups, useBusStore } from '@/stores/bus'
 import { apiErrorText } from '@/utils/apiError'
-import { OD_RADIUS_DEFAULT, formatOdEnd } from '@/utils/busOd'
+import { stopKey, useStopRoutes } from '@/composables/useStopRoutes'
+import { OD_RADIUS_DEFAULT, formatOdEnd, mergeStops, stopSpec } from '@/utils/busOd'
 
 const props = defineProps({
   od: { type: Object, required: true },
@@ -51,6 +52,8 @@ const q = ref('')
 const inputEl = ref(null)
 const list = ref([])
 const listTotal = ref(0)
+const listGot = ref(0) // 後端回了幾筆（併起來以前）
+const { routesOf, load: loadRoutes, clear: clearRoutes } = useStopRoutes()
 const listLoading = ref(false)
 const listError = ref('')
 const locating = ref(false)
@@ -78,6 +81,7 @@ let timer = null
 let seq = 0
 async function doSearch(text, m) {
   const my = ++seq
+  clearRoutes()
   if (!text) {
     list.value = []
     listTotal.value = 0
@@ -90,7 +94,9 @@ async function doSearch(text, m) {
     const d = m === 'route' ? await bus.searchRoutes(text) : await bus.searchStops(text)
     if (my !== seq) return
     listTotal.value = d?.Total ?? 0
-    list.value = m === 'route' ? sortRoutes(d?.Routes || []) : sortStopGroups(d?.Groups || [])
+    listGot.value = (m === 'route' ? d?.Routes : d?.Groups)?.length ?? 0
+    list.value = m === 'route' ? sortRoutes(d?.Routes || []) : mergeStops(sortStopGroups(d?.Groups || []))
+    if (m === 'name') loadRoutes(list.value)
   } catch (e) {
     if (my !== seq) return
     list.value = []
@@ -110,9 +116,7 @@ watch(q, () => search())
 onBeforeUnmount(() => clearTimeout(timer))
 
 function chooseStation(g) {
-  const name = busName(g.StationName)
-  const spec = g.StationID ? formatOdEnd({ kind: 'station', scope: g.Scope, station: g.StationID }) : formatOdEnd({ kind: 'stop', stop: g.StopUIDs[0] })
-  props.od.setEnd(side.value, spec, name)
+  props.od.setEnd(side.value, stopSpec(g), busName(g.StationName))
   sheetOpen.value = false
 }
 function chooseRoute(r) {
@@ -246,14 +250,14 @@ function onPickStation(st) {
             </li>
           </template>
           <template v-else>
-            <li v-for="g in list" :key="`${g.Scope}|${g.StationID || g.StopUIDs[0]}`">
+            <li v-for="g in list" :key="stopKey(g)">
               <button type="button" class="bod-pick__row" @click="chooseStation(g)">
-                <BusRouteRow class="is-stop" :name="busName(g.StationName)" :scope="g.Scope" :note="t('bus.stopCount', { n: g.StopUIDs.length })" />
+                <BusRouteRow class="is-stop" :name="busName(g.StationName)" :scope="g.Scope" :city="g.City" :note="routesOf[stopKey(g)] || ''" />
               </button>
             </li>
           </template>
         </ul>
-        <p v-if="list.length && listTotal > list.length" class="bus-count">{{ t('bus.tooMany', { n: listTotal, limit: list.length }) }}</p>
+        <p v-if="list.length && listTotal > listGot" class="bus-count">{{ t('bus.tooMany', { n: listTotal, limit: listGot }) }}</p>
       </div>
     </V3Sheet>
 

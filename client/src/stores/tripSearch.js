@@ -6,23 +6,28 @@
  *   max      最多轉乘幾次（''＝不限）
  * 查詢用 app_trip/trips；只選鐵路、兩端都是車站時和軌道運輸是同一個查詢，直接用 app_trip/journeys
  */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { api } from '@/api/txapi'
 import { waitTurn } from '@/ai/wait'
 import { config } from '@/config'
 import { t } from '@/i18n'
+import { useBusStore } from '@/stores/bus'
 import { usePublicStationStore } from '@/stores/publicStation'
 import { hasTransport } from '@/stores/transports'
 import { setupSearch } from '@/stores/search'
 import { OD_RADIUS_DEFAULT } from '@/utils/busOd'
 import { isRailEnd, parseEnd, parseUse, useText } from '@/utils/tripEnd'
 
-/** 起訖的名稱：車站用目前語言的站名，座標沒有名稱時寫「選定的位置」，其他用選的時候記下的名稱 */
+/** 這次打開網頁後按「目前位置」得到的座標代碼：只有它寫「目前位置」，重新打開、最近查詢裡的已經不是了 */
+export const hereCode = ref('')
+export const pointName = (code) => t(code && code === hereCode.value ? 'bus.od.here' : 'trip.point')
+
+/** 起訖的名稱：車站用目前語言的站名，座標沒有名稱時寫「目前位置」（正在查的）或「選定的位置」，其他用選的時候記下的名稱 */
 export function endName(item, side) {
   const code = item[side]
   if (isRailEnd(code)) return usePublicStationStore().stationName(code)
-  return item[`${side}Text`] || (parseEnd(code)?.kind === 'geo' ? t('trip.point') : code || '')
+  return item[`${side}Text`] || (parseEnd(code)?.kind === 'geo' ? (item === useTripSearchStore().form ? pointName(code) : t('trip.point')) : code || '')
 }
 
 /** 這次查詢真的會用的交通工具（公車沒開放時只有鐵路） */
@@ -51,7 +56,12 @@ export const useTripSearchStore = defineStore('tripSearch', () => {
       if (f.max !== '') out.max_transfers = f.max
       return out
     },
-    journeys: (params, form) => (railOnly(form) ? api.journeys(params) : waitTurn(() => api.trips({ ...params, extra: usesOf(form).rail ? params.extra : 0 }))),
+    async journeys(params, form) {
+      if (railOnly(form)) return api.journeys(params)
+      const res = await waitTurn(() => api.trips({ ...params, extra: usesOf(form).rail ? params.extra : 0 }))
+      for (const e of [res?.data?.From, res?.data?.To]) if (e?.City) useBusStore().noteCity(e.StationUID, e.City)
+      return res
+    },
     /** 兩端都是車站時有完整的鐵路路由清單；含公車的路由沒有清單，補上查出來的（listResults） */
     async routes(form) {
       const rail = usesOf(form).rail && isRailEnd(form.from) && isRailEnd(form.to)

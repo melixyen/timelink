@@ -4,7 +4,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  formatOdEnd, odChartBlocks, odFareTotal, odKey, odLegFare, odLegRoute, odPartRoute, odParams, odRouteText, odServiceText, parseOdEnd, sortOdJourneys,
+  formatOdEnd, mergeStops, odChartBlocks, odFareTotal, odKey, odLegFare, odLegRoute, odPartRoute, odParams, odRouteText, odServiceText, parseOdEnd, sortOdJourneys, stopSpec,
 } from '../../src/utils/busOd.js'
 
 test('端點字串：站位、站牌、座標來回轉換', () => {
@@ -30,6 +30,26 @@ test('API 參數：三種寫法各對到 from_／to_ 參數，任一端不對回
   })
   assert.equal(odParams('s:TPE:2219', ''), null)
   assert.equal(odKey('a', 'b', 10), 'a|b|10')
+})
+
+test('同名站位併成一筆：選了要把後端從第一個帶不到的也算進去', () => {
+  // 捷運西門站的一部分：台北市、新北市各登記一次，另有公路客運；50041 離第一個 190 公尺
+  const g = (Scope, StationID, Lat, Lon, name = '捷運西門站') => ({ Scope, StationID, StationName: { Zh_tw: name }, Position: { Lat, Lon }, StopUIDs: [`${Scope}${StationID}`] })
+  const list = mergeStops([
+    g('TPE', '1793', 25.04173, 121.50829), g('TPE', '1000079', 25.04252, 121.50827), g('NWT', '1793', 25.04173, 121.50829),
+    g('NWT', '50041', 25.03999, 121.50788), g('THB', '122741', 25.04243, 121.50822), g('NWT', '9', 25.0417, 121.5083, '西門站'),
+    g('NWT', '77', 25.06, 121.5083),
+  ])
+  assert.deepEqual(list.map((x) => [x.Scope, x.StationID, x.Same.length]), [['TPE', '1793', 4], ['THB', '122741', 1], ['NWT', '9', 1], ['NWT', '77', 1]])
+  assert.equal(stopSpec(list[0]), 's:TPE:1793,TPE:1000079,NWT:50041')
+  assert.equal(stopSpec(list[1]), 's:THB:122741')
+  // 沒有站位代碼的用站牌
+  assert.equal(stopSpec({ Scope: 'TNN', StationID: null, StopUIDs: ['TNN5'] }), 'p:TNN5')
+  const spec = 's:TPE:1793,NWT:50041'
+  assert.deepEqual(parseOdEnd(spec), { kind: 'station', scope: 'TPE', station: '1793', key: 'TPE:1793', more: ['NWT:50041'] })
+  assert.equal(formatOdEnd(parseOdEnd(spec)), spec)
+  assert.deepEqual(odParams(spec, 's:TPE:2219'), { from_station: 'TPE:1793,NWT:50041', to_station: 'TPE:2219' })
+  for (const bad of ['s:TPE:1793,', 's:TPE:1793,x', 's:TPE:1793,NWT:0']) assert.equal(parseOdEnd(bad), null, bad)
 })
 
 const leg = (name, o = {}) => ({

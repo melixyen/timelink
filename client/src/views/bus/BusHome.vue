@@ -18,12 +18,13 @@ import BusNearbyMap from '@/components/bus/BusNearbyMap.vue'
 import BusIcon from '@/components/bus/BusIcon.vue'
 import { hasMapsKey } from '@/utils/googleMaps'
 import { closeMapQuery } from '@/utils/busMapRoute'
-import { busAltName, busName, naturalCmp, sortRoutes, sortStopGroups, useBusStore } from '@/stores/bus'
+import { busAltName, busName, sortRoutes, sortStopGroups, useBusStore } from '@/stores/bus'
 import { apiErrorText } from '@/utils/apiError'
 import BusSavedList from '@/components/bus/BusSavedList.vue'
 import BusOdForm from '@/components/bus/BusOdForm.vue'
 import BusOdResults from '@/components/bus/BusOdResults.vue'
 import { useBusOd } from '@/composables/useBusOd'
+import { stopKey, useStopRoutes } from '@/composables/useStopRoutes'
 import { useLayout } from '@/utils/media'
 import '@/assets/bus.css'
 
@@ -98,7 +99,7 @@ async function run(q, m) {
     total.value = data?.Total ?? 0
     items.value = m === 'stop' ? sortStopGroups(data?.Groups || []) : sortRoutes(data?.Routes || [])
     searched.value = q
-    if (m === 'stop') loadSameNameRoutes(my)
+    if (m === 'stop') loadRoutes(items.value)
   } catch (e) {
     if (my !== seq) return
     items.value = []
@@ -110,50 +111,11 @@ async function run(q, m) {
   }
 }
 
-// 站名搜尋：同範圍同名的站位（不同位置）列出來會一模一樣，補上經過的路線讓人分得出來（一次 stop/detail，最多 100 個站牌）
-const routesOf = ref({}) // 站位鍵 → 經過的路線文字
-const stationKey = (g) => `${g.Scope}|${g.StationID || g.StopUIDs[0]}`
-async function loadSameNameRoutes(my) {
-  routesOf.value = {}
-  const count = new Map()
-  for (const g of items.value) {
-    const k = `${g.Scope}|${g.StationName?.Zh_tw}`
-    count.set(k, (count.get(k) || 0) + 1)
-  }
-  const dup = items.value.filter((g) => count.get(`${g.Scope}|${g.StationName?.Zh_tw}`) > 1)
-  if (!dup.length) return
-  const uids = []
-  const owner = new Map()
-  for (const g of dup) {
-    for (const uid of g.StopUIDs) {
-      if (uids.length >= 100) break
-      uids.push(uid)
-      owner.set(uid, stationKey(g))
-    }
-  }
-  try {
-    const det = await bus.getStopDetails(uids)
-    if (my !== seq) return
-    const names = {}
-    for (const s of det?.Stops || []) {
-      const k = owner.get(s.StopUID)
-      if (!k) continue
-      names[k] = names[k] || new Set()
-      for (const r of s.Routes || []) names[k].add(busName(r.RouteName))
-    }
-    const out = {}
-    for (const [k, set] of Object.entries(names)) {
-      const list = [...set].filter(Boolean).sort(naturalCmp)
-      if (list.length) out[k] = list.slice(0, 6).join('、') + (list.length > 6 ? '…' : '')
-    }
-    routesOf.value = out
-  } catch {
-    /* 補充資訊，失敗就不顯示 */
-  }
-}
+// 名稱、縣市都一樣的站位補上經過的路線，讓人分得出來
+const { routesOf, load: loadRoutes } = useStopRoutes()
 function stopNote(g) {
   const n = t('bus.stopCount', { n: g.StopUIDs.length })
-  const r = routesOf.value[stationKey(g)]
+  const r = routesOf.value[stopKey(g)]
   return r ? `${n}・${r}` : n
 }
 
@@ -369,11 +331,12 @@ function routeSub(r) {
             </li>
           </template>
           <template v-else>
-            <li v-for="g in items" :key="stationKey(g)">
+            <li v-for="g in items" :key="stopKey(g)">
               <BusRouteRow
                 class="is-stop"
                 :name="busName(g.StationName)"
                 :scope="g.Scope"
+                :city="g.City"
                 :note="stopNote(g)"
                 :to="`/bus/stop/${g.StopUIDs[0]}`"
               />

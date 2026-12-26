@@ -1,6 +1,7 @@
 <script setup>
 /**
- * 公車路線列（搜尋結果、站牌經過路線共用）：大字路線名、起訖或往哪裡、所屬機關縣市標籤。
+ * 公車路線列（搜尋結果、站牌經過路線共用）：大字路線名、起訖或往哪裡、縣市標籤。
+ * 縣市：路線寫主管的縣市（scope，307 在基隆、台北、台中各有一條），站牌寫所在的縣市（city）；公路客運的站牌兩個都標
  * to：點下去要去的路線頁（router.push）；sub：第二行文字（起訖或「往 ○○」）
  */
 import { computed } from 'vue'
@@ -11,6 +12,7 @@ import { useBusStore } from '@/stores/bus'
 const props = defineProps({
   name: { type: String, required: true },
   scope: { type: String, default: '' },
+  city: { type: String, default: '' },
   sub: { type: String, default: '' },
   note: { type: String, default: '' },
   // 沒給 to（起訖選站清單外層已是按鈕）時不是連結
@@ -24,7 +26,7 @@ const props = defineProps({
   rtClass: { type: String, default: '' },
 })
 const bus = useBusStore()
-const scopeText = computed(() => bus.scopeLabel(props.scope))
+const tags = computed(() => [props.city, (!props.city || props.scope === 'THB') && props.scope].filter(Boolean).map((code) => ({ code, text: bus.scopeLabel(code) })))
 /** alt 拆成 [前, 相符, 後]，相符部分標亮 */
 const altParts = computed(() => {
   const a = props.alt
@@ -43,7 +45,7 @@ const altParts = computed(() => {
     <span class="bus-row__body">
       <span v-if="sub" class="bus-row__sub">{{ sub }}</span>
       <span class="bus-row__meta">
-        <span v-if="scopeText" class="bus-tag" :class="{ 'is-thb': scope === 'THB' }">{{ scopeText }}</span>
+        <span v-for="x in tags" :key="x.code" class="bus-tag" :class="{ 'is-thb': x.code === 'THB' }">{{ x.text }}</span>
         <span v-if="note" class="bus-row__note">{{ note }}</span>
       </span>
     </span>

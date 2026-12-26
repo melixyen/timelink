@@ -84,3 +84,11 @@ onBeforeUnmount(() => release(false))
     </transition>
   </Teleport>
 </template>
+
+<style scoped>
+/* 面板貼齊螢幕邊，標題自己留白 */
+.v3-sheet__head {
+  margin: 0;
+  padding: 8px 10px 8px 16px;
+}
+</style>

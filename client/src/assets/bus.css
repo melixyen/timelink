@@ -324,7 +324,7 @@
   padding: 0 1px;
 }
 .bus-row.is-stop .bus-row__name {
-  min-width: 0;
+  min-width: 45%;
   max-width: none;
   flex: 1;
   background: none;
@@ -333,9 +333,17 @@
   text-align: left;
   padding: 0;
 }
+/* 右邊的縣市與路線放不下就換行，不擠站名 */
 .bus-row.is-stop .bus-row__body {
-  flex: none;
+  flex: 0 1 auto;
   align-items: flex-end;
+}
+.bus-row.is-stop .bus-row__meta {
+  justify-content: flex-end;
+}
+.bus-row.is-stop .bus-row__note {
+  text-align: right;
+  overflow-wrap: anywhere;
 }
 .bus-row__body {
   flex: 1;

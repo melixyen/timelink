@@ -2,7 +2,7 @@
  * 公車收藏與最近看過（比照鐵路的 useSavedRoutes）：只存在這台裝置的瀏覽器（localStorage），不送到後端。
  * 路線與站位分開存；每筆存名稱與起訖（或站牌數），首頁列出來時不用再打 API。
  *   路線 { id: RouteUID, scope, name: {Zh_tw, En}, from: {Zh_tw, En}|null, to: {Zh_tw, En}|null }
- *   站位 { id: 範圍|StationID（沒有 StationID 時 範圍|StopUID）, stop: 進站牌頁用的 StopUID, scope, name: {Zh_tw, En}, n: 站牌數 }
+ *   站位 { id: 範圍|StationID（沒有 StationID 時 範圍|StopUID）, stop: 進站牌頁用的 StopUID, scope, city: 所在縣市（以前存的沒有）, name: {Zh_tw, En}, n: 站牌數 }
  * 收藏每種最多 20 筆、最近看過每種最多 8 筆（看過的移到最前面）
  */
 import { computed, ref } from 'vue'

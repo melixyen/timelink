@@ -46,6 +46,7 @@ function exchange() {
       :uses="uses"
       :ways="ways"
       :fuzzy="fuzzy"
+      :radius="form.r"
       :used="used(side)"
       @stations="browse(side, 'stations')"
       @map="browse(side, 'map')"
