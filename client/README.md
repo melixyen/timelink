@@ -79,7 +79,7 @@ src/config/
 
 ### `menu.js`：業者（營運單位）分組與順序
 
-車站選單的路線切換器、車站清單與路線頁的分組順序，都由這裡的設定決定，
+選站視窗的路線清單、車站清單與路線頁的分組順序，都由這裡的設定決定，
 **前端拿到後端資料後不依後端回傳的順序**，而是依下列設定：
 
 ```js
@@ -143,17 +143,27 @@ cp .env .env.local   # 本機想覆蓋時另存 .env.local（.env.local 不進�
 | `VITE_DEV_PROXY_TARGET` | `https://tdx.jiapi.net` | 開發模式同源 `/txapi` proxy 的轉發目標 |
 | `VITE_GA_ID` | （空） | Google Analytics measurement ID，留空不載入 |
 
-## 車站選擇器（路線 → 車站 兩層式）
+## 選站視窗（旅程、軌道運輸共用）
 
-車站選單頂端有「路線切換器」：「全部路線」＋依系統分組的 27 條路線（chip 帶路線代表色）。
-選一條路線後清單只顯示該線的車站，並依站序排列、標示可轉乘的路線；再按一次同一條路線即取消篩選。
+起訖的車站都在同一個視窗裡挑（`components/StationPicker.vue`），有兩種挑法：路線清單（`StationList`）與路網圖（`RailwayMap`）。
+寬度不到 1024 用分頁切換、記住上次用的（localStorage `timelink.stationPicker`），以上兩邊並排。
+兩邊連動：清單選了路線，圖移到那條線；圖上點了車站，清單換到那條線、停在那一站。清單點一下就選好，圖上點了要再按確定。
+
+- 視窗由 `EndPicker` 帶著，放在 `SearchView`、起訖共用，表單用 `inject('browseStations')` 打開。
+  不放在表單裡：平板轉向時表單會換位置重建，視窗不能跟著關掉。
+  選好的車站怎麼寫進表單、有沒有街道地圖，由各頁在 `composables/useSearchPage.js` 的 `setEnd`、`mapPicker` 決定；查詢與找站各頁照舊
+- 路網圖是整個台灣一張圖，可以一路捲下去；圖由 `public/canvasTaiwanRailwayMap` 畫，只畫看得到的地方。
+  圖的下面一排是六個生活圈，點一下就跳過去，標著的是現在看到的那一個：離畫面正中間越近的車站算越多，加起來最多的那一個。
+  按過的生活圈在畫面裡還看得到就一直標它（寬螢幕同時看得到東西兩岸）
+- 路線清單最上面是依系統分組的路線（chip 帶路線代表色），一開始列全部車站。
+  選一條路線後只列該線的車站，並依站序排列、標示可轉乘的路線；再按一次同一條路線即取消篩選
 
 搜尋框與路線篩選會一起作用：先在選定的路線內比對，該線找不到時自動改用全站搜尋結果
 （本地比對中文／英文／站碼，本地找不到才呼叫遠端拼音搜尋）。
 
 | 資料 | 來源 | 需求 |
 | --- | --- | --- |
-| 路線清單（27 條，名稱、代表色、站數） | `GET /txapi/public_line/list?system=` | 每個系統 1 支 |
+| 路線清單（名稱、代表色、站數） | `GET /txapi/public_line/list?system=` | 每個系統 1 支 |
 | 車站 → 所屬路線（`Lines` 欄位） | `GET /txapi/public_station/list` | 已載入，**不需額外請求**即可篩選路線 |
 | 路線站序、轉乘路線、區段 | `GET /txapi/public_line/detail?line=` | 選該路線時才查，結果快取 |
 | 全站「路線 → 站序」一次取得（備援） | `GET /txapi/finder/rail_stations` | 1 支（約 90 KB），可一次建立全部路線的站序索引 |
@@ -260,8 +270,8 @@ client/
 │  ├─ components/
 │  │  ├─ ai/               AssistantDock（可拖動的圓球與視窗）、AssistantChat（對話）、useDrag
 │  │  ├─ HomeHero.vue      首頁主視覺（標題、支援的營運單位、發車看板時鐘、說明連結）
-│  │  ├─ StationSelect.vue 可搜尋的車站下拉選單（軌道運輸）；裡面的清單是 StationList.vue，首頁的選站視窗也用
-│  │  ├─ RailwayMap.vue    路網圖選站（圖＋操作列），首頁的選站視窗也用；RailwayMapPicker.vue 是包成整頁視窗的
+│  │  ├─ EndPicker.vue     選起訖的視窗（旅程、軌道運輸共用）：車站（StationPicker）與街道地圖
+│  │  ├─ StationPicker.vue 選車站的視窗：路線清單（StationList.vue）與路網圖（RailwayMap.vue）
 │  │  ├─ JourneyCard.vue   組合結果卡片（區段／時刻／車站／資訊／路線；票價合計與每張票的票價）
 │  │  ├─ ResultOverview.vue 結果總覽：頁籤切換路由圖表／路徑清單，底下共用快速排序
 │  │  ├─ JourneyDiagram.vue 路由圖表（每個組合一欄 SVG 直向路線圖，點了捲到該組合的卡片）
@@ -279,7 +289,7 @@ client/
 ## 頁面
 
 - `/` 旅程（`TripHomeView.vue`）：鐵路與公車一起查，畫面、動作、三層跳轉就是軌道運輸那一頁（`SearchView`），不同的地方集中在：
-  - `composables/useSearchPage.js`：一頁要提供的東西（store、網址、表單、常用路線、起訖名稱、空結果的說明），沒有 `provide` 時是軌道運輸；`tripPage.js` 是首頁的。結果元件一律用 `useSearch()` 取 store，不直接用 `useSearchStore`
+  - `composables/useSearchPage.js`：一頁要提供的東西（store、網址、表單、選站、常用路線、起訖名稱、空結果的說明），沒有 `provide` 時是軌道運輸；`tripPage.js` 是首頁的。結果元件一律用 `useSearch()` 取 store，不直接用 `useSearchStore`
   - `stores/tripSearch.js`：用 `stores/search.js` 的 `setupSearch()`，換掉起訖、查詢與路由清單。只選鐵路、兩端都是車站時直接打 `journeys`，結果和軌道運輸一樣
   - `components/trip/TripSearchForm.vue`：「搭乘」一排開關（`TransportToggle`：一種交通工具一個核取方塊，至少留一種；完整名稱是提示）→ 起訖（`TripEndField`）→ `SearchBoard`、`SearchAdvanced`（和軌道運輸的表單共用）。選站的方法與條件跟著選用的交通工具出現
   - 起訖有代碼＝鎖定（黃底、左邊出現短框）；只有文字＝查詢時由後端比對，查完寫出實際用的地方，按「選定」就改成鎖定那裡。代碼的寫法（`utils/tripEnd.js`）和路由字串、API 的 `from`／`to` 是同一套：
@@ -289,9 +299,8 @@ client/
   - 站名占中間到右邊，一行放不下就排兩行、縮小字，高度固定（`TripEndField` 的 `fit()`）。輸入框不能換行，所以平常顯示的是另一份文字，點進去才看到輸入框。
     清除鈕貼著右邊，對調鈕壓在起點站牌的右下角，那塊的細條讓出位置
   - 打字的候選（`composables/useEndSearch.js`）：中文一個字、英文數字兩個字開始找；車站先列本地找到的，再補後端模糊比對的（拼音、簡體），站牌問後端
-  - 不打字的選法是起訖下面一排按鈕：車站、地圖、目前位置（只選公車時沒有車站）。兩個視窗放在 `TripHomeView`、起訖共用：平板轉向時表單會換位置重建，視窗不能跟著關掉
-    - 車站（`StationPicker`）：路線清單（`StationList`）與路網圖（`RailwayMap`）是同一個視窗的兩種挑法。寬度不到 1024 用分頁切換、記住上次用的（localStorage `timelink.stationPicker`），以上兩邊並排。
-      兩邊連動：清單選了路線，圖移到那條線；圖上點了車站，清單換到那條線、停在那一站。清單點一下就選好，圖上點了要再按確定
+  - 不打字的選法是起訖下面一排按鈕：車站、地圖、目前位置（只選公車時沒有車站）
+    - 車站：和軌道運輸同一個視窗，見「選站視窗」
     - 地圖（`TripMapPicker`）：點一個位置，列出方圓 400 公尺內的車站（本地算距離）與站位（`public_bus_stop/nearby`），形狀與顏色見 `utils/stationMark.js`
   - 網址：和軌道運輸相同（`a b m w time by startTime endTime r noe noh card train`），多了 `ta`、`tb`（文字或名稱）、`use`（只用一種時）、`rad`（站牌範圍）、`mt`（最多轉乘）
   - 公車段是 `Mode: 'bus'` 的搭乘段（`utils/busLeg.js`）：路由圖表、路徑條、時間軸、選擇路由共用原本的元件，標誌寫路線號碼；時刻前面標「約」；

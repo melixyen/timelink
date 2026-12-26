@@ -4,9 +4,8 @@
  *   站牌（出發站／到達站＋深藍圓形對調鈕）→ 深藍板子（SearchBoard）→ 進階條件（SearchAdvanced）→ 大的「尋找」鈕
  * 旅客模式的「今天／明天／週X」只是換算成同一個星期參數（w），後端仍以星期查詢
  */
-import { computed } from 'vue'
+import { computed, inject } from 'vue'
 import { useI18n } from 'vue-i18n'
-import StationSelect from '@/components/StationSelect.vue'
 import SearchBoard from '@/components/SearchBoard.vue'
 import SearchAdvanced from '@/components/SearchAdvanced.vue'
 import V3Icon from '@/components/V3Icon.vue'
@@ -42,11 +41,13 @@ function plateOf(uid) {
     strip: [en, line ? lineStore.lineName(line) : ''].filter(Boolean).join(' · '),
   }
 }
-const fromPlate = computed(() => plateOf(form.from))
-const toPlate = computed(() => plateOf(form.to))
-/** 車站資料還沒載入、但已經有預設／網址帶進來的站：先放同樣高度的站牌骨架，不閃「選擇車站」、載入後版面也不跳 */
-const fromWait = computed(() => !fromPlate.value && !!form.from && !stationStore.loaded && !stationStore.error)
-const toWait = computed(() => !toPlate.value && !!form.to && !stationStore.loaded && !stationStore.error)
+/** wait：車站資料還沒載入、但已經有預設／網址帶進來的站，先放同樣高度的站牌骨架，不閃「選擇車站」、載入後版面也不跳 */
+const ends = computed(() => ['from', 'to'].map((side) => {
+  const plate = plateOf(form[side])
+  return { side, plate, wait: !plate && !!form[side] && !stationStore.loaded && !stationStore.error }
+}))
+/** 打開選站的視窗，見 EndPicker */
+const browse = inject('browseStations')
 
 function exchange() {
   const tmp = form.from
@@ -63,47 +64,26 @@ function submit() {
   <form class="v3-form" :class="`is-${variant}`" @submit.prevent="submit">
     <!-- 站牌：出發站、到達站，中間深藍圓鈕對調 -->
     <div class="v3-plates">
-      <StationSelect v-model="form.from" label-key="search.from" class="v3-plate-select">
-        <template #trigger="{ toggle, open }">
-          <button type="button" class="v3-plate" :class="{ 'is-open': open }" :aria-label="`${t('search.from')}：${fromPlate?.name || (fromWait ? '…' : t('station.placeholder'))}`" @click="toggle">
-            <span class="v3-plate__k">{{ t('search.from') }}</span>
-            <span class="v3-plate__main">
-              <template v-if="fromWait">
-                <span class="v3-nb is-skel" aria-hidden="true"></span>
-                <b class="v3-plate__name is-skel" aria-hidden="true">&nbsp;</b>
-              </template>
-              <template v-else>
-                <span v-if="fromPlate" class="v3-nb bc" :style="{ borderColor: fromPlate.color }">{{ fromPlate.code }}</span>
-                <b class="v3-plate__name" :class="{ 'is-empty': !fromPlate }">{{ fromPlate?.name || t('station.placeholder') }}</b>
-              </template>
-            </span>
-            <span v-if="fromWait" class="v3-plate__strip is-skel" aria-hidden="true">&nbsp;</span>
-            <span v-else-if="fromPlate?.strip" class="v3-plate__strip">{{ fromPlate.strip }}</span>
-          </button>
-        </template>
-      </StationSelect>
-      <button type="button" class="v3-swap" :aria-label="t('search.exchange')" :title="t('search.exchange')" @click="exchange">
-        <V3Icon name="swap" :size="18" />
-      </button>
-      <StationSelect v-model="form.to" label-key="search.to" class="v3-plate-select">
-        <template #trigger="{ toggle, open }">
-          <button type="button" class="v3-plate" :class="{ 'is-open': open }" :aria-label="`${t('search.to')}：${toPlate?.name || (toWait ? '…' : t('station.placeholder'))}`" @click="toggle">
-            <span class="v3-plate__k">{{ t('search.to') }}</span>
-            <span class="v3-plate__main">
-              <template v-if="toWait">
-                <span class="v3-nb is-skel" aria-hidden="true"></span>
-                <b class="v3-plate__name is-skel" aria-hidden="true">&nbsp;</b>
-              </template>
-              <template v-else>
-                <span v-if="toPlate" class="v3-nb bc" :style="{ borderColor: toPlate.color }">{{ toPlate.code }}</span>
-                <b class="v3-plate__name" :class="{ 'is-empty': !toPlate }">{{ toPlate?.name || t('station.placeholder') }}</b>
-              </template>
-            </span>
-            <span v-if="toWait" class="v3-plate__strip is-skel" aria-hidden="true">&nbsp;</span>
-            <span v-else-if="toPlate?.strip" class="v3-plate__strip">{{ toPlate.strip }}</span>
-          </button>
-        </template>
-      </StationSelect>
+      <template v-for="{ side, plate, wait } in ends" :key="side">
+        <button type="button" class="v3-plate" :aria-label="`${t(`search.${side}`)}：${plate?.name || (wait ? '…' : t('station.placeholder'))}`" @click="browse(side, 'stations')">
+          <span class="v3-plate__k">{{ t(`search.${side}`) }}</span>
+          <span class="v3-plate__main">
+            <template v-if="wait">
+              <span class="v3-nb is-skel" aria-hidden="true"></span>
+              <b class="v3-plate__name is-skel" aria-hidden="true">&nbsp;</b>
+            </template>
+            <template v-else>
+              <span v-if="plate" class="v3-nb bc" :style="{ borderColor: plate.color }">{{ plate.code }}</span>
+              <b class="v3-plate__name" :class="{ 'is-empty': !plate }">{{ plate?.name || t('station.placeholder') }}</b>
+            </template>
+          </span>
+          <span v-if="wait" class="v3-plate__strip is-skel" aria-hidden="true">&nbsp;</span>
+          <span v-else-if="plate?.strip" class="v3-plate__strip">{{ plate.strip }}</span>
+        </button>
+        <button v-if="side === 'from'" type="button" class="v3-swap" :aria-label="t('search.exchange')" :title="t('search.exchange')" @click="exchange">
+          <V3Icon name="swap" :size="18" />
+        </button>
+      </template>
     </div>
 
     <SearchBoard :search="search" />

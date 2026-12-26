@@ -38,8 +38,12 @@
 ```
 
 `setup(容器, 選項)` 的容器可以是 DOM 元素、CSS 選擇器、Vue 的 ref（`{ value: el }`）或元件實例（`$el`）。
-canvas 由 library 建立，大小由 library 決定（剛好容納要畫的路網，四邊留一個字的空白）；
+圖由 library 建立，大小由 library 決定（剛好容納要畫的路網，四邊留一個字的空白）；
 圖比容器大時由容器捲動。
+
+2.2.0 起圖切成 256px 的小塊，一塊一個 canvas，只畫看得到的地方和外面一圈，捲到哪畫到哪：
+整個台灣一張圖也只用一個畫面大小的記憶體，解析度不用為了圖很大而降低。
+所以 `map.canvas` 現在是整張圖的 div，不是 canvas（量位置照舊用 `getBoundingClientRect()`）；要整張的圖片用 `map.toDataURL()` 或 `draw()`。
 
 ### 選項
 
@@ -48,12 +52,12 @@ canvas 由 library 建立，大小由 library 決定（剛好容納要畫的路�
 | `regions` | `'all'` | `'all'`＝全台灣；`'taipei'`；`['taipei', 'taoyuan', 'kaohsiung']`。多個生活圈時，有路線相連的畫在一起（北北基＋桃園），不相連的由上往下分塊 |
 | `scale` | `'auto'` | 數字＝固定比例；`'auto'`＝配合容器寬度，但不小於 `minScale`（字才看得清楚）；`'fit'`＝一律縮到容器寬度 |
 | `minScale` / `maxScale` | 自動 / `1` | `'auto'` 的範圍。`minScale` 沒指定時：滑鼠裝置 0.8、觸控裝置（手機）1 |
-| `selected` | `null` | 一開始標示的 StationUID（會捲到那一站） |
+| `selected` | `null` | 一開始標示的 StationUID（會捲到那一站，`scrollToSelected: false` 就不捲） |
 | `selectOnClick` | `true` | 點到車站就標示、點空白就取消。要自己控制（例如 v-model）就設 `false`，改呼叫 `map.select()` |
 | `onClick` | `null` | 點擊的回呼（見下） |
 | `fontScale` | `1` | 站名字級的倍率（1＝基礎大小）。路網維持緊湊、字偏大，所以站名之間會靠得很近甚至稍微重疊；調大會更擠 |
 | `showEnglish` / `showRegionNames` | `true` | 英文小字、生活圈名稱浮水印 |
-| `maxPixels` | `12000000` | canvas 實際像素上限（手機記憶體）；超過會自動降低解析度倍率 |
+| `maxPixels` | `12000000` | 同時畫著的實際像素上限（手機記憶體）；超過會自動降低解析度倍率 |
 | `scroll` | `true` | 容器沒設 overflow 時自動設成 `auto` |
 
 生活圈代碼：`taipei taoyuan hsinchu miaoli taichung changhua yunlin chiayi tainan kaohsiung pingtung yilan hualien taitung`
@@ -92,7 +96,7 @@ canvas 由 library 建立，大小由 library 決定（剛好容納要畫的路�
 `map.on('click', fn)` / `map.off('click', fn)`、`map.toDataURL()`、`map.redraw()`、`map.destroy()`。
 
 靜態：`canvasTaiwanRailwayMap.regions()`、`.lines()`、`.station(uid)`、`.group(id)`、`.ring(uid)`（同一個大圈的車站）、
-`.draw(canvas, options)`（只畫到指定的 canvas，不建立 DOM）。
+`.draw(canvas, options)`（整張只畫到指定的 canvas，不建立 DOM）。
 
 ### 接 Vue 的車站選擇器
 
@@ -115,13 +119,13 @@ onMounted(() => {
 })
 watch(() => props.modelValue, (uid) => map && map.select(uid))
 watch(() => props.regions, (r) => map && map.setRegions(r))
-onBeforeUnmount(() => map && map.destroy())   // 會釋放 canvas 的記憶體
+onBeforeUnmount(() => map && map.destroy())   // 會釋放圖占的記憶體
 </script>
 <template><div ref="box" class="rail-map" /></template>
 <style scoped>.rail-map { max-height: 70vh; overflow: auto; }</style>
 ```
 
-手機：`'auto'` 不會把圖縮到字看不清楚，改由容器捲動；排版約數十毫秒；選站只移動一個疊在上面的圓圈，不重畫 canvas。
+手機：`'auto'` 不會把圖縮到字看不清楚，改由容器捲動；排版約數十毫秒；選站只移動一個疊在上面的圓圈，不重畫。
 
 ## 顯示規則
 

@@ -12,11 +12,12 @@
  *   桌機的藍框跟著捲動走：捲到哪一張，圖表就框哪一欄並橫向置中；點一欄平滑捲到那張卡片
  * 網址：查詢條件同第二版（m a b w time by startTime endTime r noe noh）；card、train 是畫面狀態，不觸發重新查詢
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { i18n, setLocale } from '@/i18n'
 import SearchForm from '@/components/SearchForm.vue'
+import EndPicker from '@/components/EndPicker.vue'
 import ResultBand from '@/components/ResultBand.vue'
 import ResultViews from '@/components/ResultViews.vue'
 import TimeShift from '@/components/TimeShift.vue'
@@ -38,6 +39,7 @@ import { busLegColor, isBusLeg } from '@/utils/busLeg'
 import { serviceDays, textOn } from '@/utils/format'
 import { useLayout, useReducedMotion } from '@/utils/media'
 import { useSearchText } from '@/composables/useSearchText'
+import { popupOnTop } from '@/composables/useBackClose'
 import { useSearchPage } from '@/composables/useSearchPage'
 import { trainLockScroll, trainUnlockScroll } from '@/train_ui_frame/utils'
 
@@ -60,6 +62,9 @@ const pickerOpen = ref(false)
 const formOpen = ref(false) // 手機「改條件」
 const filterOpen = ref(false) // 手機「篩選」
 const panelOpen = ref(false) // 1280 右側面板
+const endPicker = ref(null)
+/** 表單打開選站的視窗：browse('from'|'to', 'stations'|'map') */
+provide('browseStations', (side, kind) => endPicker.value.open(side, kind))
 
 /** 畫面狀態的網址參數（不是查詢條件，變了不重新查詢） */
 const VIEW_KEYS = new Set(['card', 'train'])
@@ -94,11 +99,14 @@ function queriesEqual(a, b) {
 }
 
 
+/** 自己剛寫進網址的條件：網址變成這個時，不用再套回表單 */
+let wrote = null
+
 /**
- * 網址改成目前的查詢條件。keepView：從網址進來的查詢（分享連結）保留 card、train，查完直接打開那張卡片／時刻表
+ * 網址改成這次查詢的條件。keepView：從網址進來的查詢（分享連結）保留 card、train，查完直接打開那張卡片／時刻表
  */
-function syncUrl(keepView = false, push = false) {
-  const query = formQuery()
+function syncUrl(query, keepView = false, push = false) {
+  wrote = query
   if (keepView) for (const k of VIEW_KEYS) if (route.query[k]) query[k] = route.query[k]
   if (push) router.push({ path: page.path, query })
   else router.replace({ path: page.path, query })
@@ -114,7 +122,8 @@ let resultPushed = false
 /**
  * 查詢要等後端，等的時候用戶可能已經換頁：離開後不能再改網址，否則會被拉回這一頁。
  * leaving：正在換到別頁（新頁面的 chunk 可能還在下載，這一頁還在畫面上），這時改網址會取消那次換頁；
- * 換頁沒成功、留在這一頁時（載不到、取消）再補做 onStay
+ * 換頁沒成功、留在這一頁時（載不到、取消）再補做 onStay。
+ * 開著選站的視窗時也一樣：網址會疊在視窗那一筆瀏覽紀錄上面，等視窗關掉再改
  */
 let gone = false
 let leaving = false
@@ -136,8 +145,14 @@ onBeforeUnmount(() => {
 /** 查完要改網址、捲動畫面的事：還在這一頁才做 */
 function ifHere(fn) {
   if (gone || router.currentRoute.value.name !== page.name) return
-  if (leaving) onStay = fn
+  if (leaving || popupOnTop()) onStay = fn
   else fn()
+}
+
+/** 等結果，回傳送出的條件（formQuery）：等的時候表單可能又改了，網址要寫查的那一個。被新的查詢取代時是 null */
+async function ask(run) {
+  const query = formQuery()
+  return (await run) === false ? null : query
 }
 
 /** 查詢（表單的「尋找」、篩選的「套用」、換時間列共用） */
@@ -145,11 +160,12 @@ async function doSearch(keepView = false) {
   // 少了起訖站時留著表單，錯誤訊息在表單裡
   if (search.canSearch) formOpen.value = false
   const fromStart = isMobile.value && keepView !== true && !page.read(route.query)
-  if ((await search.run()) === false) return
+  const query = await ask(search.run())
+  if (!query) return
   rememberSearch()
   ifHere(() => {
     const push = fromStart && search.searched
-    syncUrl(keepView === true, push)
+    syncUrl(query, keepView === true, push)
     if (push) resultPushed = true
     afterSearch(keepView === true)
   })
@@ -159,7 +175,7 @@ async function doSearch(keepView = false) {
 const saved = page.saved()
 /** 查詢成功（有結果或查無方案，不含失敗）才記進最近查詢 */
 function rememberSearch() {
-  if (search.searched && !search.failure) saved.addRecent(page.saveItem(form))
+  if (search.searched && !search.failure) saved.addRecent(page.saveItem(search.asked))
 }
 /** 點常用／最近的一列：填好起訖站，用表單上其他條件查詢 */
 function pickSaved(r) {
@@ -196,9 +212,10 @@ function backToForm() {
 /** 以「選擇路由」視窗勾選的路由重新查詢（空陣列＝回到全部路由） */
 async function searchRoutes(codes, keepView = false) {
   formOpen.value = false
-  if ((await search.searchWithRoutes(codes)) === false) return
+  const query = await ask(search.searchWithRoutes(codes))
+  if (!query) return
   ifHere(() => {
-    syncUrl(keepView === true)
+    syncUrl(query, keepView === true)
     afterSearch(keepView === true)
   })
 }
@@ -545,7 +562,9 @@ watch(
   (q, old) => {
     // 網址一字不差：是對話視窗多記、退掉的那一筆（useBackClose），表單上改了還沒查的條件不能被蓋掉
     if (JSON.stringify(q) === JSON.stringify(old)) return
-    if (queriesEqual(q, formQuery())) return
+    const own = wrote && queriesEqual(q, wrote)
+    wrote = null
+    if (own || queriesEqual(q, formQuery())) return
     applyQuery()
   },
 )
@@ -735,5 +754,6 @@ const byKey = computed(() => (search.meta?.by === 'arr' ? 'arr' : 'dep'))
       @confirm="searchRoutes"
       @clear="searchRoutes([])"
     />
+    <EndPicker ref="endPicker" />
   </div>
 </template>

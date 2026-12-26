@@ -13,6 +13,7 @@ import { busName, useBusStore } from '@/stores/bus'
 import { usePublicInfoStore } from '@/stores/publicInfo'
 import { usePublicLineStore } from '@/stores/publicLine'
 import { usePublicStationStore } from '@/stores/publicStation'
+import { usesOf, useTripSearchStore } from '@/stores/tripSearch'
 import { apiErrorText } from '@/utils/apiError'
 import { nameOf } from '@/utils/format'
 import { busDot, loadGoogleMaps, onAuthFailure } from '@/utils/googleMaps'
@@ -21,12 +22,12 @@ import { busStationCode, geoCode, parseEnd, stationsNear } from '@/utils/tripEnd
 
 const open = defineModel({ type: Boolean, default: false })
 const props = defineProps({
-  title: { type: String, default: '' },
-  uses: { type: Object, required: true },
-  /** 目前選的那一端的代碼：打開時地圖停在那裡 */
+  /** 選哪一端：from｜to */
+  side: { type: String, required: true },
+  /** 那一端目前的代碼：打開時地圖停在那裡 */
   code: { type: String, default: '' },
 })
-/** 選定：{ code, text } */
+/** 選定：代碼、名稱 */
 const emit = defineEmits(['pick'])
 
 const RADIUS = 400
@@ -37,6 +38,9 @@ const info = usePublicInfoStore()
 const lines = usePublicLineStore()
 const stations = usePublicStationStore()
 const bus = useBusStore()
+const { form } = useTripSearchStore()
+const uses = computed(() => usesOf(form))
+const title = computed(() => t(`trip.map.title.${props.side}`))
 
 const state = ref('idle') // idle | loading | ready | failed
 const point = ref(null)
@@ -55,7 +59,7 @@ let markers = []
 let seq = 0
 
 const rail = computed(() => {
-  if (!props.uses.rail || !point.value) return []
+  if (!uses.value.rail || !point.value) return []
   return stationsNear(stations.stations, point.value.lat, point.value.lng, RADIUS).map(({ station: s, meters }) => {
     const kind = railKind(s.System)
     return {
@@ -65,7 +69,7 @@ const rail = computed(() => {
     }
   })
 })
-const stops = computed(() => (props.uses.bus ? busList.value : []).filter((g) => g.Position).map((g) => {
+const stops = computed(() => (uses.value.bus ? busList.value : []).filter((g) => g.Position).map((g) => {
   const kind = busKind(g.Scope)
   return {
     code: busStationCode(g), kind, name: busName(g.StationName), meters: g.Distance, pos: g.Position, color: markColor(kind),
@@ -73,7 +77,7 @@ const stops = computed(() => (props.uses.bus ? busList.value : []).filter((g) =>
   }
 }))
 const list = computed(() => [...rail.value, ...stops.value].sort((a, b) => a.meters - b.meters))
-const legend = computed(() => MARK_KINDS.filter((k) => props.uses[k.use]))
+const legend = computed(() => MARK_KINDS.filter((k) => uses.value[k.use]))
 const status = computed(() => {
   if (locating.value) return t('bus.board.locating')
   if (error.value) return error.value
@@ -121,11 +125,11 @@ async function choose(code) {
   listEl.value?.querySelector('.is-on')?.scrollIntoView({ block: 'nearest' })
 }
 function use(x) {
-  emit('pick', { code: x.code, text: x.name })
+  emit('pick', x.code, x.name)
   open.value = false
 }
 function usePoint() {
-  emit('pick', { code: geoCode(point.value.lat, point.value.lng), text: '' })
+  emit('pick', geoCode(point.value.lat, point.value.lng))
   open.value = false
 }
 
@@ -143,7 +147,7 @@ async function setPoint(p, fit = true) {
     circle.setCenter(p)
     if (fit) map.fitBounds(circle.getBounds(), 8)
   }
-  if (!props.uses.bus) return
+  if (!uses.value.bus) return
   loading.value = true
   try {
     const d = await bus.getNearby(p.lat, p.lng, RADIUS)

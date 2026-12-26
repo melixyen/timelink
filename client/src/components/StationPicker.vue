@@ -1,6 +1,6 @@
 <script setup>
 /**
- * 首頁的選站視窗：按「車站」打開，依路線挑或在路網圖上點，兩種挑法在同一個視窗，起點、終點共用。
+ * 選車站的視窗：依路線挑、在路網圖上點、打字搜尋都在同一個視窗，查詢頁（旅程、軌道運輸）共用，選好的車站要怎麼用由打開它的頁面決定。
  *   手機、平板用上面的分頁切換，記住上次用的那一種（第一次是路線清單）；電腦夠寬，清單在左、路網圖在右
  *   兩邊接著看：清單選了路線，圖就移到那條線；圖上點了車站，清單就換到那條線、停在那一站
  *   清單點一下就選好；圖上點站後再按確定（容易點錯）。搜尋框共用，在路網圖分頁點搜尋結果是把圖移到那一站
@@ -28,8 +28,8 @@ const wide = useMediaQuery('(min-width: 1024px)')
 const id = useId()
 
 const TABS = [
-  { view: 'line', icon: 'list', key: 'trip.pick.line' },
-  { view: 'net', icon: 'line', key: 'trip.net' },
+  { view: 'line', icon: 'list', key: 'station.byLine' },
+  { view: 'net', icon: 'line', key: 'station.map' },
 ]
 /** 上次用的分頁，只存在這台裝置 */
 const STORE_KEY = 'timelink.stationPicker'
@@ -159,20 +159,20 @@ function onKey(e) {
     </template>
 
     <div class="spk">
-      <train-input v-model="keyword" class="spk__find" type="search" enterkeyhint="search" prefix-icon="search" clearable :placeholder="t('trip.pick.search')" :aria-label="t('trip.pick.search')" @enter="$event.isComposing || $event.target.blur()" />
+      <train-input v-model="keyword" class="spk__find" type="search" enterkeyhint="search" prefix-icon="search" clearable :placeholder="t('station.search')" :aria-label="t('station.search')" @enter="$event.isComposing || $event.target.blur()" />
       <section
         :id="`${id}-line-panel`"
         class="spk__list"
         :class="{ 'is-off': !showList, 'is-find': finding }"
         :role="wide ? 'region' : 'tabpanel'"
-        :aria-label="t('trip.pick.line')"
+        :aria-label="t('station.byLine')"
       >
-        <StationList ref="list" :line="finding ? '' : line" :keyword="keyword" :current="current" brief @update:line="onLine" @choose="choose" />
+        <StationList ref="list" :line="finding ? '' : line" :keyword="keyword" :current="current" @update:line="onLine" @choose="choose" />
         <div v-if="selected && !finding" class="panel-foot">
           <train-link @click="clear">{{ t('station.clear') }}</train-link>
         </div>
       </section>
-      <section :id="`${id}-net-panel`" class="spk__net" :class="{ 'is-off': !showNet }" :role="wide ? 'region' : 'tabpanel'" :aria-label="t('trip.net')">
+      <section :id="`${id}-net-panel`" class="spk__net" :class="{ 'is-off': !showNet }" :role="wide ? 'region' : 'tabpanel'" :aria-label="t('station.map')">
         <RailwayMap v-if="netReady" ref="net" :selected="selected" :focus="focus" @pick="onTap" @confirm="done" />
       </section>
     </div>
@@ -234,34 +234,14 @@ function onKey(e) {
   isolation: isolate;
   border-top: 1px solid var(--v3-line-3);
 }
-.spk__list :deep(.line-switch) {
-  padding-top: 0;
-  border-top: 0;
-}
-.spk__list :deep(.line-switch-body) {
-  max-height: min(30vh, 270px);
-}
 /* 在路網圖分頁搜尋：只列結果 */
 .is-find :deep(.line-switch) {
   display: none;
-}
-/* 車站標示上的編號 */
-.spk__list :deep(.is-sign) {
-  font-weight: 700;
 }
 /* iPhone：字不小於 16px，點進去不會自動放大畫面 */
 @media (pointer: coarse) {
   .spk__find :deep(input) {
     font-size: 16px;
-  }
-}
-/* 手機的操作列只留切換地區和確定：點到的車站在小卡上 */
-@media (max-width: 1023px) {
-  .spk__net :deep(.railway-map__result) {
-    display: none;
-  }
-  .spk__net :deep(.railway-map__area-btn) {
-    max-width: none;
   }
 }
 @media (min-width: 1024px) {

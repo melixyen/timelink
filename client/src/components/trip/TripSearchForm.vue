@@ -44,7 +44,7 @@ function usedEnd(side) {
   return !form[side] && x && search.asked?.[`${side}Text`] === form[`${side}Text`] ? { code: x.StationUID, name: busName(x.StationName) } : null
 }
 
-/** 打開選站的視窗：browse('from'|'to', 'stations'|'map')，視窗在頁面上（TripHomeView） */
+/** 打開選站的視窗：browse('from'|'to', 'stations'|'map')，見 EndPicker */
 const browse = inject('browseStations')
 </script>
 

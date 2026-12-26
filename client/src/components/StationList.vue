@@ -1,7 +1,8 @@
 <script setup>
 /**
- * 車站清單：路線切換器＋車站。軌道運輸的車站選單（StationSelect）與首頁的選站視窗（trip/StationPicker）共用。
+ * 車站清單：路線切換器＋車站，放在選站視窗（StationPicker）裡。
  *   有搜尋字：先在選定的路線內找，找不到才列全站搜尋結果；選了路線：該路線的車站（依站序，附可轉乘的路線）；否則：全部車站（依業者分組）
+ * 換路線或換標示的車站時，清單停在那一站。
  * 畫出來是幾個並排的元素，放進直向的 flex 容器用：車站清單（.option-list）吃滿剩下的高度、自己捲動
  */
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
@@ -20,11 +21,6 @@ const props = defineProps({
   keyword: { type: String, default: '' },
   /** 標示出來的車站 */
   current: { type: String, default: '' },
-  /**
-   * 首頁的寫法：分頁已經寫了「路線清單」，不再有「依路線選擇」那一列；代碼只寫車站標示上看得到的；
-   * 換路線或換標示的車站時，清單停在那一站
-   */
-  brief: { type: Boolean, default: false },
 })
 /** 選定的路線（LineUID），空字串＝全部 */
 const line = defineModel('line', { type: String, default: '' })
@@ -81,7 +77,7 @@ function matchStation(station, q) {
   )
 }
 
-/** 首頁：站名後面對照用的另一種寫法 */
+/** 站名後面對照用的另一種寫法 */
 const second = (s) => otherName(s.StationName, nameOf(s.StationName))
 
 /** 依業者分組（順序與合併規則由 src/config/menu.js 決定） */
@@ -170,7 +166,7 @@ watch(
   { immediate: true },
 )
 
-/* 首頁：換路線、換標示的車站時，清單停在那一站（沒有就回到最上面），路線按鈕也捲到看得見的地方 */
+/* 換路線、換標示的車站時，清單停在那一站（沒有就回到最上面），路線按鈕也捲到看得見的地方 */
 const chipsEl = ref(null)
 const listEl = ref(null)
 /** 把 el 捲到 box 中間；只動 box，不會帶著外層一起捲 */
@@ -192,11 +188,9 @@ async function settle() {
   if (row) center(listEl.value, row)
   else listEl.value.scrollTop = 0
 }
-if (props.brief) {
-  onMounted(settle)
-  watch([line, kw, () => lineStore.details[line.value], () => stationStore.loaded], settle)
-  watch(() => props.current, (uid) => uid && settle())
-}
+onMounted(settle)
+watch([line, kw, () => lineStore.details[line.value], () => stationStore.loaded], settle)
+watch(() => props.current, (uid) => uid && settle())
 
 defineExpose({
   /** 清單上的第一站（搜尋時就是第一個結果） */
@@ -207,12 +201,6 @@ defineExpose({
 <template>
   <!-- 路線切換器：全部 / 指定路線 -->
   <div class="line-switch">
-    <div v-if="!brief" class="line-switch-head">
-      <span class="line-switch-title">{{ t('station.byLine') }}</span>
-      <train-button size="small" round :type="line ? 'default' : 'primary'" @click="line = ''">
-        {{ t('station.allLines') }}
-      </train-button>
-    </div>
     <div ref="chipsEl" class="line-switch-body">
       <div v-for="group in lineGroups" :key="group.id" class="line-switch-group">
         <div class="line-switch-label">{{ group.name }}</div>
@@ -266,14 +254,9 @@ defineExpose({
       >
         <span v-if="view.mode === 'line'" class="seq">{{ s.Sequence }}</span>
         <span class="name">{{ nameOf(s.StationName) || s.StationUID }}</span>
-        <template v-if="brief">
-          <span v-if="second(s)" class="en">{{ second(s) }}</span>
-          <span class="uid is-sign">{{ signCode(s) }}</span>
-        </template>
-        <template v-else>
-          <span v-if="s.StationName?.En" class="en">{{ s.StationName.En }}</span>
-          <span class="uid">{{ s.StationUID }}</span>
-        </template>
+        <span v-if="second(s)" class="en">{{ second(s) }}</span>
+        <!-- 只寫車站標示上看得到的編號 -->
+        <span class="uid">{{ signCode(s) }}</span>
         <train-tag v-for="l in s.TransferLines || []" :key="l" :color="lineStore.lineColor(l)" size="small">
           {{ lineStore.lineName(l) }}
         </train-tag>

@@ -747,12 +747,6 @@
   flex-direction: column;
   gap: 8px;
 }
-.v3-plate-select > .field-label {
-  display: none;
-}
-.v3-plate-select {
-  width: 100%;
-}
 .v3-plate {
   appearance: none;
   width: 100%;
@@ -770,8 +764,7 @@
   color: var(--v3-text);
   transition: box-shadow 0.2s;
 }
-.v3-plate:hover,
-.v3-plate.is-open {
+.v3-plate:hover {
   box-shadow: 0 0 0 2px var(--v3-blue), 0 6px 14px rgba(15, 82, 173, 0.12);
 }
 .v3-plate:focus-visible {
@@ -1778,12 +1771,7 @@ body {
 .v3-sheet.is-top .v3-sheet__body {
   padding-bottom: 4px;
 }
-/* 641px 以上車站選單是貼在欄位下的下拉面板（絕對定位），上方滑下的表單不能裁切它 */
 @media (min-width: 641px) {
-  .v3-sheet.is-top,
-  .v3-sheet.is-top .v3-sheet__body {
-    overflow: visible;
-  }
   .v3-sheet.is-top {
     max-width: 560px;
     margin: 0 auto;

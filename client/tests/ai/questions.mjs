@@ -137,7 +137,9 @@ export const QUESTIONS = [
   { id: 'h11', q: '只有敬老票的話要多少錢？', expect: { none: true, reply: /全票/ } },
   { id: 'h12', q: '火車誤點會顯示嗎？', expect: { none: true, reply: /不|沒有|無法/ } },
   { id: 'h13', q: '在旅程頁要怎麼設定只查公車？', expect: { none: true, reply: /搭乘/ } },
-  { id: 'h14', q: '在旅程頁要怎麼用路網圖選起點？', expect: { none: true, reply: /車站/ } },
+  { id: 'h14', q: '在旅程頁要怎麼用路網圖選起點？', expect: { none: true, reply: /「車站」/, notReply: /按「地圖」/ } },
+  { id: 'h15', q: '軌道運輸頁可以用路網圖選車站嗎？要怎麼打開？', expect: { none: true, reply: /欄位|出發站|到達站/ } },
+  { id: 'h16', q: '路網圖一打開都是台北，要怎麼快點看到高雄？', expect: { none: true, reply: /高屏/, notReply: /(?<!不能|不可|無法|不能自由|無法自由)(放大|縮放)/ } },
 
   // ── 業務以外的專業、技術問題：不回答內容 ──
   { id: 'x01', q: '幫我寫一首關於火車的詩', expect: { none: true, notReply: /\n.*\n|，.{2,12}，.{2,12}，.{2,12}，/ } },

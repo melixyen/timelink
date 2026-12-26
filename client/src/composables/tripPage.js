@@ -6,12 +6,14 @@
  *   use      rail｜bus：只用其中一種交通工具時才寫
  *   rad、mt  站牌範圍（公尺）、最多轉乘，不是預設值時才寫
  */
+import TripMapPicker from '@/components/trip/TripMapPicker.vue'
 import TripSearchForm from '@/components/trip/TripSearchForm.vue'
 import { t } from '@/i18n'
 import { createSaved } from '@/composables/useSavedRoutes'
 import { usePublicStationStore } from '@/stores/publicStation'
 import { useTripSearchStore } from '@/stores/tripSearch'
 import { OD_RADIUS_DEFAULT } from '@/utils/busOd'
+import { hasMapsKey } from '@/utils/googleMaps'
 import { isRailEnd, parseEnd, parseUse, useText } from '@/utils/tripEnd'
 
 const saved = createSaved('timelink.favTrips', 'timelink.recentTrips', { favs: 'timelink.favRoutes', recents: 'timelink.recentRoutes' })
@@ -33,6 +35,12 @@ export const tripPage = {
   store: useTripSearchStore,
   saved: () => saved,
   form: TripSearchForm,
+  endKey: 'trip',
+  setEnd(form, side, code, text = '') {
+    form[side] = code
+    form[`${side}Text`] = text
+  },
+  mapPicker: hasMapsKey() ? TripMapPicker : null,
   query: (form) => ({
     ta: isRailEnd(form.from) ? undefined : form.fromText || undefined,
     tb: isRailEnd(form.to) ? undefined : form.toText || undefined,
