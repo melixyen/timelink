@@ -76,6 +76,9 @@ export function stopSpec(g) {
   return `s:${keys.map((k) => `${k.Scope}:${k.StationID}`).join(',')}`
 }
 
+/** 起訖欄位（components/EndField.vue）用的寫法，同 utils/tripEnd.js 的 tripCodes */
+export const odCodes = { parse: parseOdEnd, stop: stopSpec, point: (lat, lon) => formatOdEnd({ kind: 'geo', lat, lon }) }
+
 /** 起訖兩個端點字串 → public_bus_od/plan 的參數；任一端格式不對回 null */
 export function odParams(fromSpec, toSpec, limit) {
   const out = {}

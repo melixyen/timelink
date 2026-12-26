@@ -1,6 +1,6 @@
 <script setup>
 /**
- * 起訖兩塊站牌（EndField）與對調鈕，旅程、軌道運輸的表單共用。欄位名稱與選站的視窗由查詢頁提供（useSearchPage、EndPicker）；
+ * 起訖兩塊站牌（EndField）與對調鈕，旅程、軌道運輸、公車客運（起訖）的表單共用。欄位名稱與選站的視窗由查詢頁提供（useSearchPage、EndPicker）；
  * 找哪幾種站、開放哪些選法、能不能只用文字比對由表單決定：沒有另外指定時只找車站、只開放車站選擇器、一定要選定一站
  */
 import { inject, reactive } from 'vue'
@@ -18,11 +18,19 @@ const props = defineProps({
   fuzzy: { type: Boolean, default: false },
   /** (side) => 只打了字的那一端，上次查詢實際用的地方 { code, name } */
   used: { type: Function, default: () => null },
+  /** 欄位名稱：t(`${endKey}.from`)、t(`${endKey}.to`)；沒有給時照查詢頁的 */
+  endKey: { type: String, default: '' },
+  /** 代碼的寫法，見 EndField；沒有給時是旅程、軌道運輸的 */
+  codes: { type: Object, default: undefined },
+  /** (side) => 選定的地方叫什麼，見 EndField 的 name */
+  names: { type: Function, default: () => null },
 })
+/** locked('from'|'to', 代碼, 名稱)：在欄位裡選定了 */
+const emit = defineEmits(['locked'])
 
 const { t } = useI18n()
 const page = useSearchPage()
-/** browse('from'|'to', 'stations'|'map')，見 EndPicker */
+/** browse('from'|'to', ways 的一種)，見 EndPicker */
 const browse = inject('browseStations')
 
 /** 打的字：一定要選定時不進表單，只留在畫面上 */
@@ -42,14 +50,16 @@ function exchange() {
       :key="side"
       v-model:code="form[side]"
       v-model:text="words[`${side}Text`]"
-      :label="t(`${page.endKey}.${side}`)"
+      :label="t(`${endKey || page.endKey}.${side}`)"
       :uses="uses"
       :ways="ways"
       :fuzzy="fuzzy"
       :radius="form.r"
       :used="used(side)"
-      @stations="browse(side, 'stations')"
-      @map="browse(side, 'map')"
+      :codes="codes"
+      :name="names(side)"
+      @browse="(way) => browse(side, way)"
+      @locked="(code, name) => emit('locked', side, code, name)"
     />
     <button type="button" class="ends__swap" :aria-label="t('search.exchange')" :title="t('search.exchange')" @click="exchange"><V3Icon name="swap" :size="18" /></button>
   </div>

@@ -5,7 +5,7 @@
  * - 輸入即查（250ms），網址同步成 #/bus?q=284（找站牌加 m=stop），重新整理或分享都能還原
  * - 結果在前端重排：完全相符絕對最前 → 開頭相符 → 包含；同級依地理序（stores/bus.js 的 GEO_ORDER），再依路線名
  * - 路線模式有數字／符號鍵盤：手機黏在底部導覽上面（可收起），桌機放左欄；輸入框預設不叫出手機鍵盤，按「手機鍵盤」才用系統鍵盤
- * - 第三個分頁「起訖」（Melix 2026-12-23）：#/bus?m=od&from=&to=，上車、下車各用站名、路線站牌或地圖選，
+ * - 第三個分頁「起訖」（Melix 2026-12-23）：#/bus?m=od&from=&to=，起點、終點各用站名、路線站牌、地圖或目前位置選，
  *   查 public_bus_od/plan（直達與一次轉乘）；狀態在 composables/useBusOd.js，表單 BusOdForm、結果 BusOdResults
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -244,24 +244,26 @@ function routeSub(r) {
 </script>
 
 <template>
-  <div class="bus-home" :class="{ 'is-mobile': isMobile, 'has-pad': showPad && isMobile && padOpen }">
+  <div class="bus-home" :class="{ 'is-mobile': isMobile, 'is-od': mode === 'od', 'has-pad': showPad && isMobile && padOpen }">
     <section class="bus-home__panel">
-      <h1 class="bus-home__title">{{ t('nav.bus') }}</h1>
-      <div class="v3-seg bus-home__tabs" role="radiogroup" :aria-label="t('bus.mode')">
-        <button
-          v-for="m in MODES"
-          :key="m"
-          type="button"
-          role="radio"
-          :class="{ 'is-on': mode === m }"
-          :aria-checked="mode === m ? 'true' : 'false'"
-          @click="setMode(m)"
-        >
-          {{ t(`bus.mode.${m}`) }}
-        </button>
+      <div class="bus-home__top">
+        <h1 class="bus-home__title">{{ t('nav.bus') }}</h1>
+        <div class="v3-seg bus-home__tabs" role="radiogroup" :aria-label="t('bus.mode')">
+          <button
+            v-for="m in MODES"
+            :key="m"
+            type="button"
+            role="radio"
+            :class="{ 'is-on': mode === m }"
+            :aria-checked="mode === m ? 'true' : 'false'"
+            @click="setMode(m)"
+          >
+            {{ t(`bus.mode.${m}`) }}
+          </button>
+        </div>
       </div>
 
-      <BusOdForm v-if="mode === 'od'" :od="od" :active="active" />
+      <BusOdForm v-if="mode === 'od'" :od="od" :active="active" :fold="isMobile" />
       <div v-else class="bus-search">
         <V3Icon name="search" :size="18" class="bus-search__ic" />
         <input
@@ -301,7 +303,7 @@ function routeSub(r) {
     </section>
 
     <section class="bus-home__result" aria-live="polite">
-      <BusOdResults v-if="mode === 'od'" :od="od" />
+      <BusOdResults v-if="mode === 'od'" :od="od" :brief="isMobile" />
       <train-spinner v-else-if="loading" block :text="t('common.loading')" />
       <p v-else-if="error" class="bus-msg is-error">
         {{ error }}

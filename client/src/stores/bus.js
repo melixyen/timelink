@@ -188,6 +188,7 @@ export const useBusStore = defineStore('bus', () => {
   // 路線頁站牌清單的段次緩衝區（整條路線一次）
   const fareZones = makeCache((uid) => api.busFareZones(uid), 20)
   const station = makeCache((uid) => api.busStopStation(uid))
+  const stationBy = makeCache((scope, id) => api.busStopStationBy(scope, id))
   const sameName = makeCache((q, scope) => api.busStopSearch(q, 100, scope))
   const stopDetail = makeCache((uids) => api.busStopDetail(uids))
   const nearby = makeCache((lat, lon, radius) => api.busStopNearby(lat, lon, radius, 100).then((res) => noteCities(res, res?.data?.Stations)), 20)
@@ -219,6 +220,8 @@ export const useBusStore = defineStore('bus', () => {
     peekFareZones: (uid) => fareZones.peek(uid),
     getStation: (uid) => station.get(uid, uid),
     peekStation: (uid) => station.peek(uid),
+    /** 同上，用範圍＋StationID 查 */
+    getStationBy: (scope, id) => stationBy.get(`${scope}:${id}`, scope, id),
     getSameName: (q, scope) => sameName.get(`${scope}|${q}`, q, scope),
     getStopDetails: (uids) => stopDetail.get(uids.join(','), uids.join(',')),
     /** 附近站位（站位為單位，依距離由近到遠，最多 100 個） */

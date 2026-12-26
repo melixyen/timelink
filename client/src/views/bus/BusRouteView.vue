@@ -21,8 +21,8 @@
  *   （超過 1 公里會註明距離）或輸入站名篩選；選好寫進網址 hl（replace，同時固定 d、sub、v），票價與「本站」時刻就會出現。
  *   hl 在這組站序上時改顯示「上車：站名 ✕」，✕ 拿掉 hl（和 tta）。終點站、只下車的站不能選。點清單裡的站照舊進站牌頁
  * - to：從起訖查詢點進來時的下車站：標「下車」，上車（hl）到下車之間的站加底色
- * - 起訖查詢的選站模式（網址 odpick=from|to）：上方提示「點一站設為上車點／下車點」，點站不進站牌頁，
- *   記到 store（bus.odPick）後回上一頁的起訖分頁；上車點不能選終點站、只下車的站，下車點不能選起點站、只上車的站
+ * - 起訖查詢的選站模式（網址 odpick=from|to）：上方提示「點一站設為起點／終點」，點站不進站牌頁，
+ *   記到 store（bus.odPick）後回上一頁的起訖分頁；起點不能選終點站、只下車的站，終點不能選起點站、只上車的站
  * - 收藏與最近看過（composables/useBusSaved.js，存在這台裝置）：標題列右邊星號切換收藏；載入成功、每次回到這頁時記入最近看過。
  *   路線找不到（資料更新後消失）且收藏或最近看過有它時，在「找不到」訊息旁提供移除
  */
@@ -333,6 +333,7 @@ function onOdPick(e, s, i) {
   e.preventDefault()
   e.stopPropagation()
   if (!odPickOk(s, i)) return
+  bus.noteCity(`STOP-${s.StopUID}`, s.City)
   bus.odPick = { side: odPickSide.value, spec: `p:${s.StopUID}`, label: t('bus.od.stopOnRoute', { name: busName(s.StopName) || s.StopUID, route: routeName.value }) }
   backToOd()
 }

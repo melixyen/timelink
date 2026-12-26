@@ -3,8 +3,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createSaved } from '@/composables/useSavedRoutes'
 import { BUS_COLOR, busLegColor, busLineColor, isBusLeg } from '@/utils/busLeg'
+import { parseOdEnd } from '@/utils/busOd'
 import { busLine, parseRouteCode } from '@/utils/routeCode'
-import { busStationCode, geoCode, isRailEnd, parseEnd, parseUse, searchable, stationsNear, useText } from '@/utils/tripEnd'
+import { busStationCode, geoCode, isRailEnd, parseEnd, parseUse, placeCode, searchable, stationsNear, tripCodes, useText } from '@/utils/tripEnd'
 
 test('起訖代碼：和後端 trips.php 的 appTripsEndCode 同樣的規則', () => {
   assert.deepEqual(parseEnd('TRA-1000'), { kind: 'rail', uid: 'TRA-1000' })
@@ -70,4 +71,13 @@ test('打字的候選：中文一個字、英文數字兩個字開始找；還�
   assert.deepEqual(['板', 'ta', 'G5', ' 台北 '].map(searchable), ['板', 'ta', 'G5', '台北'])
   assert.deepEqual(['', ' ', 't', '1', 'ㄅㄢ'].map(searchable), ['', '', '', '', ''])
   assert.equal(searchable('板ㄑㄧㄠ'), '板')
+})
+
+test('記住站牌縣市用的代碼：旅程和公車客運兩種寫法指到同一個', () => {
+  const g = { Scope: 'NWT', StationID: '60077', StopUIDs: ['NWT1'] }
+  assert.equal(tripCodes.stop(g), 'BUS-NWT-60077')
+  assert.equal(placeCode(parseOdEnd('s:NWT:60077')), tripCodes.stop(g))
+  assert.equal(placeCode(parseOdEnd('p:TTT77')), tripCodes.stop({ Scope: 'TTT', StationID: '0', StopUIDs: ['TTT77'] }))
+  assert.equal(placeCode(tripCodes.parse('BUS-NWT-60077')), 'BUS-NWT-60077')
+  assert.equal(tripCodes.point(25.0143, 121.4638), 'GEO-2501430-12146380')
 })

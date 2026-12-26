@@ -16,12 +16,14 @@ import { useBusStore } from '@/stores/bus'
 import { usePublicStationStore } from '@/stores/publicStation'
 import { hasTransport } from '@/stores/transports'
 import { setupSearch } from '@/stores/search'
-import { OD_RADIUS_DEFAULT } from '@/utils/busOd'
-import { isRailEnd, parseEnd, parseUse, useText } from '@/utils/tripEnd'
+import { OD_RADIUS_DEFAULT, odCodes } from '@/utils/busOd'
+import { isRailEnd, parseEnd, parseUse, tripCodes, useText } from '@/utils/tripEnd'
 
 /** 這次打開網頁後按「目前位置」得到的座標代碼：只有它寫「目前位置」，重新打開、最近查詢裡的已經不是了 */
-export const hereCode = ref('')
-export const pointName = (code) => t(code && code === hereCode.value ? 'bus.od.here' : 'trip.point')
+const hereCodes = ref([])
+/** 記住目前位置：旅程（GEO-…）與公車客運起訖（g:…）兩種寫法是同一個地方 */
+export const setHere = (lat, lon) => (hereCodes.value = [tripCodes.point(lat, lon), odCodes.point(lat, lon)])
+export const pointName = (code) => t(hereCodes.value.includes(code) ? 'bus.od.here' : 'trip.point')
 
 /** 起訖的名稱：車站用目前語言的站名，座標沒有名稱時寫「目前位置」（正在查的）或「選定的位置」，其他用選的時候記下的名稱 */
 export function endName(item, side) {

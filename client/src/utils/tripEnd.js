@@ -23,6 +23,12 @@ export function parseEnd(code) {
   return /^[A-Z]+-[A-Za-z0-9-]+$/.test(s) ? { kind: 'rail', uid: s } : null
 }
 
+/** 起訖欄位（components/EndField.vue）用的寫法：讀代碼、站位 → 代碼、座標 → 代碼。公車客運的起訖用 utils/busOd.js 的 odCodes */
+export const tripCodes = { parse: parseEnd, stop: (g) => busStationCode(g), point: (lat, lon) => geoCode(lat, lon) }
+
+/** 讀出來的站牌、站位 → 代碼（記住站牌在哪個縣市用，stores/bus.js 的 cityOf） */
+export const placeCode = (e) => (e.kind === 'station' ? `BUS-${e.scope}-${e.station}` : `STOP-${e.stop}`)
+
 export const isRailEnd = (code) => parseEnd(code)?.kind === 'rail'
 
 export const geoCode = (lat, lon) => `GEO-${Math.round(Number(lat) * 1e5)}-${Math.round(Number(lon) * 1e5)}`

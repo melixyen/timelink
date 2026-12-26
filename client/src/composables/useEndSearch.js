@@ -16,6 +16,8 @@ export function useEndSearch(uses, max = 6) {
   const rail = ref([])
   const stops = ref([])
   const searching = ref(false)
+  /** 站牌太多、後端只回前面幾筆時：{ n: 全部, limit: 回了幾筆 }；沒有就是 null */
+  const tooMany = ref(null)
   /** 現在的候選是找哪個字；空字串＝字還不夠，不列清單 */
   const asked = ref('')
   let timer = null
@@ -37,6 +39,7 @@ export function useEndSearch(uses, max = 6) {
     stop()
     rail.value = []
     stops.value = []
+    tooMany.value = null
   }
   function search(text) {
     const q = searchable(text)
@@ -60,10 +63,11 @@ export function useEndSearch(uses, max = 6) {
       // 已經列出來的位置不動，補的接在後面：不會在要點的那一刻換了順序。打字時車站資料還沒載入完的，這時再找一次
       const first = near.length || !use.rail ? near : local(q)
       rail.value = [...first, ...far.map((s) => stations.stationMap.get(s.StationUID)).filter((s) => s && !first.some((x) => x.StationUID === s.StationUID))].slice(0, max)
-      stops.value = mergeStops(sortStopGroups(hit?.Groups || [])).slice(0, 40)
+      stops.value = mergeStops(sortStopGroups(hit?.Groups || []))
+      tooMany.value = hit?.Total > hit?.Groups?.length ? { n: hit.Total, limit: hit.Groups.length } : null
       searching.value = false
     }, 250)
   }
   onBeforeUnmount(stop)
-  return { rail, stops, searching, asked, search, clear, stop }
+  return { rail, stops, tooMany, searching, asked, search, clear, stop }
 }

@@ -4,7 +4,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  formatOdEnd, mergeStops, odChartBlocks, odFareTotal, odKey, odLegFare, odLegRoute, odPartRoute, odParams, odRouteText, odServiceText, parseOdEnd, sortOdJourneys, stopSpec,
+  formatOdEnd, mergeStops, odChartBlocks, odCodes, odFareTotal, odKey, odLegFare, odLegRoute, odPartRoute, odParams, odRouteText, odServiceText, parseOdEnd, sortOdJourneys, stopSpec,
 } from '../../src/utils/busOd.js'
 
 test('端點字串：站位、站牌、座標來回轉換', () => {
@@ -109,4 +109,13 @@ test('odPartRoute：整個方案 → 起訖查詢頁，用第一段上車、最�
   const { path, query } = odPartRoute({ Legs: legs })
   assert.deepEqual([path, query], ['/bus', { m: 'od', from: 's:THB:121911', to: 'p:NWT4' }])
   assert.ok(odParams(query.from, query.to))
+})
+
+test('起訖欄位用的代碼：站牌（併起來的全部寫進去）、只有站牌代碼的、座標', () => {
+  assert.equal(odCodes.stop({ Scope: 'NWT', StationID: '60077', StopUIDs: ['NWT1'] }), 's:NWT:60077')
+  assert.equal(odCodes.stop({ Scope: 'TTT', StationID: '0', StopUIDs: ['TTT77'] }), 'p:TTT77')
+  assert.equal(odCodes.point(25.0143, 121.4638), 'g:25.01430,121.46380,300')
+  for (const spec of ['s:NWT:60077', 's:TPE:1793,NWT:50041', 'p:TTT77', 'g:25.01430,121.46380,300']) assert.ok(odCodes.parse(spec), spec)
+  // 旅程的代碼在公車客運不算選定
+  for (const code of ['TRA-1000', 'BUS-TPE-1793', 'STOP-TPE1', 'GEO-2501430-12146380', '板橋']) assert.equal(odCodes.parse(code), null, code)
 })

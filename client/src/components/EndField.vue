@@ -1,10 +1,10 @@
 <script setup>
 /**
- * 起點或終點：一塊站牌，直接在上面打字（旅程、軌道運輸共用，兩端與對調鈕見 EndPair）。左邊是欄位名稱與短框，中間到右邊整塊是站名（最多兩行，高度固定）。
+ * 起點或終點：一塊站牌，直接在上面打字（旅程、軌道運輸、公車客運的起訖共用，兩端與對調鈕見 EndPair）。左邊是欄位名稱與短框，中間到右邊整塊是站名（最多兩行，高度固定）。
  *   打字 → 下面列出符合的車站與站牌（名稱＋公司、路線或縣市），點一個就「鎖定」：站牌變黃底、左邊出現短框（車站編號，或是哪一家），查詢用的是它的代碼
  *   沒有點、只打字 → 看 fuzzy：
  *     開放模糊比對（旅程）：白底，查詢時由後端用文字比對；查完寫出實際用的是哪裡
- *     一定要選定（軌道運輸）：紅底白字，打的字只用來找站，不能拿去查
+ *     一定要選定（軌道運輸、公車客運）：紅底白字，打的字只用來找站，不能拿去查
  * 下排是不打字的選法，開放哪些由 ways 決定，一排放得下
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
@@ -16,17 +16,18 @@ import { busName, useBusStore } from '@/stores/bus'
 import { usePublicInfoStore } from '@/stores/publicInfo'
 import { usePublicLineStore } from '@/stores/publicLine'
 import { usePublicStationStore } from '@/stores/publicStation'
-import { hereCode, pointName } from '@/stores/tripSearch'
+import { pointName, setHere } from '@/stores/tripSearch'
 import { hasMapsKey } from '@/utils/googleMaps'
 import { nameOf, textOn } from '@/utils/format'
 import { busKind, byOperator, MARK_WORDS, markColor, phrase, railFull, railKind, railTag, signCode, tagColor, tagSize } from '@/utils/stationMark'
-import { busStationCode, geoCode, parseEnd } from '@/utils/tripEnd'
+import { useStopRoutes, stopKey } from '@/composables/useStopRoutes'
+import { placeCode, tripCodes } from '@/utils/tripEnd'
 
 const props = defineProps({
   label: { type: String, required: true },
   /** { rail, bus }：找哪幾種站 */
   uses: { type: Object, required: true },
-  /** 開放哪些不打字的選法：stations 車站（路線清單、路網圖，見 StationPicker）、map 街道地圖、here 目前位置 */
+  /** 開放哪些不打字的選法：stations 車站（路線清單、路網圖，見 StationPicker）、routes 路線站牌、map 街道地圖、here 目前位置 */
   ways: { type: Array, required: true },
   /** 開放模糊比對：只打字、沒有選定也能查。不開放＝一定要選定一站 */
   fuzzy: { type: Boolean, default: false },
@@ -34,12 +35,16 @@ const props = defineProps({
   radius: { type: Number, default: 0 },
   /** 只有文字時，上次查詢實際用的地方：{ code, name } */
   used: { type: Object, default: null },
+  /** 代碼的寫法：tripCodes（utils/tripEnd.js）或 odCodes（utils/busOd.js） */
+  codes: { type: Object, default: () => tripCodes },
+  /** 選定的地方叫什麼，由頁面提供；空字串＝還在查。沒有給（null）時用選的時候記下的文字 */
+  name: { type: String, default: null },
 })
 /** 代碼（空字串＝沒有鎖定）與名稱或打的字；一定要選定時，打的字不要拿去查 */
 const code = defineModel('code', { type: String, default: '' })
 const text = defineModel('text', { type: String, default: '' })
-/** 打開選站的視窗（起點、終點共用，見 EndPicker） */
-const emit = defineEmits(['stations', 'map'])
+/** browse(ways 的一種)：打開選站的視窗（起點、終點共用，見 EndPicker）；locked(代碼, 名稱)：選定了 */
+const emit = defineEmits(['browse', 'locked'])
 
 const { t } = useI18n()
 const info = usePublicInfoStore()
@@ -50,6 +55,11 @@ const listId = useId()
 const canMap = hasMapsKey()
 
 const found = useEndSearch(() => props.uses, 8)
+/** 只找站牌：候選不必和車站分，全部列出來 */
+const busOnly = computed(() => !props.uses.rail)
+const stops = computed(() => (busOnly.value ? found.stops.value : found.stops.value.slice(0, 8)))
+const { routesOf, load: loadRoutes } = useStopRoutes()
+watch(stops, (list) => loadRoutes(list))
 const input = ref(null)
 const open = ref(false)
 const at = ref(-1)
@@ -60,21 +70,22 @@ const settled = ref(false)
 const locating = ref(false)
 const message = ref('')
 
-const end = computed(() => parseEnd(code.value))
+const end = computed(() => props.codes.parse(code.value))
 const station = computed(() => (end.value?.kind === 'rail' ? stations.stationMap.get(end.value.uid) : null))
-/** 車站資料還沒載入、但已經有網址帶進來的車站：先放骨架，不閃代碼 */
-const waiting = computed(() => end.value?.kind === 'rail' && !station.value && !stations.loaded && !stations.error)
+/** 網址帶進來的地方，名稱還沒有查到：先放骨架，不閃代碼 */
+const waiting = computed(() => (end.value?.kind === 'rail' ? !station.value && !stations.loaded && !stations.error : !!end.value && props.name === ''))
 /** 選定了。一定要選定時，查不到的代碼（舊網址、寫錯的）不算 */
 const locked = computed(() => {
   if (props.fuzzy || !code.value) return !!code.value
   return end.value?.kind === 'rail' ? !!station.value || !stations.loaded : !!end.value && props.uses.bus
 })
-const name = computed(() => {
-  if (end.value?.kind === 'rail') return waiting.value ? '' : stations.stationName(end.value.uid)
+const title = computed(() => {
+  if (waiting.value) return ''
+  if (end.value?.kind === 'rail') return stations.stationName(end.value.uid)
   if (code.value && !locked.value) return code.value
-  return text.value || (code.value ? pointName(code.value) : '')
+  return (code.value && props.name) || text.value || (code.value ? pointName(code.value) : '')
 })
-const shown = computed(() => typing.value ?? name.value)
+const shown = computed(() => typing.value ?? title.value)
 /** 一定要選定、卻只有文字 */
 const bad = computed(() => !props.fuzzy && !locked.value && !!shown.value.trim())
 
@@ -102,34 +113,35 @@ const plate = computed(() => {
   if (e?.kind === 'stop' || e?.kind === 'station') {
     const scope = e.scope || e.stop.slice(0, 3)
     const kind = busKind(scope)
-    return { word: word(kind), color: tagColor(kind), strips: [[t('trip.plate.stop'), bus.scopeLabel(bus.cityOf(code.value))].filter(Boolean).join('・')] }
+    return { word: word(kind), color: tagColor(kind), strips: [[t('trip.plate.stop'), bus.scopeLabel(bus.cityOf(placeCode(e)))].filter(Boolean).join('・')] }
   }
-  if (e?.kind === 'geo') return { icon: 'locate', color: tagColor('point'), strips: [props.uses.bus && props.radius ? t('trip.radius.short', { r: props.radius }) : ''] }
+  if (e?.kind === 'geo') return { icon: 'locate', color: tagColor('point'), strips: [props.uses.bus && (e.r || props.radius) ? t('trip.radius.short', { r: e.r || props.radius }) : ''] }
   return null
 })
 /** 細條的字：有幾種寫法時從最完整的排起，用第一個放得下的（strip，由 fitStrip 決定） */
 const strips = computed(() => {
   if (plate.value) return plate.value.strips
-  if (bad.value) return [t('trip.lock.must')]
+  if (bad.value) return [t(busOnly.value ? 'trip.lock.mustBus' : 'trip.lock.must')]
   if (!text.value.trim()) return ['']
   return [props.used ? t('trip.lock.used', { name: props.used.name }) : t('trip.lock.text')]
 })
 const strip = ref('')
 /** 查完可以直接鎖定實際用的那個地方 */
-const canFix = computed(() => !code.value && !!props.used && !!parseEnd(props.used.code))
+const canFix = computed(() => !code.value && !!props.used && !!props.codes.parse(props.used.code))
 
 const options = computed(() => {
   if (!found.asked.value) return []
   return [
     ...found.rail.value.map((s) => ({ key: s.StationUID, kind: railKind(s.System), color: railColor(s), name: nameOf(s.StationName), sub: railSub(s), code: s.StationUID })),
-    ...found.stops.value.slice(0, 8).map((g) => ({ key: busStationCode(g), kind: busKind(g.Scope), name: busName(g.StationName), sub: `${busSub(g)}・${t('bus.stopCount', { n: g.StopUIDs.length })}`, code: busStationCode(g) })),
+    ...stops.value.map((g) => ({ key: stopKey(g), kind: busKind(g.Scope), name: busName(g.StationName), sub: [busSub(g), routesOf.value[stopKey(g)]].filter(Boolean).join('・'), code: props.codes.stop(g) })),
   ]
 })
 
 /** 鎖定：代碼＋名稱（車站的名稱跟著語言走，不必記） */
 function lock(c, label = '') {
+  emit('locked', c, label)
   code.value = c
-  text.value = parseEnd(c)?.kind === 'rail' ? '' : label
+  text.value = props.codes.parse(c)?.kind === 'rail' ? '' : label
   message.value = ''
   close()
 }
@@ -200,9 +212,10 @@ function useHere() {
       locating.value = false
       // 等定位時已經改選別的地方：不蓋掉
       if (code.value + text.value !== was) return
-      // 取到小數 4 位（約 11 公尺）：找附近的站夠用，又不會把位置記得太細。不記名稱：之後打開時已經不是「目前位置」（hereCode）
-      hereCode.value = geoCode(coords.latitude.toFixed(4), coords.longitude.toFixed(4))
-      lock(hereCode.value)
+      // 取到小數 4 位（約 11 公尺）：找附近的站夠用，又不會把位置記得太細。不記名稱：之後打開時已經不是「目前位置」（setHere）
+      const at = [coords.latitude.toFixed(4), coords.longitude.toFixed(4)]
+      setHere(...at)
+      lock(props.codes.point(...at))
     },
     () => {
       locating.value = false
@@ -281,7 +294,7 @@ onBeforeUnmount(() => watcher.disconnect())
             spellcheck="false"
             enterkeyhint="search"
             :value="shown"
-            :placeholder="waiting ? '…' : t(uses.bus ? 'trip.phAll' : 'trip.phRail')"
+            :placeholder="waiting ? '…' : t(busOnly ? 'trip.phBus' : uses.bus ? 'trip.phAll' : 'trip.phRail')"
             :aria-expanded="open && options.length ? 'true' : 'false'"
             :aria-controls="`${listId}-list`"
             :aria-activedescendant="at >= 0 ? `${listId}-${at}` : undefined"
@@ -304,13 +317,15 @@ onBeforeUnmount(() => watcher.disconnect())
           <StationMark :kind="o.kind" :color="o.color" /><b>{{ o.name }}</b><small>{{ o.sub }}</small>
         </li>
         <li v-if="found.searching.value" class="endf__more" role="presentation">{{ t('common.loading') }}</li>
-        <li v-else-if="!options.length" class="endf__more" role="presentation">{{ t(uses.bus ? 'trip.lock.none' : 'station.notFound') }}</li>
+        <li v-else-if="!options.length" class="endf__more" role="presentation">{{ t(busOnly ? 'trip.lock.noneBus' : uses.bus ? 'trip.lock.none' : 'station.notFound') }}</li>
+        <li v-else-if="busOnly && found.tooMany.value" class="endf__more" role="presentation">{{ t('bus.tooMany', found.tooMany.value) }}</li>
       </ul>
     </div>
 
     <div class="endf__by">
-      <button v-if="ways.includes('stations') && uses.rail" type="button" class="endf__btn" @click="emit('stations')"><V3Icon name="station" :size="15" />{{ t('nav.stations') }}</button>
-      <button v-if="ways.includes('map') && canMap" type="button" class="endf__btn" @click="emit('map')"><V3Icon name="map" :size="15" />{{ t('trip.map.open') }}</button>
+      <button v-if="ways.includes('stations') && uses.rail" type="button" class="endf__btn" @click="emit('browse', 'stations')"><V3Icon name="station" :size="15" />{{ t('nav.stations') }}</button>
+      <button v-if="ways.includes('routes')" type="button" class="endf__btn" @click="emit('browse', 'routes')"><V3Icon name="list" :size="15" />{{ t('bus.od.by.route') }}</button>
+      <button v-if="ways.includes('map') && canMap" type="button" class="endf__btn" @click="emit('browse', 'map')"><V3Icon name="map" :size="15" />{{ t('trip.map.open') }}</button>
       <button v-if="ways.includes('here')" type="button" class="endf__btn" :disabled="locating" @click="useHere"><V3Icon name="locate" :size="15" />{{ locating ? t('bus.board.locating') : t('bus.od.here') }}</button>
     </div>
     <p v-if="message" class="endf__msg" role="alert">{{ message }}</p>

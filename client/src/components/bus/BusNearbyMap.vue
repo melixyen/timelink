@@ -10,7 +10,7 @@
  * 縮放與中心點記在 store（bus.home.nearView），同一個點回來時也還原。上一次的點與半徑也留在 store，再打開時直接顯示
  *
  * 起訖查詢的選點（pick＝'from'｜'to'）：網址是 #/bus?m=od&map=od&side=&lat=&lng=&r=，半徑 200／300／500 公尺（預設 300），
- * 下方「用這個範圍」把圓內全部站位當上車點／下車點（emit pickArea）；點標記的「只用這個站位」只用那一個站位（emit pickStation）
+ * 下方「用這個範圍」把圓內全部站位當起點／終點（emit pickArea）；點標記的「只用這個站位」只用那一個站位（emit pickStation）
  */
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
