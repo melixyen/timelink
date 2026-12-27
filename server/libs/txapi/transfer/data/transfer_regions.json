@@ -3,6 +3,7 @@
         "用途": "生活圈車站表（人工維護、受版控）：找路時的幹線規則用（app/routing.php 的 appRegionRule）。起訖站的生活圈不同而且不相鄰時（跨越兩個生活圈以上），高鐵或臺鐵對號的轉乘只能在起點、終點的生活圈或與它們相鄰的生活圈；東部往來西部另外可以在 Gateways（北邊臺北、南邊高雄）轉乘。純區間車接區間車、捷運之間的轉乘不受限制。",
         "生活圈": "以縣市為集合體：北北基一區、新竹縣市一區、嘉義縣市一區、彰化與南投一區（南投只有從二水延伸的集集線），其他縣市各自一區；key 是代表地名的小寫拼音",
         "Regions": "生活圈 → StationUID 清單。表裡沒有的車站（例如新開的站）不做檢查",
+        "Cities": "生活圈 → 縣市代碼（公車資料的 City）：找同名地點時看站牌在哪個生活圈（app/place.php）；離島不列，各自一區",
         "Adjacent": "相鄰的生活圈（雙向都要寫）：依鐵路的連接，西部沿線依序相鄰（臺北—桃園—新竹—苗栗—臺中—彰化—雲林—嘉義—臺南—高雄—屏東），東部宜蘭—花蓮—臺東，北邊臺北—宜蘭、南邊屏東—臺東",
         "East": "東部的生活圈：一端在東部、另一端在西部時算東部往來西部",
         "Gateways": "東部往來西部時可以轉乘的生活圈（北邊、南邊）",
@@ -30,6 +31,22 @@
         "yilan": "宜蘭縣",
         "hualien": "花蓮縣",
         "taitung": "臺東縣"
+    },
+    "Cities": {
+        "taipei": ["TPE", "NWT", "KEE"],
+        "taoyuan": ["TAO"],
+        "hsinchu": ["HSZ", "HSQ"],
+        "miaoli": ["MIA"],
+        "taichung": ["TXG"],
+        "changhua": ["CHA", "NAN"],
+        "yunlin": ["YUN"],
+        "chiayi": ["CYI", "CYQ"],
+        "tainan": ["TNN"],
+        "kaohsiung": ["KHH"],
+        "pingtung": ["PIF"],
+        "yilan": ["ILA"],
+        "hualien": ["HUA"],
+        "taitung": ["TTT"]
     },
     "Adjacent": {
         "taipei": ["taoyuan", "yilan"],

@@ -3,6 +3,8 @@
  * 兩邊要一起改。LLM 的輸出不可信：不認得的 method、參數、值一律丟掉，不會原樣拿去組網址。
  */
 
+import { COUNTIES } from '@/ai/resolve'
+
 export const MAX_STEPS = 4
 export const HERE = '@here'
 
@@ -41,25 +43,26 @@ const options = (v) => {
 const PREFER = oneOf('fastest', 'shortest', 'transfers', 'cheapest')
 /** 最多轉幾次（範圍同後端 app_trip/trips） */
 const changes = (v) => (/^[0-5]$/.test(String(v ?? '').trim()) ? Number(v) : undefined)
+/** 在哪個縣市的可能性 { TPE: 0.85, TNN: 0.1 }：由大到小最多五個，太小的、不認得的代碼不收 */
+const area = (v) => {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined
+  const list = Object.entries(v).map(([c, n]) => [c.trim().toUpperCase(), Math.round(Number(n) * 100) / 100]).filter(([c, n]) => COUNTIES.includes(c) && n >= 0.05 && n <= 1)
+  return list.length ? Object.fromEntries(list.sort((a, b) => b[1] - a[1]).slice(0, 5)) : undefined
+}
 /** trip_plan 和 ask_location 共用：目的地、什麼時候、用戶明說的條件 */
-const TRIP = { to: text, to_system: text, place: text, city: text, date, time, by: oneOf('dep', 'arr'), only: oneOf('rail', 'bus', 'hsr'), prefer: PREFER, no_hsr: bool, no_express: bool, max_transfers: changes }
+const TRIP = {
+  to: text, to_system: text, place: text, to_area: area, date, time, by: oneOf('dep', 'arr'), only: oneOf('rail', 'bus', 'hsr', 'all'),
+  prefer: PREFER, no_hsr: bool, no_express: bool, max_transfers: changes,
+}
 
-/** method → 參數的檢查函式；required：至少要有其中一個 */
+/** method → 參數的檢查函式；required：至少要有其中一個；some：至少要有一個參數，不限哪一個 */
 const SPEC = {
-  rail_search: {
-    params: {
-      from: text, from_system: text, to: text, to_system: text, place: text, city: text, date, time, end: hm,
-      by: oneOf('dep', 'arr'), mode: oneOf('traveler', 'research'),
-      prefer: PREFER,
-      no_hsr: bool, no_express: bool, submit: bool,
-    },
-  },
+  // 起訖查詢只有這一個：新的查詢、改剛才那一次的條件都用它（怎麼分見 plan.js 的 planTrip）
+  trip_plan: { params: { from: text, from_system: text, from_place: text, from_area: area, ...TRIP, end: hm, mode: oneOf('traveler', 'research'), submit: bool }, some: true },
   rail_sort: { params: { by: oneOf('default', 'fastest', 'shortest', 'transfers', 'cheapest') }, required: ['by'] },
   station: { params: { name: text, system: text, date }, required: ['name'] },
   bus_route: { params: { name: text, city: text, view: oneOf('timetable'), board: text }, required: ['name'] },
-  bus_stop: { params: { name: text, city: text }, required: ['name'] },
-  bus_od: { params: { from: text, to: text, city: text }, required: ['from', 'to'] },
-  trip_plan: { params: { from: text, from_system: text, from_place: text, from_city: text, ...TRIP }, required: ['to', 'place'] },
+  bus_stop: { params: { name: text, area }, required: ['name'] },
   ask_location: { params: TRIP },
   ask_options: { params: { options }, required: ['options'] },
   open_page: {
@@ -75,7 +78,7 @@ const SPEC = {
 }
 export const METHODS = Object.keys(SPEC)
 
-/** 存在瀏覽器裡的指令（位置按鈕、重試要做的事）可能是舊版網頁存的：指令改過名字時當成 trip_plan，看不懂的回 null */
+/** 存在瀏覽器裡的指令（位置按鈕、重試要做的事）可能是舊版網頁存的：指令改過名字時當成 trip_plan（rail_search、bus_od 已經併進來），看不懂的回 null */
 export function savedStep(step) {
   if (!step) return null
   return normalizeSteps([step])[0] || normalizeSteps([{ ...step, method: 'trip_plan' }])[0] || null
@@ -94,6 +97,7 @@ export function normalizeSteps(data) {
       if (v !== undefined) params[k] = v
     }
     if (spec.required && !spec.required.some((k) => params[k] !== undefined)) continue
+    if (spec.some && !Object.keys(params).length) continue
     out.push({ method: s.method, params })
     if (out.length === MAX_STEPS) break
   }

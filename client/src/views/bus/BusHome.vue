@@ -4,6 +4,7 @@
  * - 兩個模式：找路線（public_bus_route/search）、找站牌（public_bus_stop/search）；全國一次找，不帶 scope，limit=100
  * - 輸入即查（250ms），網址同步成 #/bus?q=284（找站牌加 m=stop），重新整理或分享都能還原
  * - 結果在前端重排：完全相符絕對最前 → 開頭相符 → 包含；同級依地理序（stores/bus.js 的 GEO_ORDER），再依路線名
+ * - 找站牌的網址可以帶 c=TPE,NWT：這幾個縣市的站牌依序排最前面（AI 助理依用戶的話判斷的）；改了站名就不用了
  * - 路線模式有數字／符號鍵盤：手機黏在底部導覽上面（可收起），桌機放左欄；輸入框預設不叫出手機鍵盤，按「手機鍵盤」才用系統鍵盤
  * - 第三個分頁「起訖」（Melix 2026-12-23）：#/bus?m=od&from=&to=，起點、終點各用站名、路線站牌、地圖或目前位置選，
  *   查 public_bus_od/plan（直達與一次轉乘）；狀態在 composables/useBusOd.js，表單 BusOdForm、結果 BusOdResults
@@ -43,6 +44,8 @@ const modeOf = (m) => (m === 'stop' || m === 'od' ? m : 'route')
 const mode = ref(modeOf(route.query.m))
 const od = useBusOd()
 const text = ref(String(route.query.q || bus.home.q || ''))
+const citiesOf = (c) => (/^[A-Z]{3}(,[A-Z]{3})*$/.test(String(c || '')) ? String(c) : '')
+const cities = ref(citiesOf(route.query.c))
 const sysKb = ref(false) // 路線模式用手機的系統鍵盤
 const padOpen = ref(true)
 const inputEl = ref(null)
@@ -90,14 +93,15 @@ async function run(q, m) {
     searched.value = ''
     return
   }
-  const cached = bus.peekSearch(m, q)
+  const first = m === 'stop' ? cities.value : ''
+  const cached = bus.peekSearch(m, q, first)
   if (!cached) loading.value = true
   error.value = ''
   try {
-    const data = cached || (m === 'stop' ? await bus.searchStops(q) : await bus.searchRoutes(q))
+    const data = cached || (m === 'stop' ? await bus.searchStops(q, first) : await bus.searchRoutes(q))
     if (my !== seq) return
     total.value = data?.Total ?? 0
-    items.value = m === 'stop' ? sortStopGroups(data?.Groups || []) : sortRoutes(data?.Routes || [])
+    items.value = m === 'stop' ? sortStopGroups(data?.Groups || [], first) : sortRoutes(data?.Routes || [])
     searched.value = q
     if (m === 'stop') loadRoutes(items.value)
   } catch (e) {
@@ -147,13 +151,16 @@ function syncUrl() {
       if (v) query[k] = v
       else delete query[k]
     }
-    if (['q', 'm', 'from', 'to'].every((k) => (route.query[k] || '') === (query[k] || ''))) return
+    if (cities.value && mode.value === 'stop') query.c = cities.value
+    else delete query.c
+    if (['q', 'm', 'from', 'to', 'c'].every((k) => (route.query[k] || '') === (query[k] || ''))) return
     router.replace({ path: '/bus', query })
   }, 400)
 }
 
 watch(text, () => {
   bus.home.q = text.value
+  if (text.value.trim() !== String(route.query.q || '')) cities.value = ''
   schedule()
   syncUrl()
 })
@@ -164,13 +171,16 @@ watch(mode, () => {
 })
 // 從外部改網址（上一頁、分享連結）時跟著換
 watch(
-  () => [route.query.q, route.query.m, route.params.id],
-  ([q, m, id]) => {
+  () => [route.query.q, route.query.m, route.params.id, route.query.c],
+  ([q, m, id, c]) => {
     if (id) return
+    const again = citiesOf(c) && citiesOf(c) !== cities.value
+    if (again) cities.value = citiesOf(c)
     const nq = String(q || '')
     const nm = modeOf(m)
     if (nm !== mode.value) mode.value = nm
     if (nq !== text.value.trim()) text.value = nq
+    else if (again) schedule(true)
   },
 )
 schedule(true)

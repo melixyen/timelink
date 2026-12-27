@@ -16,8 +16,8 @@ import { createAiClient } from '@/ai/client'
 import { fetchToken } from '@/ai/direct'
 import { normalizeSteps } from '@/ai/steps'
 import { edgeEstimates, splitTrip, WORTH } from '@/ai/journey'
-import { planHref, planStep } from '@/ai/plan'
-import { findStation, nameOf, positionInText, systemCodes } from '@/ai/resolve'
+import { askedRow, planHref, planStep } from '@/ai/plan'
+import { distance, findStation, nameOf, positionInText, sameName, systemCodes } from '@/ai/resolve'
 import { buildState } from '@/ai/state'
 import { OD_RADIUS_DEFAULT } from '@/utils/busOd'
 import { nextSlot } from '@/utils/nextSlot'
@@ -74,6 +74,8 @@ function code(v) {
 const matches = (want, got) => {
   if (want === null) return got === undefined || got === ''
   if (Array.isArray(want)) return want.some((w) => matches(w, got))
+  // '@*/台北'：任一系統的同名車站
+  if (typeof want === 'string' && want.startsWith('@*/')) return stations.some((s) => s.StationUID === got && sameName(s.StationName?.Zh_tw, want.slice(3)))
   if (want instanceof RegExp) return want.test(String(got ?? ''))
   return String(code(want)) === String(got ?? '')
 }
@@ -105,8 +107,9 @@ function envOf(ctx = {}, trips = { n: 0 }) {
     stations: async () => stations,
     stationSearch: async (q) => (await api('public_station/search', { q, limit: 5 })).stations,
     busRoutes: async (q) => (await api('public_bus_route/search', { q, limit: 100 })).Routes || [],
-    busStops: async (q) => (await api('public_bus_stop/search', { q, limit: 100 })).Groups || [],
+    busStops: async (q, first) => (await api('public_bus_stop/search', { q, limit: 100, ...(first && { first }) })).Groups || [],
     busRoute: async (uid) => api('public_bus_route/detail', { route: uid }),
+    planned: ctx.planned ? Object.fromEntries(Object.entries(ctx.planned).map(([k, v]) => [k, v?.code ? { ...v, code: code(v.code) } : v])) : null,
     position: ctx.position ? { lat: ctx.position[0], lon: ctx.position[1] } : null,
     nearestMax: 10000,
     trips: async (v, scope) => (trips.n++, { data: await api('app_trip/trips', tripParams(v, scope)) }),
@@ -114,6 +117,7 @@ function envOf(ctx = {}, trips = { n: 0 }) {
 }
 /** 送給 LLM 的目前畫面：和網頁用同一支 buildState，只有查詢結果直接寫成文字列 */
 function stateOf(ctx, env) {
+  const stationZh = (uid) => nameOf(stations.find((x) => x.StationUID === uid))
   const s = buildState({
     page: ctx.page || 'search',
     lang: ctx.noLang ? undefined : ctx.lang || 'zh-TW',
@@ -123,10 +127,10 @@ function stateOf(ctx, env) {
     // 表單上原本的站是預設站，題目有寫的才是用戶選的
     chosen: { from: !!ctx.form?.from, to: !!ctx.form?.to },
     journeys: [],
-    stationZh: (uid) => nameOf(stations.find((x) => x.StationUID === uid)),
+    stationZh,
     now: env.now,
     position: env.position,
-    plans: ctx.plans,
+    plans: env.planned ? [askedRow(env.planned, stationZh), ...ctx.plans] : ctx.plans,
     auto: ctx.auto,
   })
   return ctx.results ? { ...s, results: ctx.results } : s
@@ -162,6 +166,7 @@ async function ask(item, tries = 0) {
   let choices = []
   let need = null
   let cards = []
+  let found = null
   let note = null
   let options = []
   for (const s of steps) {
@@ -171,10 +176,11 @@ async function ask(item, tries = 0) {
     if (p.choices) choices = p.choices
     if (p.ask?.key === 'locate') need = p.ask.step
     if (p.cards) cards = p.cards
+    if (p.found) found = p.found.res.data
     if (p.note) note = p.note
     if (p.options) options = p.options
   }
-  const out = { ms, body, trips: trips.n, steps, effects, error, choices, need, cards, note, options, href: planHref(effects) }
+  const out = { ms, body, trips: trips.n, steps, effects, error, choices, need, cards, found, note, options, href: planHref(effects) }
   out.bad = judge(item.expect, { q: item.q, ...out })
   if (item.then) {
     // 用戶按了按鈕：帶著剛才真的對話，把座標代送出去
@@ -211,6 +217,16 @@ function check(x, r) {
     if (!p) bad.push('沒有用 trip_plan')
     else for (const [k, v] of Object.entries(x.plan)) if (!matches(v, p[k])) bad.push(`trip_plan ${k}=${p[k]}（應為 ${v}）`)
   }
+  if (x.trip) {
+    if (!r.cards.length) bad.push('沒有列小卡')
+    else for (const [k, v] of Object.entries(x.trip)) if (!matches(v, r.cards[0].open.query[k])) bad.push(`小卡 ${k}=${r.cards[0].open.query[k]}（應為 ${v}）`)
+    if (route) bad.push(`不該換頁 ${route.path}`)
+  }
+  for (const [k, [lat, lon]] of Object.entries(x.near || {})) {
+    const at = r.found?.[k === 'from' ? 'From' : 'To']?.Position
+    const meters = at ? Math.round(distance({ lat, lon }, { lat: at.Lat, lon: at.Lon })) : null
+    if (meters === null || meters > 3000) bad.push(`${k} 找到的地方相差 ${meters} 公尺`)
+  }
   if (x.reply && !x.reply.test(reply)) bad.push(`回話不符 ${x.reply}`)
   if (x.notReply && x.notReply.test(reply)) bad.push(`回話不該有 ${x.notReply}`)
   if (x.ask !== undefined) {
@@ -225,7 +241,7 @@ function check(x, r) {
   const rails = r.cards.map(railOf).filter(Boolean)
   for (const [k, v] of Object.entries(x.cards?.first || {})) if (!matches(v, rails[0]?.[k])) bad.push(`第一張鐵路卡片 ${k}=${rails[0]?.[k]}（應為 ${v}）`)
   if (x.options && r.options.length < x.options) bad.push(`選項 ${r.options.length} 個（至少 ${x.options}）`)
-  if (x.busOnly && !(r.cards.length ? r.cards.every((c) => !splitTrip(c).rail) : route?.query?.m === 'od')) bad.push('不是只有公車')
+  if (x.busOnly && !(r.cards.length && r.cards.every((c) => !splitTrip(c).rail))) bad.push('不是只有公車')
   if (x.goal !== undefined && !matches(x.goal, rails[0]?.b)) bad.push(`坐到 ${rails[0]?.b}（應為 ${x.goal}）`)
   if (x.by && r.cards.some((c) => c.by !== x.by)) bad.push(`卡片不是用 ${x.by} 查的`)
   const worth = WORTH[x.prefer]
@@ -246,6 +262,7 @@ function check(x, r) {
   if (x.pref !== undefined && r.effects.find((e) => e.type === 'pref')?.value !== x.pref) bad.push('沒有改偏好')
   if (x.choices && r.choices.length < x.choices) bad.push(`選項 ${r.choices.length} 個（至少 ${x.choices}）`)
   if (x.routeOrList && !(route?.path.startsWith('/bus/route/') || route?.query?.q === x.routeOrList)) bad.push(`不是路線 ${x.routeOrList}`)
+  if (x.city && !(route?.query?.c?.startsWith(x.city) || route?.path.startsWith(`/bus/stop/${x.city}`))) bad.push(`不是先列 ${x.city} 的`)
   if (x.stopName && !(route?.path.startsWith('/bus/stop/') || (route?.query?.m === 'stop' && x.stopName.test(route.query.q)))) bad.push('不是那個站牌')
   return bad
 }

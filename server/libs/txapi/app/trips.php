@@ -8,7 +8,7 @@
  *   STOP-TPE12345            站牌（StopUID）
  *   BUS-TPE-2219             站位（縣市＋StationID，同一個地點的幾支站牌）；同一個地方登記成好幾個站位時接著寫：BUS-TPE-1793-NWT-50041
  *   GEO-2504780-12151700     座標（乘以十萬的整數），可再接 -<半徑公尺>
- *   *_text                   只有文字：先找名字完全相同的車站，再用站牌資料找地點；帶了 *_scope（縣市代碼）的是那個縣市的地點，先用站牌資料找
+ *   *_text                   只有文字：同名的車站、站牌一起比，兩端一起挑（place.php）；可以用 *_scope 帶每個縣市的可能性
  *
  * 方案有三種來源，合在一起重新標籤、排序：
  *   rail   兩端都是車站：就是 journeys 的結果，一模一樣
@@ -109,7 +109,7 @@ function appTripsEndParam($p)
         if (!mb_check_encoding($text, 'UTF-8') || mb_strlen($text) > (int) APP_PLAN_NAME_MAX) {
             appFail(40020, ['param' => $p . '_text', 'detail' => '最多 ' . APP_PLAN_NAME_MAX . ' 個字']);
         }
-        return ['type' => 'text', 'text' => $text, 'scopes' => appPlanScopeParam($p)];
+        return ['type' => 'text', 'text' => $text, 'chance' => appPlanScopeParam($p)];
     }
     $end = appTripsEndCode($code);
     if ($end === null) {
@@ -154,18 +154,53 @@ function appTripsGeoCode(array $pos)
 // ================================================================
 // 起訖
 
-/**
- * 起訖參數 → ['kind' => station（車站）｜place, 'pos', 'station', 'code'（路由字串用的代碼）, 'name'（多語名稱，座標沒有名稱時 null）,
- *             'od'（公車查詢的端點，appBusOdEndpoint 的參數）, 'plan'（appPlanCompute 的端點）]；文字找不到時回 null
- */
-function appTripsEnd(array $p, array $q, $near, array $env)
+/** 起點、終點的參數 → [起點, 終點]（appTripsEnd）；只打了字的兩端一起找，找不到的是 null。只搭公車時車站也算地點（在那附近上下車） */
+function appTripsEnds(array $q, array $env)
 {
-    if ($p['type'] === 'text') {
-        $p = appTripsText($p['text'], $q, $near, $env, $p['scopes'] ?? []);
-        if ($p === null) {
-            return null;
+    $ends = [];
+    $find = [];
+    foreach (['from', 'to'] as $i => $k) {
+        $p = $q[$k];
+        $ends[$i] = $p['type'] === 'text' ? null : appTripsEnd($p, $q, $env);
+        $find[$i] = $p['type'] === 'text' ? ['word' => $p['text'], 'chance' => $p['chance'] ?? [], 'rail' => true, 'bus' => $q['bus']] : null;
+    }
+    foreach ([0, 1] as $i) {
+        if ($ends[$i] !== null && $find[1 - $i] !== null) {
+            $find[$i] = ['at' => appPlaceAt($ends[$i]['pos'], $ends[$i]['station'], $ends[$i]['city'] ?? null, $env)];
         }
     }
+    foreach (array_filter([0, 1], function ($i) use ($ends) { return $ends[$i] === null; }) ? appPlaceFind($find[0], $find[1], $env) : [] as $i => $c) {
+        if ($ends[$i] === null) {
+            $p = $c === null ? appTripsPart($find[$i]['word'], $q, $env)
+                : ($c['station'] !== null ? ['type' => 'rail', 'uid' => $c['station']['uid']]
+                                          : ['type' => 'geo', 'lat' => round($c['pos'][0], 5), 'lon' => round($c['pos'][1], 5), 'r' => null, 'name' => $c['name']]);
+            $ends[$i] = $p === null ? null : appTripsEnd($p, $q, $env);
+        }
+    }
+    return $ends;
+}
+
+/** 沒有這個名稱的地點：名字裡有這些字的車站（字少的先）；沒有回 null */
+function appTripsPart($text, array $q, array $env)
+{
+    $key = appPlaceBare($text);
+    $part = [];
+    foreach ($q['rail'] ? $env['stations'] : [] as $s) {
+        foreach (array_filter([$s['out']['StationName']['Zh_tw'] ?? '', $s['out']['StationName']['En'] ?? '']) as $n) {
+            if (mb_strpos(appPlanNorm($n), $key) !== false) {
+                $part[] = [mb_strlen(appPlanNorm($n)), $s['rank'], $s['uid']];
+            }
+        }
+    }
+    return $part ? ['type' => 'rail', 'uid' => min($part)[2]] : null;
+}
+
+/**
+ * 起訖參數（rail、stop、station、geo）→ ['kind' => station（車站）｜place, 'pos', 'station', 'code'（路由字串用的代碼）, 'name'（多語名稱，座標沒有名稱時 null）,
+ *             'od'（公車查詢的端點，appBusOdEndpoint 的參數）, 'plan'（appPlanCompute 的端點）]
+ */
+function appTripsEnd(array $p, array $q, array $env)
+{
     if ($p['type'] === 'rail') {
         $s = $env['stations'][$p['uid']];
         $pos = $s['pos'];
@@ -199,39 +234,6 @@ function appTripsEnd(array $p, array $q, $near, array $env)
             'plan' => ['kind' => 'place', 'pos' => $pos, 'station' => null, 'place' => $name['Zh_tw'] ?? $code, 'out' => ['Guess' => false]]];
 }
 
-/**
- * 沒有選定、只打了字：名字完全相同的車站（同名時依台鐵、高鐵、捷運的順序）→ 站牌資料裡的地點 → 名字裡有這些字的車站；找不到回 null。
- * $scopes：說了是哪個縣市的地點，同名的車站可能在別的縣市，所以先找地點
- */
-function appTripsText($text, array $q, $near, array $env, array $scopes = [])
-{
-    $key = preg_replace('/(車站|火車站|捷運站|站)$/u', '', appPlanNorm($text));
-    $exact = [];
-    $part = [];
-    foreach ($q['rail'] ? $env['stations'] : [] as $s) {
-        foreach (array_filter([$s['out']['StationName']['Zh_tw'] ?? '', $s['out']['StationName']['En'] ?? '']) as $n) {
-            $n = appPlanNorm($n);
-            if ($n === $key || $n === appPlanNorm($text)) {
-                $exact[] = $s;
-            } elseif ($key !== '' && mb_strpos($n, $key) !== false) {
-                $part[] = $s + ['len' => mb_strlen($n)];
-            }
-        }
-    }
-    usort($exact, function ($a, $b) { return [$a['rank'], $a['uid']] <=> [$b['rank'], $b['uid']]; });
-    $hit = $q['bus'] && ($scopes || !$exact) ? appPlanTry('place', $env, function () use ($text, $scopes, $near, $env) {
-        return appPlanFindPlace($text, $scopes, $near, $env);
-    }) : null;
-    if ($hit === null && $exact) {
-        return ['type' => 'rail', 'uid' => $exact[0]['uid']];
-    }
-    if ($hit !== null) {
-        return ['type' => 'geo', 'lat' => round($hit['pos'][0], 5), 'lon' => round($hit['pos'][1], 5), 'r' => null, 'name' => $hit['name']];
-    }
-    usort($part, function ($a, $b) { return [$a['len'], $a['rank'], $a['uid']] <=> [$b['len'], $b['rank'], $b['uid']]; });
-    return $part ? ['type' => 'rail', 'uid' => $part[0]['uid']] : null;
-}
-
 // ================================================================
 // 流程
 
@@ -241,12 +243,7 @@ function appTripsCompute(array $q, array $env)
     $env['failed'] = $failed = new ArrayObject();
     $back = $q['by'] === 'arr';
     $window = $q['search'] === null;
-    $from = appTripsEnd($q['from'], $q, null, $env);
-    $to = appTripsEnd($q['to'], $q, $from['pos'] ?? null, $env);
-    // 兩邊都是文字：起點先找時不知道終點在哪裡，同名的地方可能挑錯；知道終點以後再找一次
-    if ($from !== null && $to !== null && $q['from']['type'] === 'text' && $q['to']['type'] !== 'text') {
-        $from = appTripsEnd($q['from'], $q, $to['pos'], $env);
-    }
+    list($from, $to) = appTripsEnds($q, $env);
     $out = appTripsNone('');
     $meta = ['week' => $q['week'], 'weekday' => FINDER_WEEKDAYS[$q['week']], 'service_week' => $q['week'], 'date' => $q['date'], 'by' => $q['by']]
           + ($window ? ['start' => appHM((($q['start'] % 1440) + 1440) % 1440), 'end' => appHM((($q['end'] % 1440) + 1440) % 1440)] : ['search_time' => appHM($q['search'] % 1440)])
@@ -365,6 +362,12 @@ function appTripsEnv(array $env, array $from, array $to, array $q, array $at)
         $k = $ride['SubRouteUID'] . '|' . $ride['Direction'] . '|' . $ride['Variant'] . '|' . $ride['From']['StopSequence'] . '|' . $date->format('Ymd');
         return array_key_exists($k, $memo) ? $memo[$k] : ($memo[$k] = $runs($ride, $date));
     };
+    // 一條鐵路路由在某一分鐘出發的班次（$t 從查詢那一天 0 時起算）；各站的時刻有些是推算的，從那一站自己的時刻表查時差一兩分
+    $env['sameRoute'] = function ($code, $t) use ($q, $until) {
+        $r = appRouteValidate(appRouteParse($code), appDb(), appModel());
+        list($data, , $axis) = appTripsWindow($r['Legs'][0]['From'], end($r['Legs'])['To'], $q['week'], $t - 2, $t + 2, ['by' => 'dep', 'sort' => 'arrival'] + $q, $until, [['route' => appRouteFormat($r), 'legs' => $r['Legs']]]);
+        return $data['journeys'] ? appJourneyShift($data['journeys'][0], $axis * 1440) : null;
+    };
     $env['nearby'] = 'appTripsNearby';
     $env['nearbyKeep'] = max(1, (int) APP_TRIPS_STATIONS);
     if (isset($at['end'])) {
@@ -431,9 +434,67 @@ function appTripsMixed(array $from, array $to, array $at, array $q, array $env)
     foreach ($d['Incomplete'] as $what) {
         $env['failed'][] = [$what, new RuntimeException('app_trip/plan: ' . $what)];
     }
-    return array_map(function ($c) use ($from, $to) {
-        return appTripsFromCard($c, $from, $to);
+    return array_map(function ($c) use ($from, $to, $at, $q, $env) {
+        return appTripsFromCard(appTripsCloser($c, $from, $to, $at, $q, $env), $from, $to);
     }, $d['Cards']);
+}
+
+/**
+ * 走路去搭的那班車，中途會停走路更近的站時，改在那一站上車（台北101 走到象山，車子下一站就是台北101/世貿）；下車也一樣，提早在近的那一站下。
+ * 同一條路由從那一站重查一次，時刻、票價都照查到的；不能比原來早出門或晚到，查一段時間時也不能超出時段。沒有這種站、或重查不到時照原來的
+ */
+function appTripsCloser(array $c, array $from, array $to, array $at, array $q, array $env)
+{
+    $j = $c['Journey'];
+    $rides = appPlanRides($j);
+    $ends = [];
+    foreach (['Start' => [$from, $rides[0]], 'Goal' => [$to, end($rides)]] as $k => list($end, $ride)) {
+        if ($c[$k]['Access'] !== 'walk') {
+            continue;
+        }
+        $best = ['meters' => $c[$k]['Meters']];
+        foreach (array_slice($ride['StopTimes'] ?? [], 1, -1) as $s) {
+            $x = $env['stations'][$s['StationUID']] ?? null;
+            $m = $s['Pass'] || $x === null || $x['pos'] === null ? INF : (int) round(appPlanDistance($end['pos'], $x['pos']));
+            if ($m < $best['meters']) {
+                $best = ['meters' => $m, 'station' => $x, 'time' => $s['DepartureTime'] ?? $s['ArrivalTime']];
+            }
+        }
+        if (isset($best['station'])) {
+            $ends[$k] = $best;
+        }
+    }
+    if (!$ends) {
+        return $c;
+    }
+    // 路由換掉頭尾的車站（車站和那班車的月台不同站時，站內走過去的那一段也不用了）
+    $st = explode('.', $j['route']);
+    // 那班車開到新的上車站是幾分（從查詢那一天 0 時起算）
+    $t = $c['RailMinute'];
+    if (isset($ends['Start'])) {
+        array_splice($st, 0, array_search($rides[0]['From']['StationUID'], $st, true) + 1, [$ends['Start']['station']['uid']]);
+        $min = function ($hm) { return (int) substr($hm, 0, 2) * 60 + (int) substr($hm, 3, 2); };
+        $t += $rides[0]['DepartureMinute'] - $j['DepartureMinute'] + ($min($ends['Start']['time']) - $min($rides[0]['DepartureTime']) + 1440) % 1440;
+    }
+    if (isset($ends['Goal'])) {
+        array_splice($st, max(array_keys($st, end($rides)['To']['StationUID'], true)), null, [$ends['Goal']['station']['uid']]);
+    }
+    // 重查不到就照原來的，不算這次查詢沒查完（failed 另外給）
+    $new = appPlanTry('rail', ['failed' => new ArrayObject()] + $env, function () use ($env, $st, $t) {
+        return $env['sameRoute'](implode('.', $st), $t);
+    });
+    if ($new === null) {
+        return $c;
+    }
+    $x = $c;
+    foreach ($ends as $k => $e) {
+        $x[$k] = ['Station' => $e['station']['out'], 'Meters' => $e['meters'], 'Minutes' => appPlanMinutes($e['meters'])] + $c[$k];
+    }
+    $dep = $new['DepartureMinute'] - $x['Start']['Minutes'];
+    $arr = $new['ArrivalMinute'] + $x['Goal']['Minutes'];
+    $out = isset($at['end']) && ($at['by'] === 'arr' ? $arr < $at['end'] : $dep > $at['end']);
+    return $dep < $c['DepartureMinute'] || $arr > $c['ArrivalMinute'] || $out ? $c
+        : ['Journey' => $new, 'RailMinute' => $new['DepartureMinute'], 'DepartureMinute' => $dep, 'ArrivalMinute' => $arr] + $x;
 }
 
 /**

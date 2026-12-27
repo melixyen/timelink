@@ -19,6 +19,8 @@ export const SYSTEMS = {
   KLRT: ['高雄輕軌', 'klrt'],
 }
 const ORDER = Object.keys(SYSTEMS)
+/** 同名車站相距超過幾公尺就不是同一個地方（高鐵站與市區的台鐵站最遠約 13 公里） */
+const AMBIGUOUS_METERS = 20000
 
 /** 系統名稱 → 代碼陣列；「捷運」「輕軌」是一群；不認得回空陣列（當作沒指定） */
 export function systemCodes(name) {
@@ -91,6 +93,11 @@ export function findStation(stations, name, system) {
   }
   return best ? best.s : null
 }
+/** 同名的車站在不同城市都有（新莊：新北、新竹；市政府：台北、台中），只憑站名選不出來 */
+export function isAmbiguous(stations, name) {
+  const same = stations.filter((s) => s.Position && sameName(s.StationName?.Zh_tw, name)).map((s) => ({ lat: s.Position.Lat, lon: s.Position.Lon }))
+  return same.some((p) => distance(p, same[0]) > AMBIGUOUS_METERS)
+}
 /** 「高鐵台中」→ { codes: ['THSR'], rest: '台中' }；前面沒有寫系統時 rest 是空字串 */
 export function systemPrefix(name) {
   const q = norm(name)
@@ -147,6 +154,11 @@ export function cityScopes(name) {
   if (!q) return []
   return CITY[q] || CITY[q.replace(/[縣市]$/, '')] || []
 }
+
+/** 縣市代碼：LLM 用來說「這個地點在哪個縣市的可能性」（prompt/commands.md 的縣市代碼表） */
+export const COUNTIES = [...new Set(Object.values(CITY).flat())].filter((c) => c !== 'THB')
+/** { TPE: 0.85, TNN: 0.1 } → 後端 *_scope 的寫法「TPE:0.85,TNN:0.1」；沒有時是空字串 */
+export const areaScope = (area) => Object.entries(area || {}).map(([c, v]) => `${c}:${v}`).join(',')
 
 /** 公車路線名稱比對的寫法：LLM 可能多寫「路」「公車」 */
 export function routeNameVariants(name) {

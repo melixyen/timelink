@@ -52,6 +52,7 @@ AssistantChat → stores/assistant.js → ai/client.js（CHANG_JSON SDK）
 | 一句話最多幾個字、帶幾則前面的對話 | `AI_CHAT_MESSAGE_MAX`、`AI_CHAT_HISTORY_MAX` |
 | 方案卡片與首頁旅程（`app_trip/trips`）的次數、同時幾個、公車列幾種走法與幾班、附近試幾個車站 | `QUERY_TRIPS_IP_*`、`APP_TRIPS_BUS_*`、`APP_TRIPS_STATIONS*` |
 | 對外的 `app_trip/plan`：次數、同時幾個、太忙時請對方等幾秒 | `QUERY_PLAN_IP_*`、`QUERY_PLAN_RETRY_SECONDS` |
+| 同名的地點怎麼挑：生活圈、距離、車站、站牌數、縣市可能性各加扣幾分 | `APP_PLACE_` 開頭的項目（「方案查詢」群組） |
 | 方案最多算幾秒，走路速度、找站的距離等（旅程也用） | `APP_PLAN_` 開頭的項目（「方案查詢」群組） |
 | 等 LLM 最多幾秒、連線檢查的結果留幾秒 | `AI_CHAT_TIMEOUT`、`AI_CHAT_HELLO_SECONDS` |
 | 暫時關掉助理 | `AI_CHAT_ENABLED` 設成 `false`（不必清掉金鑰） |
@@ -105,12 +106,20 @@ AssistantChat → stores/assistant.js → ai/client.js（CHANG_JSON SDK）
 → LLM 看前面的對話知道目的地 → trip_plan {from:"@here", to:"台北"} → 前端查一次旅程（app_trip/trips）→ 左右滑的方案卡片 → 點了在旅程（首頁）打開那個方案
 ```
 
-- 指令：`ask_location`（要位置）、`trip_plan`（整理方案）、`ask_options`（給 2～6 個可以點的回答）。說明在 `commands.md`
+- 指令：`ask_location`（要位置）、`trip_plan`（所有起訖問題，見下一條）、`ask_options`（給 2～6 個可以點的回答）。說明在 `commands.md`
+- **起訖問題只有 `trip_plan` 一個指令**：不管說的是鐵路、高鐵、捷運、公車還是沒說，都先在聊天室列卡片，點了才開旅程（`plan.js` 的 `planTrip`）。不列卡片的只有三種：
+  - 畫面上已經有查詢結果，用戶接著改條件（「改成下午三點」「那回程呢」）→ 直接改那一頁（旅程或軌道運輸）。剛列完卡片、還沒點開時沒有那一頁，改的是卡片那次的條件，重新列一次（`env.planned`）
+  - 看一段時間的所有班次（`mode:research`）→ 直接開旅程
+  - 只填表單先不查（`submit:false`）→ 直接開旅程，填好等用戶按
+- **說的是哪個縣市，由 LLM 回可能性**：`commands.md` 有縣市代碼表，LLM 依整句話替起點、終點（`from_area`、`to_area`）和站牌（`bus_stop` 的 `area`）回每個縣市 0～1 的可能性，最多 5 個（`steps.js` 的 `area` 檢查）。
+  只用來加分和排序，不排除別的縣市，因為 LLM 會判斷錯：
+  - 起訖：換成 `app_trip/trips` 的 `*_scope`，由後端 `server/libs/txapi/app/place.php` 挑（同一個生活圈、兩端的距離、有沒有車站、站牌多不多一起算分，分數在 `APP_PLACE_*`）。所以同名的車站（`isAmbiguous`）和帶了可能性的都把**站名**送去後端，不在前端先選一個
+  - 找站牌：可能性高的縣市排前面，其他縣市照樣列在後面（`public_bus_stop/search` 的 `first`、公車客運頁網址的 `c`）；`SURE` 以上時只看那個縣市的，剛好一筆就直接打開那個站牌
 - **座標由前端從對話裡讀**（`positionInText`），LLM 只寫 `@here`，不讓它抄數字。取到小數 4 位、30 分鐘內有效；一律由用戶按按鈕才定位，不會自己跳授權詢問
-- **沒說起點就先問位置**：表單上的起站是用戶選過的（或已經查過）才能沿用；預設站不能拿來查，也不寫進送給 LLM 的畫面狀態（`plan.js` 的 `noOrigin`、`state.js` 的 `chosen`）
+- **沒說起點就先問位置**：表單上的起站是用戶選過的（或已經查過）才能沿用；預設站不能拿來查，也不寫進送給 LLM 的畫面狀態（`state.js` 的 `chosen`）
 - 用戶給了位置而 LLM 沒有下查詢指令時，前端照要位置時記下的指令做（`stores/assistant.js` 的 `then`）
 - **一次帶參數到位、一次回結果**：`trip_plan` 把用戶說的條件（起訖、日期、時刻、只要哪種車、偏好、最多轉幾次）寫在同一個指令，前端（`plan.js` 的 `askTrip`）換成首頁旅程的表單值，用旅程自己的查詢（`stores/tripSearch.js` 的 `look` → `GET /txapi/app_trip/trips`）查，結果直接變成卡片，不再送回 LLM。
-  起點、終點是地標，從用戶的位置出發，要比較各種搭法，或限制轉乘次數時用；站到站、沒有這些需求時用 `rail_search` 帶用戶到查詢頁
+  畫面狀態裡的最近方案第一行是這次查的條件（`askedRow`），LLM 才接得上「那改搭高鐵呢」
 - **卡片就是旅程查到的方案**：最多列 `MAX_CARDS` 張，依用戶說的偏好排（最便宜、少轉乘、車程短），鐵路、公車都有時兩種都列。卡片只是引導，重點是進入旅程：每張卡片的網址是 `/?…&card=N`（N 是查到的第幾筆），打開的條件、方案、時刻和卡片一樣；
   查到的結果留在 `tripSearch.js` 的 `remember`，打開時不再查一次。旅程的時刻表只看星期，所以 `date` 換成 `w`。按鈕要明顯，是卡片上最醒目的東西
 - 查詢的規則在 `server/libs/txapi/app/trips.php`（參數與回應見 `/txapi` 說明的 `app_trip/trips`；測試 `server/agent/skills/rail-transfer/scripts/trips_test.php`）。找地標、挑接駁公車、判斷公車那時候有沒有開，和 `app_trip/plan` 用同一套（`plan.php`、`busod.php`）。
@@ -118,17 +127,17 @@ AssistantChat → stores/assistant.js → ai/client.js（CHANG_JSON SDK）
 - 卡片（`client/src/ai/cards.js`、`journey.js` 把方案拆成「到車站、火車捷運、下車後」三段）最上面是**整趟**（起點到終點）的時刻、花費時間、票價；下面是在哪一站上車、那一站的「建議班次」和搭法。文字要短，時刻用大字
   - 搭法：直達寫車次或路線；轉一次寫公司與線、在哪一站轉車；轉兩次以上寫公司與線、要轉幾次
   - **推估的都要寫明**：公車、步行、捷運與輕軌推算的時刻前面加「約」（看 `DepartureSource`／`ArrivalSource`）；整趟跨過半夜 12 點的標「跨日」
-- **起點或目的地不是車站時**：LLM 把地點寫在 `place`（起點是 `from_place`）、它認為的車站寫在 `to`（`from`）。查的是地點（後端用站牌資料找座標，`city` 換成 `*_scope`，同名時先找那些縣市）；
+- **起點或目的地不是車站時**：LLM 把地點寫在 `place`（起點是 `from_place`）、它認為的車站寫在 `to`（`from`）。查的是地點（後端用站牌資料找座標，同名時照上面說的縣市可能性挑）；
   站牌資料裡查不到時，才用 LLM 說的車站再查一次，標明是 AI 推測的（地標就在站名裡的不算推測）；LLM 也沒給車站就說找不到
 - **用戶明說的條件優先，沒說才用預設**（現在出發、最早到目的地的先列）：
   「幾點前要到」→ `by=arr`；不搭高鐵、只搭區間車 → `no_hsr`、`no_express`；只搭公車、鐵路、指名高鐵 → `only`。
   只搭火車而目的地是地標時，照樣把接駁公車算進去，只是不列全程公車的；都沒有才只查鐵路。旅程沒有「只看高鐵」，卡片只列有搭高鐵的
-- **只填表單、看一段時段**（`rail_search` 的 `submit:false`、`mode:research`）：起點或目的地是地標時開旅程、直接填地標；都是車站時開軌道運輸
 - **不確定就標出來**（方案的 `Uncertain`，分兩級）：公車照班次資料（班表、班距或首末班）推估的，卡片用小字寫「此為預估參考」；公車沒有任何班次資料、推估的火車或捷運時刻、只知道距離，用紅字和驚嘆號三角形寫「實際資料可能與預測結果不同」。走路的時間不算
 - 以下是 `app_trip/plan`（與旅程共用的部分）的規則：
   - **沒開的公車不列**（`plan.php` 的 `appPlanCatch`、`busod.php` 的 `appBusOdRuns`）：每班火車到站後，那天還有沒有接駁公車（從地標出發則是往前看）；主要路線沒開、並列的有開就換成那一條，都沒有就當成沒有公車、只寫距離。
     判斷順序：這個方向有班表只看班表（含停駛日）→ 沒有班表看首末班 → 都沒有就照列（例如 TDX 沒給班表的哈佛快線）
   - **接不上的不列**（`appPlanMeet`）：起點和終點同一套規則，只是過程顛倒。從地標出發時，公車要在火車開車前到站；到地標時，下車後還要有公車，而且趕得上「幾點前要到」
+  - **不叫人走去比較遠的站**（`trips.php` 的 `appTripsCloser`，只有旅程有）：走路去搭的那班車，中途會停走路更近的站時，改在那一站上車，下車也一樣（台北101 不用走到象山，在台北101/世貿上同一班）。同一條路由從那一站重查，時刻、票價照查到的；會比較早出門或比較晚到時不改
   - **最近的車站接不上時多試幾站**（`appPlanMore`）：從地標附近公車直接開得到的車站裡挑，離另一端比地標近的優先，火車班次多的先，最多 `APP_PLAN_MORE_STATIONS` 個，不維護大站清單
 - 從用戶的位置出發時，沒有公車接、要自己過去超過 `APP_NEAREST_MAX_METERS` 的方案不列（旅程頁照列）
 - 離最近的車站與站牌都超過 `APP_NEAREST_MAX_METERS`（`libs/config.json`，經 `public_info/init` 的 `Ai.NearestMax` 給前端）→「離任何車站都還很遠」；有站但到不了（離島）→「沒有找到方案」

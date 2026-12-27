@@ -14,7 +14,7 @@ import { contextText, HANS, HANT, langOf, replyOf, STATE_KEYS } from '@/ai/conte
 import { fetchToken } from '@/ai/direct'
 import { api } from '@/api/txapi'
 import { config } from '@/config'
-import { doubtOf, planHref, planStep, railValues } from '@/ai/plan'
+import { askedRow, doubtOf, planHref, planStep, railValues } from '@/ai/plan'
 import { positionInText } from '@/ai/resolve'
 import { buildState, dateOf, resultRows } from '@/ai/state'
 
@@ -39,8 +39,8 @@ const route = (p) => p.effects.find((e) => e.type === 'route')
 test('steps：不認得的 method、參數、值丟掉，最多四個', () => {
   assert.deepEqual(normalizeSteps(null), [])
   assert.deepEqual(normalizeSteps({ steps: [{ method: 'eval', params: { code: 'x' } }, { method: 'constructor', params: {} }] }), [])
-  assert.deepEqual(normalizeSteps({ steps: [{ method: 'rail_search', params: { from: '台北', to: 'null', date: '2026-02-30', time: '9:05', submit: 'true', evil: 1 } }] }), [
-    { method: 'rail_search', params: { from: '台北', time: '09:05', submit: true } },
+  assert.deepEqual(normalizeSteps({ steps: [{ method: 'trip_plan', params: { from: '台北', to: 'null', date: '2026-02-30', time: '9:05', submit: 'true', evil: 1 } }] }), [
+    { method: 'trip_plan', params: { from: '台北', time: '09:05', submit: true } },
   ])
   assert.deepEqual(normalizeSteps({ steps: [{ method: 'open_page', params: { page: 'admin' } }] }), [])
   assert.equal(normalizeSteps({ steps: Array(9).fill({ method: 'open_page', params: { page: 'bus' } }) }).length, 4)
@@ -69,67 +69,63 @@ test('sse：reply 轉成 200、error 轉成 502、斷線當失敗、不是串流
   assert.equal(limited.status, 429)
 })
 
-test('軌道：直接查詢組出網址，日期換成星期', async () => {
-  const p = await planStep(step('rail_search', { from: '台北', to: '台中', date: '2026-12-24', time: '09:00', submit: true }), env())
-  assert.equal(planHref(p.effects), '/search?a=TRA-1000&b=TRA-3300&w=4&time=09%3A00')
+test('時刻：沒說用現在；只說別的日子用 08:00；抵達、排除條件、首末班車', () => {
+  const v = (p, o) => {
+    const { from: _f, to: _t, week, time, by, extra } = railValues(p, 'A', 'B', env(o))
+    return [week, time, by, extra]
+  }
+  assert.deepEqual(v({}), [3, '10:05', 'dep', 0])
+  assert.deepEqual(v({ date: '2026-12-24', time: '09:00' }), [4, '09:00', 'dep', 0])
+  assert.deepEqual(v({ date: '2026-12-25' }), [5, '08:00', 'dep', 0])
+  assert.deepEqual(v({ time: '18:00', by: 'arr', no_express: true, no_hsr: true }), [3, '18:00', 'arr', 3])
+  // 首班車、末班車落在用戶說的那一個營運日；凌晨一點問今天的末班車：還在前一天的營運日
+  assert.deepEqual(v({ time: 'last' }), [4, '03:55', 'arr', 0])
+  assert.deepEqual(v({ date: '2026-12-26', time: 'first' }), [6, '04:00', 'dep', 0])
+  assert.deepEqual(v({ time: 'last' }, { now: new Date(2026, 11, 24, 1, 0) }), [4, '03:55', 'arr', 0])
 })
 
-test('軌道：沒說時刻用現在；只說別的日子用 08:00；抵達、不搭高鐵、排序', async () => {
-  assert.equal(route(await planStep(step('rail_search', { from: '台北', to: '台中' }), env())).query.time, '10:05')
-  assert.equal(route(await planStep(step('rail_search', { from: '台北', to: '台中', date: '2026-12-25' }), env())).query.time, '08:00')
-  const p = await planStep(step('rail_search', { from: '台北', to: '左營', to_system: '高鐵', time: '18:00', by: 'arr', no_express: true, prefer: 'cheapest' }), env())
-  assert.deepEqual(route(p).query, { a: 'TRA-1000', b: 'THSR-1070', w: '3', time: '18:00', by: 'arr', noe: '1' })
-  assert.equal(p.effects.find((e) => e.type === 'railSort').value, 'Cheapest')
-})
-
-test('軌道：首班車、末班車落在用戶說的那一個營運日', async () => {
-  const last = route(await planStep(step('rail_search', { from: '台北', to: '台中', time: 'last' }), env())).query
-  assert.deepEqual([last.w, last.time, last.by], ['4', '03:55', 'arr'])
-  const first = route(await planStep(step('rail_search', { from: '台北', to: '台中', date: '2026-12-26', time: 'first' }), env())).query
-  assert.deepEqual([first.w, first.time, first.by], ['6', '04:00', undefined])
-  // 凌晨一點問今天的末班車：還在前一天的營運日
-  const late = route(await planStep(step('rail_search', { from: '台北', to: '台中', time: 'last' }), env({ now: new Date(2026, 11, 24, 1, 0) }))).query
-  assert.equal(late.w, '4')
-})
-
-test('軌道：研究模式的時段上限、跨午夜', () => {
+test('時刻：研究模式的時段上限、跨午夜', () => {
   const v = railValues({ mode: 'research', time: '08:00', end: '14:00' }, 'A', 'B', env())
   assert.deepEqual([v.start, v.end], ['08:00', '11:00'])
   const n = railValues({ mode: 'research', time: '23:00', end: '01:00' }, 'A', 'B', env())
   assert.deepEqual([n.start, n.end], ['23:00', '01:00'])
 })
 
-test('軌道：說只要填表單、或只說了起點時，填好等用戶按', async () => {
-  for (const params of [{ to: '台中', submit: false }, { from: '台北', to: '台中', submit: false }]) {
-    const p = await planStep(step('rail_search', params), env())
-    assert.deepEqual(route(p).query, {})
-    assert.equal(p.effects[0].type, 'railForm')
-    assert.equal(p.effects[0].values.to, 'TRA-3300')
-    assert.ok(p.effects.some((e) => e.type === 'highlight'))
+test('起訖：說只要填表單、或只說了起點時，填好等用戶按；起訖都說了就填在旅程', async () => {
+  const fill = async (params, o) => {
+    const p = await planStep(step('trip_plan', params), env(o))
+    assert.deepEqual([route(p).query, p.effects[0].type, p.effects.at(-1).type], [{}, 'railForm', 'highlight'])
+    return [route(p).path, p.effects[0].values.from, p.effects[0].values.to]
   }
-  assert.equal((await planStep(step('rail_search', { from: '台中', submit: true }), env())).effects[0].values.from, 'TRA-3300')
+  assert.deepEqual(await fill({ to: '台中', submit: false }), ['/search', 'TRA-1000', 'TRA-3300'])
+  assert.deepEqual(await fill({ from: '台中' }), ['/search', 'TRA-3300', 'TRA-7000'])
+  assert.deepEqual(await fill({ from: '台北', to: '台中', submit: false }), ['/', 'TRA-1000', 'TRA-3300'])
 })
 
-test('軌道：接著改條件時沿用畫面上的條件；回程對調', async () => {
+test('畫面上有結果：接著改條件時沿用畫面上的條件；回程對調', async () => {
   const e = env({ searched: true, form: { ...FORM, week: 5, time: '09:00', extra: 2, by: 'arr' } })
-  assert.deepEqual(route(await planStep(step('rail_search', { time: '15:00', submit: true }), e)).query, { a: 'TRA-1000', b: 'TRA-7000', w: '5', time: '15:00', by: 'arr', noh: '1' })
-  assert.deepEqual(route(await planStep(step('rail_search', { from: '花蓮', to: '台北', submit: true }), e)).query, { a: 'TRA-7000', b: 'TRA-1000', w: '5', time: '09:00', by: 'arr', noh: '1' })
+  assert.equal(planHref((await planStep(step('trip_plan', { time: '15:00' }), e)).effects), '/search?a=TRA-1000&b=TRA-7000&w=5&time=15%3A00&by=arr&noh=1')
+  assert.deepEqual(route(await planStep(step('trip_plan', { from: '花蓮', to: '台北' }), e)).query, { a: 'TRA-7000', b: 'TRA-1000', w: '5', time: '09:00', by: 'arr', noh: '1' })
 })
 
-test('軌道：LLM 漏寫系統時，看原句站名前面寫的系統', async () => {
-  const list = [...STATIONS, st('TRTC-BL18', '市政府', 'Taipei City Hall'), st('TMRT-G9', '市政府', 'Taichung City Hall')]
-  const go = async (text) => route(await planStep(step('rail_search', { from: '市政府站', to: '台中' }), env({ text, stations: async () => list }))).query.a
-  assert.equal(await go('台中捷運市政府站到台中'), 'TMRT-G9')
-  assert.equal(await go('捷運市政府站到台中'), 'TRTC-BL18')
-  assert.equal(await go('市政府站到台中'), 'TRTC-BL18')
+test('同名車站：看原句站名前面寫的系統；散在不同城市、沒說系統時送名稱，由後端依縣市的可能性挑', async () => {
+  const list = [...STATIONS, st('TRTC-BL18', '市政府', 'Taipei City Hall', 25.04, 121.57), st('TMRT-G9', '市政府', 'Taichung City Hall', 24.16, 120.65)]
+  const go = async (text, p) => {
+    const { from, fromText, from_scope } = (await ask('trip_plan', { from: '市政府站', to: '台中', ...p }, { journeys: [byRail()] }, { text, stations: async () => list }))[1][0]
+    return [from, fromText, from_scope].filter(Boolean)
+  }
+  assert.deepEqual(await go('台中捷運市政府站到台中'), ['TMRT-G9'])
+  assert.deepEqual(await go('捷運市政府站到台中'), ['TRTC-BL18'])
+  assert.deepEqual(await go('市政府站到台中', { from_area: { TXG: 0.7, TPE: 0.3 } }), ['市政府', 'TXG:0.7,TPE:0.3'])
+  assert.deepEqual(await go('市政府站到台中'), ['市政府'])
 })
 
-test('軌道：找不到站、同一站、定位失敗都回原因，不亂查', async () => {
+test('軌道：找不到站、同一站、沒有位置都回原因，不亂查', async () => {
   assert.deepEqual((await planStep(step('station', { name: '火星' }), env())).error, { key: 'stationNotFound', name: '火星' })
-  const same = await planStep(step('rail_search', { from: '台北', to: '台北', submit: true }), env())
-  assert.equal(same.error.key, 'sameStation')
-  assert.deepEqual(route(same).query, {})
-  const s = step('rail_search', { from: '@here', to: '台中', submit: true })
+  assert.equal((await ask('trip_plan', { from: '台北', to: '台北' }, { journeys: [] }))[0].error.key, 'sameStation')
+  const same = await planStep(step('trip_plan', { to: '台北' }), env({ searched: true }))
+  assert.deepEqual([same.error.key, route(same).query], ['sameStation', {}])
+  const s = step('trip_plan', { from: '@here', to: '台中' })
   assert.deepEqual((await planStep(s, env())).ask, { key: 'locate', step: s })
   assert.equal((await planStep(step('rail_sort', { by: 'cheapest' }), env())).error.key, 'noResult')
 })
@@ -147,17 +143,15 @@ test('公車：路線唯一直接開、同名多縣市給選項、沒開放時�
   assert.equal((await planStep(step('bus_route', { name: '284' }), env({ hasBus: false }))).error.key, 'busClosed')
 })
 
-test('公車起訖：同名地點挑兩端最近的；一端找不到仍帶入另一端', async () => {
-  const stops = { 公館: [group('1', '公館', 24.5, 120.8, 'MIA'), group('2', '公館', 25.014, 121.534)], 台大醫院: [group('3', '台大醫院', 25.042, 121.518)] }
-  const e = env({ busStops: async (q) => stops[q] || [] })
-  const p = await planStep(step('bus_od', { from: '公館', to: '台大醫院' }), e)
-  assert.match(route(p).query.from, /^g:25\.014/)
-  assert.match(route(p).query.to, /^g:25\.042/)
-  assert.equal(p.effects.filter((x) => x.type === 'busLabel').length, 2)
-  const half = await planStep(step('bus_od', { from: '公館', to: '火星' }), e)
-  assert.equal(half.error.key, 'busStopNotFound')
-  assert.ok(route(half).query.from)
-  assert.equal(route(half).query.to, undefined)
+test('找站牌：可能性高的縣市先列；幾乎確定又只有一個才直接開', async () => {
+  const first = []
+  const e = env({ busStops: async (q, c) => (first.push(c), q === '龍山寺' ? [group('1', '龍山寺'), group('2', '龍山寺', 24, 120, 'CHA')] : []) })
+  const go = async (p) => planHref((await planStep(step('bus_stop', p), e)).effects)
+  assert.equal(await go({ name: '龍山寺', area: { CHA: 0.6, TPE: 0.4 } }), '/bus?m=stop&q=%E9%BE%8D%E5%B1%B1%E5%AF%BA&c=CHA%2CTPE')
+  assert.equal(await go({ name: '龍山寺', area: { CHA: 1 } }), '/bus/stop/CHA2')
+  assert.equal(await go({ name: '龍山寺' }), '/bus?m=stop&q=%E9%BE%8D%E5%B1%B1%E5%AF%BA')
+  assert.deepEqual(first.slice(0, 3), ['CHA,TPE', 'CHA', ''])
+  assert.equal((await planStep(step('bus_stop', { name: '火星' }), e)).error.key, 'busStopNotFound')
 })
 
 test('畫面狀態：沒查過不送預設站，查過才送條件與結果', () => {
@@ -184,24 +178,29 @@ test('畫面狀態：沒查過不送預設站，查過才送條件與結果', ()
 // ---------------------------------------------------------------- 首頁的旅程
 
 const HOME_FORM = { ...FORM, to: 'TRA-3300', week: 5, time: '09:00', fromText: '', toText: '', use: '', r: 300, max: '' }
-const home = (form = {}, o = {}) => env({ home: true, searched: true, form: { ...HOME_FORM, ...form }, ...o })
+const homeOf = (form = {}, o = {}) => ({ home: true, searched: true, form: { ...HOME_FORM, ...form }, ...o })
+const home = (form, o) => env(homeOf(form, o))
 
-test('首頁：接著改條件、換目的地、回程都留在首頁；全新的起訖才開軌道運輸', async () => {
-  const go = async (params, form) => planHref((await planStep(step('rail_search', { submit: true, ...params }), home(form))).effects)
+test('首頁：接著改條件、換目的地、回程都留在首頁；全新的起訖列小卡', async () => {
+  const go = async (params, form) => planHref((await planStep(step('trip_plan', params), home(form))).effects)
   assert.equal(await go({ time: '15:00' }), '/?a=TRA-1000&b=TRA-3300&w=5&time=15%3A00')
   assert.equal(await go({ no_hsr: true }, { use: 'rail', r: 500, max: '1' }), '/?a=TRA-1000&b=TRA-3300&w=5&time=09%3A00&noh=1&use=rail&rad=500&mt=1')
   assert.equal(await go({ to: '花蓮' }), '/?a=TRA-1000&b=TRA-7000&w=5&time=09%3A00')
   assert.equal(await go({ from: '台中', to: '台北' }), '/?a=TRA-3300&b=TRA-1000&w=5&time=09%3A00')
   assert.equal(await go({ mode: 'research', time: '08:00', end: '10:00' }), '/?a=TRA-1000&b=TRA-3300&w=5&m=research&startTime=08%3A00&endTime=10%3A00')
-  assert.equal(await go({ from: '花蓮', to: '左營' }), '/search?a=TRA-7000&b=THSR-1070&w=3&time=10%3A05')
-  const sort = await planStep(step('rail_search', { time: '15:00', prefer: 'cheapest', submit: true }), home())
+  // 換交通工具、最多轉乘：旅程自己就有
+  assert.equal(await go({ only: 'bus', max_transfers: 1 }), '/?a=TRA-1000&b=TRA-3300&w=5&time=09%3A00&use=bus&mt=1')
+  assert.equal(await go({ only: 'all' }, { use: 'bus' }), '/?a=TRA-1000&b=TRA-3300&w=5&time=09%3A00')
+  const [fresh, sent] = await ask('trip_plan', { from: '花蓮', to: '左營' }, { journeys: [byRail()] }, homeOf())
+  assert.deepEqual([fresh.effects, fresh.cards.length, sent], [[], 1, [{ ...SOON, from: 'TRA-7000', to: 'THSR-1070' }]])
+  const sort = await planStep(step('trip_plan', { time: '15:00', prefer: 'cheapest' }), home())
   assert.deepEqual(sort.effects.map((e) => e.type), ['route', 'railSort'])
 })
 
 test('首頁：起訖是站牌、座標、打字的地點時，照畫面上的名稱認得出是哪一端', async () => {
   const stop = { to: 'BUS-TPE-9449', toText: '故宮路口' }
   const point = { from: 'GEO-2501360-12146280', fromText: '' }
-  const go = async (params, form, o) => Object.fromEntries(new URLSearchParams(planHref((await planStep(step('rail_search', { submit: true, ...params }), home(form, o))).effects).slice(2)))
+  const go = async (params, form) => Object.fromEntries(new URLSearchParams(planHref((await planStep(step('trip_plan', params), home(form))).effects).slice(2)))
   const same = { w: '5', time: '09:00' }
   assert.deepEqual(await go({ time: '15:00' }, stop), { ...same, a: 'TRA-1000', b: 'BUS-TPE-9449', tb: '故宮路口', time: '15:00' })
   assert.deepEqual(await go({ from: '故宮路口', to: '台北' }, stop), { ...same, a: 'BUS-TPE-9449', b: 'TRA-1000', ta: '故宮路口' })
@@ -209,48 +208,79 @@ test('首頁：起訖是站牌、座標、打字的地點時，照畫面上的�
   assert.deepEqual(await go({ from: '選定的位置', to: '花蓮' }, point), { ...same, a: 'GEO-2501360-12146280', b: 'TRA-7000' })
   assert.deepEqual(await go({ from: '故宮路口', to: '花蓮' }, stop), { ...same, a: 'BUS-TPE-9449', b: 'TRA-7000', ta: '故宮路口' })
   assert.deepEqual(await go({ from: '九份', to: '台北' }, { to: '', toText: '九份' }), { ...same, b: 'TRA-1000', ta: '九份' })
-  // 還沒查過、只在表單選好：兩端都說了就查；沒說起點而且用戶選過就用選的
-  assert.deepEqual(await go({ from: '選定的位置', to: '花蓮', time: '15:00' }, point, { searched: false, fromChosen: true }), { ...same, time: '15:00', a: 'GEO-2501360-12146280', b: 'TRA-7000' })
+  // 還沒查過、只在表單選好：兩端都說了就查，選的位置照用
+  assert.deepEqual((await ask('trip_plan', { from: '選定的位置', to: '花蓮', time: '15:00' }, { journeys: [byRail()] }, homeOf(point, { searched: false, fromChosen: true })))[1], [{ ...SOON, time: '15:00', from: 'GEO-2501360-12146280', to: 'TRA-7000' }])
   // 兩端都不是車站、都沒有代碼：不能當成同一站
   assert.deepEqual(await go({ time: '15:00' }, { from: '', fromText: '九份', to: '', toText: '佛光山' }), { ...same, time: '15:00', ta: '九份', tb: '佛光山' })
 })
 
 test('首頁：還沒查過時說改時間、只填表單，填在首頁的表單', async () => {
-  for (const params of [{ time: '15:00', submit: true }, { to: '花蓮', submit: false }]) {
-    const p = await planStep(step('rail_search', params), home({}, { searched: false }))
+  for (const params of [{ time: '15:00' }, { to: '花蓮', submit: false }]) {
+    const p = await planStep(step('trip_plan', params), home({}, { searched: false }))
     assert.deepEqual([planHref(p.effects), p.effects.map((e) => e.type)], ['/', ['railForm', 'route', 'highlight']])
   }
 })
 
 test('首頁：改去地標、從地標出發時列方案，另一端和條件用畫面上的', async () => {
-  const sent = async (method, p, form) => (await ask(method, p, { journeys: [byRail()] }, { home: true, searched: true, form: { ...HOME_FORM, ...form } }))[1][0]
+  const sent = async (p, form) => (await ask('trip_plan', p, { journeys: [byRail()] }, { home: true, searched: true, form: { ...HOME_FORM, ...form } }))[1][0]
   const terms = { week: 5, time: '09:00', by: 'dep', extra: 0 }
   const point = { from: 'GEO-2501360-12146280' }
   const jiufen = { to: '', toText: '九份' }
-  assert.deepEqual(await sent('rail_search', { place: '九份' }, point), { ...point, ...jiufen, ...terms })
+  assert.deepEqual(await sent({ place: '九份' }, point), { ...point, ...jiufen, ...terms })
   // 選好的站牌原樣帶去，不用名稱重新找
   const gugong = { from: 'BUS-TPE-9449', fromText: '故宮路口' }
-  assert.deepEqual(await sent('rail_search', { place: '九份' }, { ...gugong, use: 'bus', max: '1' }), { ...gugong, ...jiufen, ...terms, use: 'bus', max: '1' })
-  assert.deepEqual(await sent('rail_search', { from: '九份' }, { to: 'STOP-TPE1234', toText: '故宮路口' }), { from: '', fromText: '九份', to: 'STOP-TPE1234', toText: '故宮路口', ...terms })
-  assert.deepEqual(await sent('rail_search', { from: '九份', submit: true }, { ...point, to: 'GEO-2504780-12151700' }), { from: '', fromText: '九份', to: 'GEO-2504780-12151700', ...terms })
-  // LLM 照文件用 trip_plan：畫面上的「選定的位置」換回座標
-  assert.deepEqual(await sent('trip_plan', { from: '選定的位置', to: '台中', place: '九份' }, point), { ...SOON, ...point, ...jiufen })
+  assert.deepEqual(await sent({ place: '九份' }, { ...gugong, use: 'bus', max: '1' }), { ...gugong, ...jiufen, ...terms, use: 'bus', max: '1' })
+  assert.deepEqual(await sent({ from: '九份' }, { to: 'STOP-TPE1234', toText: '故宮路口' }), { from: '', fromText: '九份', to: 'STOP-TPE1234', toText: '故宮路口', ...terms })
+  assert.deepEqual(await sent({ from: '九份', submit: true }, { ...point, to: 'GEO-2504780-12151700' }), { from: '', fromText: '九份', to: 'GEO-2504780-12151700', ...terms })
+  // LLM 把沒改的那一端也抄一次：畫面上的「選定的位置」還是座標，時刻也沿用
+  assert.deepEqual(await sent({ from: '選定的位置', to: '台中', place: '九份' }, point), { ...terms, ...point, ...jiufen })
 })
 
 test('回程、重說一次：高鐵站還是高鐵站，不會因為同名換成台鐵', async () => {
-  const on = env({ searched: true, form: { ...FORM, from: 'THSR-1000', to: 'THSR-1040', week: 5, time: '09:00', extra: 1 } })
-  const q = async (p, e = on) => route(await planStep(step('rail_search', { submit: true, ...p }), e)).query
+  const on = { searched: true, form: { ...FORM, from: 'THSR-1000', to: 'THSR-1040', week: 5, time: '09:00', extra: 1 } }
+  const q = async (p, e = on) => route(await planStep(step('trip_plan', p), env(e))).query
   assert.deepEqual(await q({ from: '台中', to: '台北' }), { a: 'THSR-1040', b: 'THSR-1000', w: '5', time: '09:00', noe: '1' })
   assert.deepEqual(await q({ from: '台北', to: '台中', time: '15:00' }), { a: 'THSR-1000', b: 'THSR-1040', w: '5', time: '15:00', noe: '1' })
-  // 說了別的系統、只有一端相同：不是原來那一組
-  assert.equal((await q({ from: '台北', from_system: '台鐵', to: '台中' })).a, 'TRA-1000')
-  const other = { from: '台北', to: '花蓮' }
-  assert.deepEqual(await q(other), { a: 'TRA-1000', b: 'TRA-7000', w: '3', time: '10:05' })
   // 用戶只說了一端，另一端是 LLM 照畫面寫的：沿用畫面上的站、日期與時刻；兩端都說了才是新的查詢
+  const other = { from: '台北', to: '花蓮' }
   const kept = { a: 'THSR-1000', b: 'TRA-7000', w: '5', time: '09:00', noe: '1' }
   for (const text of ['改去花蓮好了', '花蓮に変更して', 'Change it to Hualien']) assert.deepEqual(await q(other, { ...on, text }), kept, text)
   assert.deepEqual(await q({ from: '花蓮', to: '台中' }, { ...on, text: '改從花蓮出發' }), { ...kept, a: 'TRA-7000', b: 'THSR-1040' })
-  for (const text of ['台北到花蓮', '台北から花蓮まで', 'Taipei to Hualien', '从台北到花莲', '타이베이에서 화롄까지']) assert.equal((await q(other, { ...on, text })).time, '10:05', text)
+  const fresh = async (p, text) => (await ask('trip_plan', p, { journeys: [byRail()] }, { ...on, text }))[1][0]
+  assert.deepEqual(await fresh(other), { ...SOON, from: 'TRA-1000', to: 'TRA-7000' })
+  for (const text of ['台北到花蓮', '台北から花蓮まで', 'Taipei to Hualien', '从台北到花莲', '타이베이에서 화롄까지']) assert.equal((await fresh(other, text)).time, '10:05', text)
+})
+
+test('小卡：接著改條件時再列一次，沒說的沿用上次的；起訖都是新的才重來', async () => {
+  const [one] = await ask('trip_plan', { from: '台北', place: '佛光山', to: '左營', to_area: { KHH: 1 }, date: '2026-12-25', time: '09:00', prefer: 'cheapest' }, { journeys: [byRail()], To: { StationUID: 'BUS-KHH-1' } })
+  const planned = one.asked
+  const again = async (p, text, o) => (await ask('trip_plan', p, { journeys: [byRail()] }, { planned, text, ...o }))
+  const base = { week: 5, time: '09:00', by: 'dep', extra: 0, from: 'TRA-1000', to: 'BUS-KHH-1', toText: '佛光山' }
+  const [r, sent] = await again({ time: '15:00' }, '改成下午三點')
+  assert.deepEqual([r.effects, r.cards.length, sent], [[], 1, [{ ...base, time: '15:00' }]])
+  assert.deepEqual([r.asked.prefer, r.asked.time], ['cheapest', '15:00'])
+  // 回程、只換一端、LLM 把沒改的也抄一次
+  assert.deepEqual((await again({ from: '佛光山', to: '台北' }, '那回程呢'))[1], [{ ...base, from: 'BUS-KHH-1', fromText: '佛光山', to: 'TRA-1000', toText: undefined }].map(({ toText, ...x }) => x))
+  assert.deepEqual((await again({ to: '花蓮' }, '改去花蓮'))[1], [{ week: 5, time: '09:00', by: 'dep', extra: 0, from: 'TRA-1000', to: 'TRA-7000' }])
+  assert.deepEqual((await again({ from: '台北', place: '佛光山', to: '左營', only: 'bus' }, '那搭公車呢'))[1], [{ ...base, use: 'bus' }])
+  // 起訖都是這句話新說的：上次的時刻、偏好不留
+  const [fresh, two] = await again({ from: '台中', to: '花蓮' }, '台中到花蓮')
+  assert.deepEqual([two, fresh.asked.prefer], [[{ ...SOON, from: 'TRA-3300', to: 'TRA-7000' }], undefined])
+  // 只要換排序：照新的排序再列一次
+  const [sorted] = (await ask('rail_sort', { by: 'transfers' }, { journeys: [byRail()] }, { planned }))
+  assert.deepEqual([sorted.cards.length, sorted.asked.prefer], [1, 'transfers'])
+  // 小卡之後的那句話改的是小卡，不是畫面上更早查的
+  assert.equal((await again({ time: '15:00' }, '改成下午三點', { searched: true }))[0].cards.length, 1)
+  // 給 LLM 看的條件
+  const zh = (uid) => ({ 'TRA-1000': '台北' })[uid] || ''
+  assert.equal(askedRow(r.asked, zh), '查詢條件：台北 → 佛光山，2026-12-25，15:00，最便宜')
+  assert.equal(askedRow({ from: '@here', to: '台中', time: '18:00', by: 'arr', only: 'bus', no_hsr: true, max_transfers: 1 }, zh), '查詢條件：用戶的位置 → 台中，18:00 前抵達，只搭公車，不搭高鐵，最多轉 1 次')
+})
+
+test('小卡：從用戶的位置出發，接著改條件還是從那裡', async () => {
+  const [one] = await ask('trip_plan', { from: '@here', to: '台中' }, { journeys: [byRail()] })
+  assert.equal(one.asked.from, '@here')
+  assert.equal((await ask('trip_plan', { to: '花蓮' }, { journeys: [byRail()] }, { planned: one.asked, text: '那改去花蓮呢' }))[1][0].from, HERE_CODE)
 })
 
 test('排序：看的是畫面上那個查詢有沒有結果；回首頁開旅程', async () => {
@@ -273,7 +303,11 @@ test('座標：從句子裡讀出來，先寫經度也可以，超出範圍不�
 test('steps：方案、要位置、選項的參數檢查', () => {
   const one = (method, params) => normalizeSteps({ steps: [{ method, params }] })
   assert.deepEqual(one('trip_plan', { from: '@here', to: '台北', lat: 25, time: '9:00', max_transfers: '1' }), [step('trip_plan', { from: '@here', to: '台北', time: '09:00', max_transfers: 1 })])
-  assert.deepEqual(one('trip_plan', { from: '@here', max_transfers: 9 }), [])
+  assert.deepEqual(one('trip_plan', { max_transfers: 9 }), [])
+  assert.deepEqual(one('trip_plan', { time: '15:00' }), [step('trip_plan', { time: '15:00' })])
+  // 縣市的可能性：不認得的代碼、太小的不收，大的在前
+  assert.deepEqual(one('trip_plan', { to: '龍山寺', to_area: { tnn: 0.1, TPE: '0.85', XXX: 1, CHA: 0.01 } }), [step('trip_plan', { to: '龍山寺', to_area: { TPE: 0.85, TNN: 0.1 } })])
+  assert.deepEqual(one('bus_stop', { name: '公館', area: ['TPE'] }), [step('bus_stop', { name: '公館' })])
   assert.deepEqual(one('trip_plan', { from_place: '佛光山', to: '台北', max_transfers: 9 }), [step('trip_plan', { from_place: '佛光山', to: '台北' })])
   assert.deepEqual(one('plans', { from: '@here', to: '台北' }), [])
   assert.deepEqual(one('ask_location', {}), [step('ask_location', {})])
@@ -311,22 +345,25 @@ const SOON = { week: 3, time: '10:05', by: 'dep', extra: 0 }
 
 test('方案：沒有位置先要位置，有位置就不再要', async () => {
   const p = { to: '台中', time: '18:00' }
-  assert.deepEqual((await planStep(step('ask_location', p), env())).ask, { key: 'locate', step: step('trip_plan', p) })
+  assert.deepEqual((await planStep(step('ask_location', p), env())).ask, { key: 'locate', step: step('trip_plan', { ...p, from: '@here' }) })
   assert.equal((await planStep(step('trip_plan', { from: '@here', to: '台中' }), env())).ask.key, 'locate')
   const [r, sent] = await ask('ask_location', p, { journeys: [byRail()] })
   assert.equal(r.ask, undefined)
   assert.deepEqual(sent, [{ ...SOON, from: HERE_CODE, to: 'TRA-3300', time: '18:00' }])
 })
 
-test('方案：條件一次帶齊，只查一次；地標和縣市都帶去', async () => {
-  const [, sent] = await ask('trip_plan', { from: '@here', to: '左營', to_system: '高鐵', place: '佛光山', city: '高雄', date: '2026-12-25', time: '10:00', by: 'arr', prefer: 'transfers', max_transfers: 1 }, { journeys: [byRail()] })
-  assert.deepEqual(sent, [{ from: HERE_CODE, to: '', toText: '佛光山', to_scope: 'KHH', week: 5, time: '10:00', by: 'arr', extra: 0, max: '1' }])
+test('方案：條件一次帶齊，只查一次；地標和縣市的可能性都帶去', async () => {
+  const [, sent] = await ask('trip_plan', { from: '@here', to: '左營', to_system: '高鐵', place: '佛光山', to_area: { KHH: 1 }, date: '2026-12-25', time: '10:00', by: 'arr', prefer: 'transfers', max_transfers: 1 }, { journeys: [byRail()] })
+  assert.deepEqual(sent, [{ from: HERE_CODE, to: '', toText: '佛光山', to_scope: 'KHH:1', week: 5, time: '10:00', by: 'arr', extra: 0, max: '1' }])
 })
 
 test('方案：起點可以是車站或地標；站名找不到時當成地點', async () => {
   const from = async (p) => (await ask('trip_plan', { to: '台北', ...p }, { journeys: [byRail()] }))[1][0]
   assert.deepEqual(await from({ from: '左營' }), { ...SOON, from: 'THSR-1070', to: 'TRA-1000' })
-  assert.deepEqual(await from({ from: '左營', from_place: '佛光山', from_city: '高雄' }), { ...SOON, from: '', fromText: '佛光山', from_scope: 'KHH', to: 'TRA-1000' })
+  assert.deepEqual(await from({ from: '左營', from_place: '佛光山', from_area: { KHH: 0.9, NAN: 0.1 } }), { ...SOON, from: '', fromText: '佛光山', from_scope: 'KHH:0.9,NAN:0.1', to: 'TRA-1000' })
+  // 車站也送名稱：別的縣市有同名的地方；用戶說了系統就用那一站
+  assert.deepEqual(await from({ from: '台中', from_area: { TXG: 1 } }), { ...SOON, from: '', fromText: '台中', from_scope: 'TXG:1', to: 'TRA-1000' })
+  assert.equal((await from({ from: '台中', from_system: '高鐵', from_area: { TXG: 1 } })).from, 'THSR-1040')
   assert.deepEqual(await from({ from: '佛光山' }), { ...SOON, from: '', fromText: '佛光山', to: 'TRA-1000' })
   assert.deepEqual(await from({ from: '左營', to: '神秘洞穴' }), { ...SOON, from: 'THSR-1070', to: '', toText: '神秘洞穴' })
 })
@@ -415,49 +452,40 @@ test('方案：要自己過去十公里以上的不列；附近有站牌時不�
   assert.deepEqual(cards.map((c) => c.open.query.card), ['2'], '第幾筆照查到的算')
 })
 
-test('地標：查軌道時說的是地標就列方案；只說改去哪裡時沿用表單的起站與時刻', async () => {
-  const [r, sent] = await ask('rail_search', { from: '台北', to: '左營', to_system: '高鐵', place: '佛光山', submit: true }, { journeys: [byRail()] })
-  assert.deepEqual([r.cards.length, r.effects], [1, []])
-  assert.deepEqual(sent, [{ ...SOON, from: 'TRA-1000', to: '', toText: '佛光山' }])
+test('地標：接著改去地標時沿用表單的起站與時刻；寫在站名的位置也一樣當成地點查', async () => {
+  const sent = async (p, o) => (await ask('trip_plan', p, { journeys: [byRail()] }, o))[1]
   const form = { ...FORM, week: 5, time: '15:00', by: 'arr', extra: 2 }
-  const [, more] = await ask('rail_search', { place: '佛光山', submit: true }, { journeys: [byRail()] }, { searched: true, form })
-  assert.deepEqual(more, [{ from: 'TRA-1000', to: '', toText: '佛光山', week: 5, time: '15:00', by: 'arr', extra: 2 }])
-})
-
-test('地標：LLM 用 rail_search 卻把地標寫在站名的位置，一樣當成地點查，不說找不到車站', async () => {
-  const sent = async (p, o) => (await ask('rail_search', { submit: true, ...p }, { journeys: [byRail()] }, o))[1]
-  assert.deepEqual(await sent({ from: '台中', to: '九份' }), [{ ...SOON, from: 'TRA-3300', to: '', toText: '九份' }])
-  assert.deepEqual(await sent({ from: '九份', to: '台中', time: '15:00' }), [{ ...SOON, from: '', fromText: '九份', to: 'TRA-3300', time: '15:00' }])
+  const rest = { week: 5, time: '15:00', by: 'arr', extra: 2 }
+  assert.deepEqual(await sent({ place: '佛光山' }, { searched: true, form }), [{ from: 'TRA-1000', to: '', toText: '佛光山', ...rest }])
+  assert.deepEqual(await sent({ to: '九份' }, { searched: true, form }), [{ from: 'TRA-1000', to: '', toText: '九份', ...rest }])
+  assert.deepEqual(await sent({ from: '九份' }, { searched: true, form }), [{ from: '', fromText: '九份', to: 'TRA-7000', ...rest }])
   assert.deepEqual(await sent({ from: '九份', to: '佛光山' }), [{ ...SOON, from: '', fromText: '九份', to: '', toText: '佛光山' }])
-  // 接著問、只換一頭：另一頭和時刻沿用表單
-  const on = { searched: true, form: { ...FORM, from: 'TRA-1000', to: 'TRA-3300', week: 5, time: '15:00', by: 'dep', extra: 0 } }
-  const rest = { week: 5, time: '15:00', by: 'dep', extra: 0 }
-  assert.deepEqual(await sent({ to: '九份' }, on), [{ from: 'TRA-1000', to: '', toText: '九份', ...rest }])
-  assert.deepEqual(await sent({ from: '九份' }, on), [{ from: '', fromText: '九份', to: 'TRA-3300', ...rest }])
-  // 都是車站的照原本的查詢頁，不查方案
-  assert.deepEqual(await sent({ from: '台北', to: '台中' }), [])
   // 真的沒有這個地方
-  assert.deepEqual((await ask('rail_search', { from: '台北', to: '火星', submit: true }, { Reason: 'placeNotFound', Missing: 'to' }))[0].error, { key: 'placeNotFound', name: '火星', km: 10 })
+  assert.deepEqual((await ask('trip_plan', { from: '台北', to: '火星' }, { Reason: 'placeNotFound', Missing: 'to' }))[0].error, { key: 'placeNotFound', name: '火星', km: 10 })
 })
 
-test('地標：只填表單、看一段時段時開旅程，地標直接填進起訖，不必先查', async () => {
-  const [r, none] = await ask('rail_search', { from: '台北', to: '左營', to_system: '高鐵', place: '佛光山', submit: false }, {})
+test('只填表單、看一段時段：直接開旅程；地標看時段時先定下是哪一個地方', async () => {
+  const [r, none] = await ask('trip_plan', { from: '台北', to: '左營', to_system: '高鐵', place: '佛光山', submit: false }, {})
   const v = r.effects.find((e) => e.type === 'railForm').values
   assert.deepEqual([planHref(r.effects), v.from, v.to, v.toText, none, r.cards], ['/', 'TRA-1000', '', '佛光山', [], undefined])
-  const [from] = await ask('rail_search', { from: '九份', to: '台中', submit: false }, {})
+  const [from] = await ask('trip_plan', { from: '九份', to: '台中', submit: false }, {})
   assert.deepEqual([from.effects[0].values.fromText, from.effects[0].values.to], ['九份', 'TRA-3300'])
-  const [w] = await ask('rail_search', { from: '台北', place: '佛光山', mode: 'research', time: '08:00', end: '10:00', submit: true }, {})
-  assert.deepEqual(route(w), { type: 'route', path: '/', query: { a: 'TRA-1000', tb: '佛光山', w: '3', m: 'research', startTime: '08:00', endTime: '10:00' } })
+  const range = { mode: 'research', time: '08:00', end: '10:00' }
+  const query = { w: '3', m: 'research', startTime: '08:00', endTime: '10:00' }
+  const [w, one] = await ask('trip_plan', { from: '台北', place: '佛光山', ...range }, { To: { StationUID: 'BUS-KHH-1' } })
+  assert.deepEqual([route(w), one.length], [{ type: 'route', path: '/', query: { a: 'TRA-1000', b: 'BUS-KHH-1', tb: '佛光山', ...query } }, 1])
+  const [x, zero] = await ask('trip_plan', { from: '台北', to: '台中', ...range, only: 'rail' }, {})
+  assert.deepEqual([route(x).path, route(x).query, zero], ['/', { a: 'TRA-1000', b: 'TRA-3300', ...query, use: 'rail' }, []])
 })
 
 test('沒說起點：先問能不能用目前的位置，不拿表單的預設站去查', async () => {
   const never = { position: null, trips: async () => assert.fail('不該查') }
-  const wants = async (params, o = {}) => (await planStep(step('rail_search', params), env({ ...never, ...o }))).ask
-  assert.deepEqual(await wants({ to: '台中', time: '09:00', submit: true }), { key: 'locate', step: step('trip_plan', { to: '台中', time: '09:00' }) })
+  const wants = async (params, o = {}) => (await planStep(step('trip_plan', params), env({ ...never, ...o }))).ask
+  assert.deepEqual(await wants({ to: '台中', time: '09:00' }), { key: 'locate', step: step('trip_plan', { to: '台中', time: '09:00', from: '@here' }) })
   assert.equal((await wants({ place: '佛光山' })).step.method, 'trip_plan')
   // 起站是用戶在表單選過的就用那一站
   const data = { journeys: [byRail()] }
-  assert.deepEqual((await ask('rail_search', { place: '佛光山' }, data, { position: null, fromChosen: true }))[1], [{ ...SOON, from: FORM.from, to: '', toText: '佛光山' }])
+  assert.deepEqual((await ask('trip_plan', { place: '佛光山' }, data, { position: null, fromChosen: true }))[1], [{ ...SOON, from: FORM.from, to: '', toText: '佛光山' }])
   // 只要填表單：照填，不必有起點
   assert.equal(await wants({ to: '台中', submit: false }), undefined)
   assert.equal(await wants({ place: '佛光山', submit: false }), undefined)
@@ -497,7 +525,7 @@ test('方案查詢失敗時不自動重打，其他查詢照舊重試', async ()
 
 test('舊版網頁存的位置按鈕：換成現在的指令，看不懂的不留', () => {
   assert.deepEqual(savedStep({ method: 'old_name', params: { from: '@here', to: '台中', evil: 1 } }), step('trip_plan', { from: '@here', to: '台中' }))
-  assert.deepEqual(savedStep(step('rail_search', { to: '台中' })), step('rail_search', { to: '台中' }))
+  assert.deepEqual(savedStep(step('rail_search', { from: '台北', to: '台中', submit: true })), step('trip_plan', { from: '台北', to: '台中', submit: true }))
   assert.deepEqual([savedStep({ method: 'old_name', params: {} }), savedStep(null), savedStep('x')], [null, null, null])
 })
 

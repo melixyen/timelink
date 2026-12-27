@@ -104,9 +104,9 @@ function stop($distance, $lat = 25.0134, $lon = 121.4628)
 {
     return ['Scope' => 'NWT', 'StationID' => '1', 'StationName' => ['Zh_tw' => '板橋公車站'], 'Position' => ['Lat' => $lat, 'Lon' => $lon], 'Distance' => $distance];
 }
-function group($name, $lat, $lon, $stops = 1, $match = 'exact', $scope = 'KHH')
+function group($name, $lat, $lon, $stops = 1, $city = 'KHH')
 {
-    return ['Scope' => $scope, 'City' => $scope, 'StationName' => ['Zh_tw' => $name], 'Position' => ['Lat' => $lat, 'Lon' => $lon], 'StopUIDs' => array_fill(0, $stops, 'x'), 'Match' => $match];
+    return ['City' => $city, 'StationName' => ['Zh_tw' => $name], 'Position' => ['Lat' => $lat, 'Lon' => $lon], 'Size' => $stops];
 }
 const HERE = [25.0136, 121.4628];
 const TEMPLE = [22.7573, 120.4455];
@@ -241,12 +241,12 @@ same('地標：查不到位置時標明車站是推測的', plan(['to' => at('TR
 same('地標：就在站名裡的不算推測', plan(['to' => at('TRA-1000', '台北車站')], $none)['Destination']['Guess'], false);
 $d = plan(['to' => at(null, '神秘洞穴')], $none);
 same('地標：連車站都沒有就說找不到，並說是哪一端', [$d['Reason'], $d['Missing']], ['placeNotFound', 'to']);
-$feng = [group('逢甲橋', 24.17848, 120.73715, 2, 'prefix', 'TXG'), group('逢甲大學(福星路)', 24.17934, 120.64513, 3, 'prefix', 'TXG'), group('逢甲大學(逢甲路)', 24.17878, 120.64414, 1, 'prefix', 'TXG')];
+$feng = [group('逢甲橋', 24.17848, 120.73715, 2, 'TXG'), group('逢甲大學(福星路)', 24.17934, 120.64513, 3, 'TXG'), group('逢甲大學(逢甲路)', 24.17878, 120.64414, 1, 'TXG')];
 $d = plan(['to' => at('TMRT-G7', '逢甲夜市')], env(['stations' => stations(array_merge([st('TMRT-G7', '文華高中', 24.172, 120.6595), st('TMRT-G3', '舊社', 24.182, 120.708)], $NEAR)),
     'stops' => function ($q) use ($feng) { return $q === '逢甲' ? $feng : []; }, 'journeys' => $give([trip('09:20', '11:28', 700)])]));
 same('地標：名字相近的站牌散在各處時，挑站牌最多的那一帶', $goalOf($d), 'TMRT-G7');
-$two = function () { return [group('中正公園', 25.13, 121.74, 9, 'exact', 'KEE'), group('中正公園', 22.63, 120.30, 1, 'exact', 'KHH')]; };
-same('地標：同名時依縣市挑', round(plan(['to' => at(null, '中正公園', null, ['KHH'])], env(['stops' => $two]))['Destination']['Position']['Lat'], 2), 22.63);
+$two = function () { return [group('中正公園', 25.13, 121.74, 9, 'KEE'), group('中正公園', 22.63, 120.30, 1, 'KHH')]; };
+same('地標：同名時依縣市挑', round(plan(['to' => at(null, '中正公園', null, ['KHH' => 1.0])], env(['stops' => $two]))['Destination']['Position']['Lat'], 2), 22.63);
 
 // 最近的車站沒有公車、高鐵站有直達公車（佛光山）
 $temple = ['stations' => stations(array_merge($NEAR, $FAR, [$ZUOYING])), 'busPlan' => function ($a, $b) { return $a[0] === 22.6874 ? [busTrip(110, 0)] : []; }] + $land;
@@ -546,7 +546,7 @@ foreach ([
     '正確的' => ['', [200, null, null]], '時刻 now、first、last' => ['&time=last&date=2026-12-25&by=arr&only=hsr&prefer=cheapest&max_transfers=0', [200, null, null]],
     '時刻格式' => ['&time=25:00', [400, 40020, 'time']], '日期不存在' => ['&date=2026-02-30', [400, 40020, 'date']], 'by' => ['&by=x', [400, 40020, 'by']], 'only' => ['&only=ship', [400, 40020, 'only']],
     'prefer' => ['&prefer=x', [400, 40020, 'prefer']], '轉乘次數' => ['&max_transfers=99', [400, 40020, 'max_transfers']], '只搭高鐵又不搭高鐵' => ['&only=hsr&no_hsr=1', [400, 40020, 'no_hsr']],
-    '縣市代碼' => ['&to_scope=ZZZ', [400, 40020, 'to_scope']], '座標和地點只能給一種' => ['&from_place=x', [400, 40020, 'from_place']], '座標超出範圍' => ['&from_lat=95', [400, 40020, 'from_lat']],
+    '縣市代碼' => ['&to_scope=ZZZ', [400, 40020, 'to_scope']], '縣市的可能性' => ['&to_scope=TPE:1.5', [400, 40020, 'to_scope']], '座標和地點只能給一種' => ['&from_place=x', [400, 40020, 'from_place']], '座標超出範圍' => ['&from_lat=95', [400, 40020, 'from_lat']],
     '座標少一半' => ['&from_lon=', [400, 40020, 'from_lon']], '地點名稱太長' => ['&to_place=' . str_repeat('a', (int) APP_PLAN_NAME_MAX + 1), [400, 40020, 'to_place']],
 ] as $what => $x) {
     same('參數：' . $what, array_slice($http($ends . $x[0]), 0, 3), $x[1]);

@@ -70,10 +70,13 @@ export function sortRoutes(list) {
 }
 /** 站牌在哪個縣市（所在地，不是主管的縣市：新北市的站牌有很多是台北市登記的）；公路客運自成一類，排在本島最後 */
 const stopGeo = (g) => geoIndex(g.Scope === 'THB' ? 'THB' : g.City || g.Scope)
-/** 站名搜尋的結果是站位（範圍＋StationID）：完全相符 → 開頭 → 包含；同級依所在地的地理序、站名，同名的站牌多的在前 */
-export function sortStopGroups(list) {
+/** 站名搜尋的結果是站位（範圍＋StationID）：first 的縣市依序在最前面，再來完全相符 → 開頭 → 包含；同級依所在地的地理序、站名，同名的站牌多的在前 */
+export function sortStopGroups(list, first = '') {
+  const cities = first ? first.split(',') : []
+  const near = (g) => (cities.includes(g.City || g.Scope) ? cities.indexOf(g.City || g.Scope) : cities.length)
   return [...list].sort(
     (a, b) =>
+      near(a) - near(b) ||
       matchRank(a.Match) - matchRank(b.Match) ||
       stopGeo(a) - stopGeo(b) ||
       (a.StationName?.Zh_tw || '').length - (b.StationName?.Zh_tw || '').length ||
@@ -179,7 +182,7 @@ export const useBusStore = defineStore('bus', () => {
   }
 
   const routeSearch = makeCache((q) => api.busRouteSearch(q, 100))
-  const stopSearch = makeCache((q) => api.busStopSearch(q, 100).then((res) => noteCities(res, res?.data?.Groups)))
+  const stopSearch = makeCache((q, first) => api.busStopSearch(q, 100, first).then((res) => noteCities(res, res?.data?.Groups)))
   const routeDetail = makeCache((uid) => api.busRouteDetail(uid))
   // 路線班表：不帶日期一次拿整條路線（各子路線、去回程），前端依日期篩選（utils/busTimetable.js）
   const routeTimetable = makeCache((uid) => api.busRouteTimetable({ route: uid }), 20)
@@ -208,8 +211,9 @@ export const useBusStore = defineStore('bus', () => {
     getOdPlan: (key, params) => odPlan.get(key, params),
     peekOdPlan: (key) => odPlan.peek(key),
     searchRoutes: (q) => routeSearch.get(q, q),
-    searchStops: (q) => stopSearch.get(q, q),
-    peekSearch: (mode, q) => (mode === 'stop' ? stopSearch : routeSearch).peek(q),
+    /** first：先列哪些縣市的（代碼，逗號分隔） */
+    searchStops: (q, first = '') => stopSearch.get(`${q}|${first}`, q, first),
+    peekSearch: (mode, q, first = '') => (mode === 'stop' ? stopSearch.peek(`${q}|${first}`) : routeSearch.peek(q)),
     getRoute: (uid) => routeDetail.get(uid, uid),
     peekRoute: (uid) => routeDetail.peek(uid),
     getTimetable: (uid) => routeTimetable.get(uid, uid),

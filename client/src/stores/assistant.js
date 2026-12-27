@@ -1,9 +1,9 @@
-import { computed, nextTick, ref, shallowRef } from 'vue'
+import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { api } from '@/api/txapi'
 import { createAiClient } from '@/ai/client'
 import { normalizeSteps, savedStep } from '@/ai/steps'
-import { planHref, planStep } from '@/ai/plan'
+import { askedRow, planHref, planStep } from '@/ai/plan'
 import { buildState } from '@/ai/state'
 import { formatPosition, nameOf, positionInText } from '@/ai/resolve'
 import { cardText, cardView, distanceText } from '@/ai/cards'
@@ -62,7 +62,7 @@ export const useAssistantStore = defineStore('assistant', () => {
   const trip = useTripSearchStore()
   /** 用戶說「改成下午三點」時改的是哪一個查詢：首頁的旅程、軌道運輸各有自己的；在別的頁面時是最後看的那一個 */
   const queryOf = (name) => ({ home: trip, search })[name]
-  let last = search
+  let last = trip
   router.afterEach((to, from) => {
     last = queryOf(from.name) || last
   })
@@ -147,8 +147,26 @@ export const useAssistantStore = defineStore('assistant', () => {
     }
     return null
   }
-  /** 剛列出的方案卡片，給 LLM 回答「哪個便宜」用；之後又聊了別的就不帶 */
-  const recentPlans = () => (messages.value.slice(-4).reverse().find((m) => m.cards?.length)?.cards || []).map((c, i) => `${i + 1}. ${c.zh}`)
+  /** 最近列出方案卡片的那一則（n：往前看幾則） */
+  const cardsIn = (n) => messages.value.slice(-n).reverse().find((m) => m.cards?.length)
+  /**
+   * 剛列出卡片的那次查詢的條件，用戶接著說「改成下午三點」時改它。
+   * 之後點開了卡片、或在網頁上查了別的，要改的就是網頁上那個查詢，這裡拿掉
+   */
+  const planned = () => cardsIn(historyMax())?.asked || null
+  function dropPlanned() {
+    if (!messages.value.some((m) => m.asked)) return
+    for (const m of messages.value) delete m.asked
+    save()
+  }
+  watch([() => trip.asked, () => search.asked], dropPlanned)
+  const historyMax = () => Number(info.value?.HistoryMax) || 8
+  /** 給 LLM 看的方案卡片：還能接著改的附上查詢條件；只是用來回答「哪個便宜」的，又聊了別的就不帶 */
+  function recentPlans() {
+    const asked = planned()
+    const rows = (cardsIn(asked ? historyMax() : 4)?.cards || []).map((c, i) => `${i + 1}. ${c.zh}`)
+    return asked ? [askedRow(asked, stationZh), ...rows] : rows
+  }
 
   // ---------------------------------------------------------------- 目前的畫面
 
@@ -215,6 +233,7 @@ export const useAssistantStore = defineStore('assistant', () => {
     form,
     home: at === trip,
     searched: at.searched,
+    planned: planned(),
     fromChosen: chosenOf(form).from,
     hasBus: hasTransport('bus'),
     maxRange: config.maxRangeMinutes,
@@ -224,7 +243,7 @@ export const useAssistantStore = defineStore('assistant', () => {
     },
     stationSearch: async (q) => (await api.stationSearch(q, 5)).data?.stations || [],
     busRoutes: async (q) => sortRoutes((await bus.searchRoutes(q))?.Routes || []),
-    busStops: async (q) => sortStopGroups((await bus.searchStops(q))?.Groups || []),
+    busStops: async (q, first) => sortStopGroups((await bus.searchStops(q, first))?.Groups || [], first),
     busRoute: (uid) => bus.getRoute(uid),
     routeUid: router.currentRoute.value.params.kind === 'route' ? String(router.currentRoute.value.params.id || '').toUpperCase() : '',
     position: lastPosition(),
@@ -251,7 +270,6 @@ export const useAssistantStore = defineStore('assistant', () => {
     for (const e of effects) {
       if (now.stopped) return
       if (e.type === 'railForm') Object.assign(at.form, e.values)
-      else if (e.type === 'busLabel') bus.odLabels[e.spec] = e.label ? busName(e.label) : t('bus.od.here')
       else if (e.type === 'route') {
         const old = router.currentRoute.value
         before = at.journeys
@@ -295,22 +313,24 @@ export const useAssistantStore = defineStore('assistant', () => {
     return { label: `${bus.scopeLabel(r.Scope)} ${busName(r.RouteName)}`, detail: ends, open: c.open }
   }
 
-  /** 方案卡片。查到的結果先交給旅程，點卡片過去時不必再查一次 */
-  async function cardsOf({ cards, found }) {
+  /** 查好的結果先交給旅程，打開同一個查詢時不必再查一次；從用戶的位置出發時，旅程的起點寫「目前位置」 */
+  function keep({ values, res, here }) {
+    trip.remember(values, res)
+    if (here) setHere(here.lat, here.lon)
+  }
+  async function cardsOf(cards) {
     await Promise.all([usePublicInfoStore().ensureLoaded(), usePublicLineStore().ensureLoaded()]).catch(() => {})
-    trip.remember(found.values, found.res)
-    // 從用戶的位置出發：旅程的起點寫「目前位置」
-    if (found.here) setHere(found.here.lat, found.here.lon)
     return cards.map((c) => ({ ...cardView(c), zh: cardText(c), open: c.open }))
   }
 
   /** 執行 steps，回傳要顯示在聊天室的內容；中途按了停止就不再往下做 */
   async function runSteps(steps, reply, input, now) {
-    const out = { text: reply, done: [], choices: [], href: '', options: [], cards: [], notes: [], ask: null }
+    const out = { text: reply, done: [], choices: [], href: '', options: [], cards: [], asked: null, notes: [], ask: null }
     let failed = ''
     for (const step of steps) {
       const plan = await planStep(step, env(input, now))
       if (now.stopped) break
+      if (plan.found) keep(plan.found)
       if (plan.effects.length) {
         await perform(plan.effects, now)
         if (now.stopped) break
@@ -327,7 +347,8 @@ export const useAssistantStore = defineStore('assistant', () => {
       if (plan.note) out.notes.push(t('ai.plan.guess', { place: plan.note.place, name: stationStore.stationName(plan.note.station.StationUID) }))
       if (plan.options) out.options = plan.options
       if (plan.cards) {
-        out.cards = await cardsOf(plan)
+        out.cards = await cardsOf(plan.cards)
+        out.asked = plan.asked
         if (plan.near?.Meters) out.notes.push(t(`ai.plan.near.${plan.near.Kind}`, { name: nameOfNear(plan.near), dist: distanceText(plan.near.Meters) }))
         if (plan.partial) out.notes.push(t('ai.plan.partial'))
       }
@@ -371,7 +392,7 @@ export const useAssistantStore = defineStore('assistant', () => {
   async function exchange({ text, auto, then }, now) {
     const history = messages.value
       .filter((m) => m.role !== 'error' && !m.stopped)
-      .slice(-(Number(info.value.HistoryMax) || 8))
+      .slice(-historyMax())
       .map((m) => ({ role: m.role, text: m.text }))
     add({ role: 'user', text, again: { auto, then } })
     now.id = messages.value.at(-1).id
@@ -381,7 +402,7 @@ export const useAssistantStore = defineStore('assistant', () => {
       let steps = normalizeSteps(res.data)
       // 用戶已經給了位置，LLM 這次卻沒有要查：照剛才那個指令做，不讓用戶白按
       const p = then?.params
-      if ((p?.to || p?.place) && !steps.some((s) => ['trip_plan', 'rail_search', 'bus_od'].includes(s.method))) steps = [then]
+      if ((p?.to || p?.place) && !steps.some((s) => s.method === 'trip_plan')) steps = [then]
       return await act({ steps, reply: res.reply, text }, now)
     } catch (e) {
       if (!now.stopped) add({ role: 'error', text: apiErrorText(e), retry: text, again: { auto, then } })
@@ -394,7 +415,7 @@ export const useAssistantStore = defineStore('assistant', () => {
     try {
       const out = await runSteps(redo.steps, redo.reply, redo.text, now)
       if (now.stopped) return false
-      add({ role: 'assistant', text: out.text || t('ai.empty'), done: out.done, choices: out.choices, options: out.options, cards: out.cards, notes: out.notes, ask: out.ask })
+      add({ role: 'assistant', text: out.text || t('ai.empty'), done: out.done, choices: out.choices, options: out.options, cards: out.cards, asked: out.asked, notes: out.notes, ask: out.ask })
       return true
     } catch (e) {
       if (!now.stopped) add({ role: 'error', text: apiErrorText(e), retry: redo.text, redo })
@@ -467,7 +488,10 @@ export const useAssistantStore = defineStore('assistant', () => {
   async function go(target) {
     acted.value = { n: acted.value.n + 1, stay: false }
     // 方案卡片寫的是查到的第幾筆：畫面上正好是同一個查詢、又切過排序或收起路徑時，先還原順序才對得上
-    if (target.query?.card) Object.assign(trip, { quickSort: '', hiddenRoutes: new Set() })
+    if (target.query?.card) {
+      Object.assign(trip, { quickSort: '', hiddenRoutes: new Set() })
+      dropPlanned()
+    }
     // 已經在那個網址（再按一次同一張卡片）：拿掉 card 再打開，才會捲回那個方案
     const at = router.currentRoute.value
     if (target.query?.card && router.resolve(target).fullPath === at.fullPath) await router.replace({ path: at.path, query: { ...at.query, card: undefined } })

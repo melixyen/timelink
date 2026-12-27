@@ -426,7 +426,7 @@ GET https://{$host}/txapi/public_bus_route/list?scope=KEE                       
 GET https://{$host}/txapi/public_bus_route/search?q=藍38&scope=NWT&limit={$busLimitDef}             路線名搜尋
 GET https://{$host}/txapi/public_bus_route/detail?route=TPE16111                         子路線、各站、首末班、票價說明、即時 API 網址
 GET https://{$host}/txapi/public_bus_route/timetable?route=TPE16111&direction=1&date=2026-12-21&stop=TPE15325   班表與班距
-GET https://{$host}/txapi/public_bus_stop/search?q=市政府&scope=TPE                       站名搜尋（以站位為單位：同範圍同 StationID 的站牌一組）
+GET https://{$host}/txapi/public_bus_stop/search?q=市政府&scope=TPE                       站名搜尋（以站位為單位：同範圍同 StationID 的站牌一組；first=TPE,NWT 這些縣市的排最前面，不排除其他的）
 GET https://{$host}/txapi/public_bus_stop/detail?stop=TPE15325                           站牌與經過的路線（stop 可多個）
 GET https://{$host}/txapi/public_bus_stop/station?stop=TPE15325                          站位合併：同範圍同 StationID 的所有站牌與經過路線（或 station=<StationID>&scope=TPE）
 GET https://{$host}/txapi/public_bus_stop/nearby?lat=25.0478&lon=121.5170&radius={$busRadiusDef}       附近站位（由近到遠）
@@ -525,15 +525,15 @@ GET https://{$host}/txapi/app_trip/trips?from=THSR-1040&to=BUS-TPE-2219&use=bus&
 | 參數 | 說明 |
 | --- | --- |
 | `from`、`to` | 代碼：車站 `TRA-1000`、站牌 `STOP-<StopUID>`、站位 `BUS-<縣市>-<StationID>`（同一個地方登記成好幾個站位時接著寫，例如 `BUS-TPE-1793-NWT-50041`，全部算進去；同名、在其中任何一個 100 m 內的本來就會算到，不必寫）、座標 `GEO-<緯度>-<經度>`（乘以十萬的整數，可再接 `-<半徑公尺>`） |
-| `from_text`、`to_text` | 沒有代碼時用文字找：先找名稱相同的車站，再用站牌資料找地點。有代碼時是顯示用的名稱 |
-| `from_scope`、`to_scope` | 文字的地點在哪些縣市（同 `public_bus_stop` 的 scope，逗號分隔）：先在這些縣市的站牌資料裡找，找不到才找名稱相同的車站 |
+| `from_text`、`to_text` | 沒有代碼時用文字找：同名的車站、站牌一起比，起點和終點一起挑（在同一個生活圈的優先，再看遠近、有沒有車站、站牌多不多；分數在 `APP_PLACE_*`）。有代碼時是顯示用的名稱 |
+| `from_scope`、`to_scope` | 文字的地點在哪個縣市（代碼同 `public_bus_stop` 的 scope，逗號分隔）。不確定時接每個縣市的可能性 0～1（`KHH:0.8,TNN:0.2`；沒寫是 1）：可能性高的優先，不會排除別的縣市。說的縣市沒有、找到的又離另一端很遠時，當成找不到（`Missing`） |
 | `use` | `rail`、`bus`，逗號分隔；沒給是全部 |
 | `week` 或 `date`；`search_time`，或 `start`、`end`；`by`、`sort`、`extra`、`limit`、`max_transfers` | 同 `journeys` |
 | `r` | 車站、座標附近多少公尺內的站牌都算；座標附近都沒有時用最近的站牌（10 公里內，`APP_NEAREST_MAX_METERS`），過去那一段算進整趟 |
 | `routes` | 只查這幾條路由（逗號分隔，可以有公車段；頭尾要和 `from`、`to` 相同），要和 `start`、`end` 一起給 |
 
 - `data.From`、`data.To` 是實際用的起訖（`StationUID` 是上面的代碼，好幾個站位時是第一個；公車站牌另有 `City`，站牌所在的縣市，和代碼裡主管的縣市可能不同；座標另有 `StopMeters`，離最近的站牌幾公尺，沒有時是 null）。沒有方案時 `Reason` 是 `noPlan`、`nearDest`（起訖太近）或 `placeNotFound`（`Missing` 是哪一端）；`Incomplete` 是查不成的資料
-- 起訖不是車站時，除了最近的車站，也試附近幾個有直達公車、班次多的車站（`APP_TRIPS_STATIONS`、`APP_TRIPS_STATIONS_KM`）
+- 起訖不是車站時，除了最近的車站，也試附近幾個有直達公車、班次多的車站（`APP_TRIPS_STATIONS`、`APP_TRIPS_STATIONS_KM`）。走路去搭的那班車中途會停走路更近的站時，改在那一站上車；下車也一樣
 - 查一個時刻、那個營運日已經沒有方案時列隔天首班起（以抵達為準時是前一天末班以前），`meta` 帶 `base`、`base_time`、`base_week`，同 `journeys`
 - 方案的 `Kind`：`rail` 只有鐵路（兩端都是車站時就是 `journeys` 的結果）、`mixed` 鐵路接公車或步行、`bus` 只有公車
 - 公車段是 `Type` 為 `ride`、`Mode` 為 `bus` 的段：`LineUID` 是路由字串的寫法，`From`、`To` 的 `StationUID` 是 `STOP-…`，其他欄位同 `public_bus_od/plan`。時刻照班表推估（`DepartureSource`、`ArrivalSource` 是 `estimate`）
@@ -550,7 +550,7 @@ GET https://{$host}/txapi/app_trip/plan?from=TRA-1000&to=THSR-1070&to_place=佛�
 | 參數 | 說明 |
 | --- | --- |
 | `from`、`to` | StationUID。和 `*_place` 一起給時是「你認為離地標最近的車站」，後端用座標核對，太遠就換掉 |
-| `from_place`、`to_place` | 地標名稱（景點、醫院、學校…），用站牌資料找座標；`from_scope`、`to_scope` 是縣市代碼（逗號分隔），同名時優先 |
+| `from_place`、`to_place` | 地標名稱（景點、醫院、學校…），用站牌資料找座標；`from_scope`、`to_scope` 是縣市代碼（寫法同 `app_trip/trips`），同名時優先。兩端都是地標時一起挑 |
 | `from_lat`＋`from_lon`、`to_lat`＋`to_lon` | 座標。每一端至少要給車站、地標、座標其中一種 |
 | `date` 或 `week`、`time`、`by` | `time` 是 `HH:MM`、`now`、`first`（首班車）、`last`（末班車）；沒給就是現在出發，指定了別的日子時是 08:00。`by=arr` 是幾點前要到 |
 | `only` | `rail` 只要鐵路捷運、`bus` 只要公車、`hsr` 只搭高鐵；沒給都列 |
