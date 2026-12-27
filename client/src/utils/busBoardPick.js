@@ -54,10 +54,9 @@ export function nearestStops(stops, lat, lon, n = 3) {
  * 站名篩選：中文名、英文名、目前語系顯示的名稱任一個含有關鍵字就留下（空字串＝全部）。不能上車的站也列出（畫面上停用），
  * 讓使用者看得到為什麼選不了
  * @param {(s: object) => string} [shown] 目前語系顯示的站名
- * @param {(stops: object[], i: number) => boolean} [can] 哪些站選得了（ok），預設是能上車的
  * @returns {Array<{ index: number, stop: object, ok: boolean }>}
  */
-export function filterStops(stops, query, shown, can = canBoard) {
+export function filterStops(stops, query, shown) {
   const q = normName(query)
   const out = []
   ;(stops || []).forEach((s, i) => {
@@ -65,7 +64,7 @@ export function filterStops(stops, query, shown, can = canBoard) {
       const names = [s.StopName?.Zh_tw, s.StopName?.En, shown ? shown(s) : ''].map(normName)
       if (!names.some((x) => x && x.includes(q))) return
     }
-    out.push({ index: i, stop: s, ok: can(stops, i) })
+    out.push({ index: i, stop: s, ok: canBoard(stops, i) })
   })
   return out
 }

@@ -21,7 +21,7 @@ const props = defineProps({
   /** 目前選定的車站：打開時就標示出來 */
   selected: { type: String, default: '' },
   /**
-   * 圖要停在哪裡：{ uids, card }，uids 是一站、或一條線的車站；card＝順便打開那一站的小卡。
+   * 圖要停在哪裡：{ uids }，一站、或一條線的車站。
    * 每給一個新的就移過去；沒給（或圖上沒有）就從第一個生活圈開始
    */
   focus: { type: Object, default: null },
@@ -163,11 +163,7 @@ function goTo(smooth) {
   const uids = here.length ? here : all
   const uid = uids[(uids.length - 1) >> 1]
   if (!uid) return
-  moveTo(map.locate(uid), uid, smooth && !props.focus.card)
-  if (!props.focus.card) return
-  picked.value = uid
-  map.select(uid)
-  openCard(window.canvasTaiwanRailwayMap.ring(uid), uid)
+  moveTo(map.locate(uid), uid, smooth)
 }
 watch(() => props.focus, () => goTo(true))
 
@@ -275,8 +271,6 @@ onMounted(openMap)
 onBeforeUnmount(destroyMap)
 
 /** 這一站圖上有沒有（圖還沒載入時當作沒有） */
-defineExpose({ has: (uid) => !!map && onMap([uid]).length > 0 })
-
 // ---------------------------------------------------------------- 選站小卡
 
 const wrapEl = ref(null)

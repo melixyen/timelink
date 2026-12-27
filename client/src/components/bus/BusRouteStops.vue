@@ -9,7 +9,7 @@ import { useI18n } from 'vue-i18n'
 import { useBusSaved } from '@/composables/useBusSaved'
 import { busAltName, busName, useBusStore } from '@/stores/bus'
 import { apiErrorText } from '@/utils/apiError'
-import { canAlight, canBoard, filterStops } from '@/utils/busBoardPick'
+import { canAlight, canBoard } from '@/utils/busBoardPick'
 import { routeDirs, subKey, subLabel } from '@/utils/busDirs'
 
 const props = defineProps({
@@ -19,8 +19,6 @@ const props = defineProps({
   side: { type: String, default: 'from' },
   /** 標示出來的站牌（StopUID） */
   current: { type: String, default: '' },
-  /** 篩選站名 */
-  keyword: { type: String, default: '' },
   both: { type: Boolean, default: false },
 })
 /** 看哪個方向（Direction）；null＝有標示站牌的那一個，都沒有就是第一個 */
@@ -60,7 +58,8 @@ const at = computed(() => dirs.value.find((g) => g.dir === dir.value) || dirs.va
 const cols = computed(() =>
   (props.both ? dirs.value : dirs.value.filter((g) => g === at.value)).map((g) => {
     const sub = subOf(g)
-    return { ...g, sub, stops: filterStops(sub.Stops, props.keyword, (s) => busName(s.StopName), props.side === 'to' ? canAlight : canBoard) }
+    const can = props.side === 'to' ? canAlight : canBoard
+    return { ...g, sub, stops: sub.Stops.map((stop, index) => ({ index, stop, ok: can(sub.Stops, index) })) }
   }),
 )
 const toward = (s) => t('bus.toward', { name: busName(s.Stops[s.Stops.length - 1]?.StopName) })
@@ -75,7 +74,7 @@ async function settle() {
     box.scrollTop = row ? row.offsetTop - box.offsetTop - (box.clientHeight - row.offsetHeight) / 2 : 0
   }
 }
-watch(() => [detail.value, at.value?.dir, subs.value, props.keyword, props.both], settle, { immediate: true })
+watch(() => [detail.value, at.value?.dir, subs.value, props.both], settle, { immediate: true })
 </script>
 
 <template>
@@ -100,7 +99,6 @@ watch(() => [detail.value, at.value?.dir, subs.value, props.keyword, props.both]
           <button v-for="s in g.list" :key="subKey(s)" type="button" role="radio" :aria-checked="s === g.sub ? 'true' : 'false'" :class="{ 'is-on': s === g.sub }" @click="subs = { ...subs, [g.dir]: subKey(s) }">{{ labelOf(s, g) }}</button>
         </div>
         <div ref="lists" class="option-list">
-          <p v-if="!g.stops.length" class="bus-msg">{{ t('bus.noResult', { q: keyword.trim() }) }}</p>
           <button v-for="x in g.stops" :key="x.index" type="button" class="option" :class="{ active: x.stop.StopUID === current }" :disabled="!x.ok" @click="emit('choose', x.stop, g.dir)">
             <span class="seq">{{ x.index + 1 }}</span>
             <span class="brs__name">

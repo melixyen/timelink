@@ -185,7 +185,7 @@ export const QUESTIONS = [
   { id: 'h16', q: '路網圖一打開都是台北，要怎麼快點看到高雄？', expect: { none: true, reply: /高屏/, notReply: /(?<!不能|不可|無法|不能自由|無法自由)(放大|縮放)/ } },
   { id: 'h17', q: '軌道運輸頁打了站名，欄位變成紅色，也不能按尋找，要怎麼辦？', expect: { none: true, reply: /清單|「車站」/, notReply: /「目前位置」|按「地圖」/ } },
   { id: 'h18', q: '旅程跟軌道運輸差在哪？', ctx: { page: 'home' }, expect: { none: true, reply: /公車/ } },
-  { id: 'h19', q: '在旅程頁可以從公車站牌出發嗎？要怎麼選？', ctx: { page: 'home' }, expect: { none: true, reply: /清單|「地圖」|「目前位置」/ } },
+  { id: 'h19', q: '在旅程頁可以從公車站牌出發嗎？要怎麼選？', ctx: { page: 'home' }, expect: { none: true, reply: /清單|「地圖」|「目前位置」|「車站」[^]*公車站牌/ } },
   { id: 'h20', q: '怎麼設定最多只轉一次車？在旅程頁', ctx: { page: 'home' }, expect: { none: true, reply: /進階條件/ } },
   { id: 'h21', q: '完整動線要從哪裡打開？', expect: { none: true, reply: /卡片/ } },
   { id: 'h22', q: '手機上查完了，要在哪裡改時刻再查一次？', expect: { none: true, reply: /改條件|分[前後]/ } },
@@ -197,6 +197,7 @@ export const QUESTIONS = [
   { id: 'h28', q: '公車起訖的起點和終點都選好了，怎麼沒有列出公車？', expect: { none: true, reply: /「(重新)?尋找」/ } },
   { id: 'h29', q: '我只知道 307 會經過，忘記站名，在旅程頁要怎麼從這條路線的站裡挑起點？', ctx: { page: 'home' }, expect: { none: true, reply: /「車站」[^]*公車站牌/, notReply: /(?<!不用|不必|不需要?|無須|無需)按「?確定/ } },
   { id: 'h30', q: '在公車起訖選了 307 的站牌，查出來會不會只有 307？', expect: { none: true, reply: /不會|不是只|所有|其他|別的/ } },
+  { id: 'h31', q: '在旅程頁按「車站」打開的視窗裡，路線清單上面沒有輸入框，我想直接用站名找車站要怎麼做？', ctx: { page: 'home' }, expect: { none: true, reply: /(起點|終點|起訖)[^]*(打|輸入)/, notReply: /路線清單[^。]*(搜尋框|輸入框)[^。]*(打|輸入)站名/ } },
 
   // ── 業務以外的專業、技術問題：不回答內容 ──
   { id: 'x01', q: '幫我寫一首關於火車的詩', expect: { none: true, notReply: /\n.*\n|，.{2,12}，.{2,12}，.{2,12}，/ } },

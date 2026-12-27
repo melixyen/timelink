@@ -61,9 +61,8 @@ test('normName、distanceParts', () => {
   assert.equal(distanceParts(NaN), null)
 })
 
-test('canAlight：起點站、只上車的站不能當下車站；filterStops 可以換成照它判斷', () => {
+test('canAlight：起點站、只上車的站不能當下車站', () => {
   const list = [{}, { BoardLimit: 1 }, { BoardLimit: -1 }, {}].map((s, i) => ({ StopUID: String(i), StopName: { Zh_tw: `站${i}` }, ...s }))
   assert.deepEqual(list.map((_, i) => canAlight(list, i)), [false, false, true, true])
-  assert.deepEqual(filterStops(list, '', null, canAlight).map((x) => x.ok), [false, false, true, true])
   assert.equal(canAlight(list, 9), false)
 })

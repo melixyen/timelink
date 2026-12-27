@@ -1,7 +1,7 @@
 <script setup>
 /**
  * 車站清單：路線切換器＋車站，放在選站視窗（StationPicker）裡。
- *   有搜尋字：先在選定的路線內找，找不到才列全站搜尋結果；選了路線：該路線的車站（依站序，附可轉乘的路線）；否則：全部車站（依業者分組）
+ *   選了路線：該路線的車站（依站序，附可轉乘的路線）；否則：全部車站（依業者分組）
  * 換路線或換標示的車站時，清單停在那一站。
  * 畫出來是幾個並排的元素，放進直向的 flex 容器用：車站清單（.option-list）吃滿剩下的高度、自己捲動
  */
@@ -10,15 +10,12 @@ import { useI18n } from 'vue-i18n'
 import { usePublicStationStore } from '@/stores/publicStation'
 import { usePublicInfoStore } from '@/stores/publicInfo'
 import { usePublicLineStore } from '@/stores/publicLine'
-import { useStationSearch } from '@/composables/useStationSearch'
 import { groupByOperator } from '@/config'
 import { nameOf } from '@/utils/format'
 import { otherName, signCode } from '@/utils/stationMark'
 import { trainTextOn } from '@/train_ui_frame/utils'
 
 const props = defineProps({
-  /** 搜尋框裡的字 */
-  keyword: { type: String, default: '' },
   /** 標示出來的車站 */
   current: { type: String, default: '' },
 })
@@ -30,8 +27,6 @@ const { t } = useI18n()
 const stationStore = usePublicStationStore()
 const infoStore = usePublicInfoStore()
 const lineStore = usePublicLineStore()
-
-const kw = computed(() => props.keyword.trim())
 
 /**
  * 路線切換器：依設定（src/config/menu.js）的業者順序與路線順序顯示。
@@ -65,18 +60,6 @@ function chipStyle(color) {
   }
 }
 
-const norm = (s) => String(s || '').toLowerCase().replace(/\s+/g, '').replace(/臺/g, '台') // 臺、台視為同一字
-
-function matchStation(station, q) {
-  const key = norm(q)
-  if (!key) return true
-  return (
-    norm(station.StationName?.Zh_tw).includes(key) ||
-    norm(station.StationName?.En).includes(key) ||
-    norm(station.StationUID).includes(key)
-  )
-}
-
 /** 站名後面對照用的另一種寫法 */
 const second = (s) => otherName(s.StationName, nameOf(s.StationName))
 
@@ -84,9 +67,6 @@ const second = (s) => otherName(s.StationName, nameOf(s.StationName))
 function groupItems(list) {
   return groupByOperator(list, (id) => infoStore.systemName(id))
 }
-
-/** 全站搜尋結果 */
-const matches = useStationSearch(kw, 200)
 
 /** 指定路線時的車站（由車站清單的 Lines 欄位取得，不需額外請求） */
 const lineStations = computed(() => {
@@ -119,24 +99,10 @@ const currentLine = computed(() => (line.value ? lineStore.lineMap.get(line.valu
 
 /**
  * 目前要顯示的清單：
- * - 有搜尋字：先在選定的路線內找，找不到才顯示全站搜尋結果
  * - 選了路線：顯示該路線的車站（依站序）
  * - 否則：顯示全部車站（依業者分組）
  */
 const view = computed(() => {
-  if (kw.value) {
-    if (line.value) {
-      const scoped = orderedStations.value.filter((s) => matchStation(s, kw.value))
-      if (scoped.length) {
-        return {
-          mode: 'line',
-          line: line.value,
-          groups: [{ id: line.value, name: lineStore.lineName(line.value), items: scoped }],
-        }
-      }
-    }
-    return { mode: 'all', searching: true, groups: groupItems(matches.value) }
-  }
   if (line.value) {
     return {
       mode: 'line',
@@ -150,7 +116,7 @@ const view = computed(() => {
       ],
     }
   }
-  return { mode: 'all', searching: false, groups: groupItems(stationStore.stations) }
+  return { mode: 'all', groups: groupItems(stationStore.stations) }
 })
 
 const totalCount = computed(() => view.value.groups.reduce((sum, g) => sum + g.items.length, 0))
@@ -189,13 +155,8 @@ async function settle() {
   else listEl.value.scrollTop = 0
 }
 onMounted(settle)
-watch([line, kw, () => lineStore.details[line.value], () => stationStore.loaded], settle)
+watch([line, () => lineStore.details[line.value], () => stationStore.loaded], settle)
 watch(() => props.current, (uid) => uid && settle())
-
-defineExpose({
-  /** 清單上的第一站（搜尋時就是第一個結果） */
-  first: () => view.value.groups[0]?.items[0] || null,
-})
 </script>
 
 <template>
@@ -233,10 +194,6 @@ defineExpose({
       </train-tag>
       <span class="count">{{ totalCount }}</span>
       <train-link @click="line = ''">{{ t('station.backToAll') }}</train-link>
-    </div>
-    <div v-else-if="view.searching" class="group-title">
-      <train-tag>{{ t('station.searchResult') }}</train-tag>
-      <span class="count">{{ totalCount }}</span>
     </div>
 
     <div v-for="group in view.groups" :key="group.id" class="option-group">
