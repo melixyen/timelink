@@ -15,7 +15,9 @@ import { useI18n } from 'vue-i18n'
 import RailwayMap from '@/components/RailwayMap.vue'
 import SegTabs from '@/components/SegTabs.vue'
 import StationList from '@/components/StationList.vue'
+import BusKeypad from '@/components/bus/BusKeypad.vue'
 import BusRouteList from '@/components/bus/BusRouteList.vue'
+import V3Icon from '@/components/V3Icon.vue'
 import BusRouteStops from '@/components/bus/BusRouteStops.vue'
 import { busName, useBusStore } from '@/stores/bus'
 import { usePublicStationStore } from '@/stores/publicStation'
@@ -111,6 +113,26 @@ const busDir = ref(null)
 /** 標示的站牌（StopUID） */
 const busStop = ref('')
 const routeWord = ref('')
+/** 搜尋框的 X：字和右邊的路線站牌一起清掉，游標回到框裡 */
+const findBox = ref(null)
+function clearFind() {
+  routeWord.value = ''
+  busRoute.value = null
+  busDir.value = null
+  findBox.value?.focus()
+}
+/* 公車小鍵盤：規則和公車頁手機版一樣（顏色鍵換掉整串、其他鍵接在後面），預設打開，可收起來多看路線 */
+const padOpen = ref(true)
+const padPress = (k) => (routeWord.value += k)
+const padSet = (k) => (routeWord.value = k)
+const padBack = () => (routeWord.value = [...routeWord.value].slice(0, -1).join(''))
+/* 框裡的字清空了，右邊上次的路線站牌也一起清掉 */
+watch(routeWord, (w) => {
+  if (!w) {
+    busRoute.value = null
+    busDir.value = null
+  }
+})
 /** 手機、平板選了路線：換成它的站牌 */
 const inRoute = computed(() => !wide.value && !!busRoute.value)
 
@@ -147,10 +169,10 @@ watch(
     listReady.value = showList.value
     netReady.value = showNet.value
     const was = bus.picks[props.code]
-    const last = was || bus.lastPick
+    // 每次打開搜尋框是空的，所以不帶出上次的路線站牌，從路線清單開始
     routeWord.value = ''
-    busRoute.value = last?.route || null
-    busDir.value = last?.dir ?? null
+    busRoute.value = null
+    busDir.value = null
     busStop.value = was?.stop || ''
   },
   { immediate: true },
@@ -207,7 +229,17 @@ function show(v) {
     <div class="spk">
       <div class="spk__top">
         <SegTabs v-if="tabs.length && (wide || tabs.length > 2)" :id="id" class="spk__row" :tabs="tabs" :model-value="tab" :aria-label="t('bus.od.method')" @update:model-value="show" />
-        <train-input v-if="onBus && !inRoute" v-model="routeWord" class="spk__find" type="search" enterkeyhint="search" prefix-icon="search" clearable :placeholder="t('bus.od.ph.route')" :aria-label="t('bus.od.ph.route')" @enter="$event.isComposing || $event.target.blur()" />
+        <train-input v-if="onBus && !inRoute" ref="findBox" v-model="routeWord" class="spk__find" type="search" enterkeyhint="search" prefix-icon="search" :placeholder="t('bus.od.ph.route')" :aria-label="t('bus.od.ph.route')" @enter="$event.isComposing || $event.target.blur()">
+          <template v-if="routeWord || busRoute" #suffix>
+            <button type="button" class="spk__clear" :aria-label="t('bus.clear')" @click="clearFind"><train-icon name="close" /></button>
+          </template>
+        </train-input>
+        <div v-if="onBus && !inRoute" class="spk__pad">
+          <BusKeypad v-if="padOpen" dots @input="padPress" @set="padSet" @backspace="padBack" @clear="clearFind" />
+          <button type="button" class="spk__padtog" :aria-expanded="padOpen ? 'true' : 'false'" :aria-label="padOpen ? t('bus.padHide') : t('bus.padShow')" :title="padOpen ? t('bus.padHide') : t('bus.padShow')" @click="padOpen = !padOpen">
+            <V3Icon :name="padOpen ? 'chevu' : 'chev'" :size="14" />
+          </button>
+        </div>
       </div>
       <template v-if="uses.rail">
         <section
@@ -319,6 +351,52 @@ function show(v) {
     font-size: 16px;
   }
 }
+.spk__pad {
+  display: grid;
+  gap: 4px;
+  margin: -2px 16px 10px;
+  min-width: 0;
+}
+.spk__padtog {
+  justify-self: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--v3-line, #c9d6e8);
+  border-radius: 11px;
+  background: #fff;
+  color: var(--v3-text-2, #3c4a5e);
+  cursor: pointer;
+}
+.spk__padtog:hover {
+  background: var(--v3-bg, #eef2f7);
+}
+.spk__padtog:focus-visible {
+  outline: 2px solid var(--v3-blue);
+}
+.spk__clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin-right: -4px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--train-ui-text-color-secondary);
+  cursor: pointer;
+}
+.spk__clear:hover {
+  background: var(--train-ui-fill-color);
+}
+.spk__clear:focus-visible {
+  outline: 2px solid var(--v3-blue);
+}
 @media (min-width: 1024px) {
   .spk {
     grid-template-columns: 372px minmax(0, 1fr);
@@ -329,6 +407,9 @@ function show(v) {
   .spk__row,
   .spk__find {
     margin: 0 14px 10px;
+  }
+  .spk__pad {
+    margin: -2px 14px 10px;
   }
   .spk__list {
     padding: 0 14px 12px;

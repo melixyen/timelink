@@ -5,6 +5,7 @@
  * - 手機（預設）：整組左右滑換頁；進場時從最後一頁用 400ms 滑回數字頁，右邊露出半透明的下一頁按鈕提示可以滑；
  *   在其他頁按完鍵自動回數字頁
  * - 桌機（stacked）：各頁由上往下排，不用滑
+ * - dots：一次只顯示一組（不露出下一頁），下方圓點可切換；手指滑、滑鼠拖曳都能左右換組（車站選擇器的公車站牌用）
  * - 顏色鍵：不管輸入框有什麼，直接換成該顏色開頭（emit set）；其他鍵接在後面（emit input）
  * - 鍵上的字依介面語言顯示（keyLabel），送出的一律是中文；字太長換行並縮小到塞得進按鈕
  * - 非繁中介面：顯示的字和中文不同時，下方加一行小字中文（輸入框顯示的就是這個字），讓外國使用者對得起來
@@ -16,6 +17,7 @@ import { COLOR_KEYS, PAGES, keyLabel } from './busKeys.js'
 
 const props = defineProps({
   stacked: { type: Boolean, default: false },
+  dots: { type: Boolean, default: false },
 })
 const emit = defineEmits(['input', 'set', 'backspace', 'clear'])
 const { t, locale } = useI18n()
@@ -143,6 +145,50 @@ function enterAnim() {
   raf = requestAnimationFrame(step)
 }
 
+// ---- 滑鼠拖曳換組（dots 模式；手指滑是捲動本身就會）----
+let drag = null
+let dragged = false
+function onDown(e) {
+  if (!props.dots || e.pointerType !== 'mouse' || e.button !== 0) return
+  const el = pager.value
+  drag = { x: e.clientX, left: el.scrollLeft, id: e.pointerId }
+  dragged = false
+}
+function onMove(e) {
+  if (!drag || e.pointerId !== drag.id) return
+  const dx = e.clientX - drag.x
+  if (!dragged && Math.abs(dx) < 6) return
+  const el = pager.value
+  if (!dragged) {
+    dragged = true
+    el.classList.add('is-drag')
+    el.setPointerCapture?.(drag.id)
+  }
+  el.scrollLeft = drag.left - dx
+}
+function onUp(e) {
+  if (!drag || e.pointerId !== drag.id) return
+  const el = pager.value
+  const dx = e.clientX - drag.x
+  drag = null
+  if (!dragged) return
+  el.classList.remove('is-drag')
+  // 拖超過 1/5 寬就換到那一邊的下一組，否則回原組
+  const w = el.clientWidth || 1
+  let i = page.value
+  if (dx < -w / 5) i = Math.min(PAGES.length - 1, i + 1)
+  else if (dx > w / 5) i = Math.max(0, i - 1)
+  goPage(i)
+}
+/** 拖曳放開時不要當成按了鍵 */
+function onClickCapture(e) {
+  if (dragged) {
+    e.stopPropagation()
+    e.preventDefault()
+    dragged = false
+  }
+}
+
 let ro = null
 onMounted(() => {
   nextTick(() => {
@@ -170,7 +216,7 @@ watch(
 </script>
 
 <template>
-  <div ref="root" class="bkp" :class="{ 'is-stacked': stacked }" role="group" :aria-label="t('bus.keypad')">
+  <div ref="root" class="bkp" :class="{ 'is-stacked': stacked, 'is-dots': dots }" role="group" :aria-label="t('bus.keypad')">
     <div class="bkp__act">
       <button type="button" class="bkp__k is-act" :aria-label="t('bus.backspace')" :title="t('bus.backspace')" @click="emit('backspace')">
         <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
@@ -182,7 +228,16 @@ watch(
       </button>
     </div>
     <div class="bkp__vp">
-      <div ref="pager" class="bkp__pager" @scroll.passive="onScroll">
+      <div
+        ref="pager"
+        class="bkp__pager"
+        @scroll.passive="onScroll"
+        @pointerdown="onDown"
+        @pointermove="onMove"
+        @pointerup="onUp"
+        @pointercancel="onUp"
+        @click.capture="onClickCapture"
+      >
         <div v-for="(keys, i) in PAGES" :key="i" class="bkp__page" :class="{ 'is-num': i === 0 }">
           <button
             v-for="k in keys"
@@ -200,7 +255,19 @@ watch(
           </button>
         </div>
       </div>
-      <div v-if="!stacked && !atEnd" class="bkp__fade" aria-hidden="true" />
+      <div v-if="!stacked && !dots && !atEnd" class="bkp__fade" aria-hidden="true" />
+    </div>
+    <div v-if="dots" class="bkp__dots">
+      <button
+        v-for="(keys, i) in PAGES"
+        :key="i"
+        type="button"
+        class="bkp__dot"
+        :class="{ 'is-on': page === i }"
+        :aria-label="`${i + 1} / ${PAGES.length}`"
+        :aria-current="page === i ? 'true' : undefined"
+        @click="goPage(i)"
+      />
     </div>
   </div>
 </template>
@@ -255,6 +322,52 @@ watch(
   pointer-events: none;
   background: linear-gradient(to right, transparent, var(--bkp-fade, var(--v3-bg, #eef2f7)) 85%);
   opacity: 0.85;
+}
+/* dots：一次一整組，不露出下一頁 */
+.bkp.is-dots {
+  --bkp-peek: 0px;
+}
+.bkp.is-dots .bkp__pager {
+  gap: 0;
+}
+.bkp.is-dots .bkp__page {
+  flex-basis: 100%;
+}
+.bkp__pager.is-drag {
+  scroll-snap-type: none;
+  cursor: grabbing;
+}
+.bkp__dots {
+  display: flex;
+  justify-content: center;
+  gap: 2px;
+}
+.bkp__dot {
+  appearance: none;
+  border: 0;
+  background: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+.bkp__dot::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--v3-line, #c9d6e8);
+  transition: background 0.18s, transform 0.18s;
+}
+.bkp__dot.is-on::before {
+  background: var(--v3-blue, #1767d1);
+  transform: scale(1.2);
+}
+.bkp__dot:focus-visible {
+  outline: 2px solid var(--v3-blue, #1767d1);
+  border-radius: 50%;
 }
 /* 桌機：各頁由上往下排 */
 .bkp.is-stacked .bkp__pager {

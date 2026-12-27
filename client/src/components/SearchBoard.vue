@@ -16,7 +16,7 @@ const { t } = useI18n()
 const form = props.search.form
 const isTraveler = computed(() => props.search.isTraveler)
 
-/** 旅客模式：從今天起的七天（今天、明天、週X＋月/日），選中的是星期和 form.week 一樣的那天 */
+/** 旅客模式：從今天起的七天（週X＋月/日；今天的月/日和「今天」輪流轉），選中的是星期和 form.week 一樣的那天 */
 const days = computed(() => {
   const now = new Date()
   return Array.from({ length: 7 }, (_, i) => {
@@ -25,9 +25,10 @@ const days = computed(() => {
     return {
       i,
       week,
-      label: i === 0 ? t('v3.form.today') : i === 1 ? t('v3.form.tomorrow') : t(`v3.wd.${week}`),
+      // 系統依星期設計參數，所以每一格上排一律寫星期；今天在下排輪播日期與「今天」
+      label: t(`v3.wd.${week}`),
       date: `${d.getMonth() + 1}/${d.getDate()}`,
-      full: `${t(`week.${week}`)} ${d.getMonth() + 1}/${d.getDate()}`,
+      full: `${i === 0 ? `${t('v3.form.today')} ` : ''}${t(`week.${week}`)} ${d.getMonth() + 1}/${d.getDate()}`,
     }
   })
 })
@@ -61,7 +62,13 @@ function setNow() {
           :aria-label="d.full"
           @click="form.week = d.week"
         >
-          <b>{{ d.label }}</b><small class="bc">{{ d.date }}</small>
+          <b>{{ d.label }}</b>
+          <small v-if="d.i === 0" class="bc v3-roll" aria-hidden="true">
+            <span class="v3-roll__box">
+              <span v-for="f in 4" :key="f" class="v3-roll__face">{{ f % 2 ? d.date : t('v3.form.today') }}</span>
+            </span>
+          </small>
+          <small v-else class="bc">{{ d.date }}</small>
         </button>
       </div>
       <div class="v3-board__k">{{ t('search.time') }}</div>
@@ -98,7 +105,7 @@ function setNow() {
       </div>
     </template>
     <div class="v3-board__k">{{ t('search.by') }}</div>
-    <div class="v3-dseg" role="radiogroup" :aria-label="t('search.by')">
+    <div class="v3-dseg" :class="{ 'is-arr': form.by === 'arr' }" role="radiogroup" :aria-label="t('search.by')">
       <button type="button" role="radio" :class="{ 'is-on': form.by === 'dep' }" :aria-checked="form.by === 'dep' ? 'true' : 'false'" @click="form.by = 'dep'">
         {{ t(short ? 'search.result.byDepShort' : 'by.dep') }}
       </button>

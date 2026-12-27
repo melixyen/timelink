@@ -845,6 +845,41 @@
   font-size: 11px;
   color: #9fb6d8;
 }
+/* 今天的下排：四面的迴轉圈（日期、今天、日期、今天），每次轉 90 度 0.6 秒、停 3 秒；
+   停下時正對畫面是平面的字，其他面靠 backface 隱藏、側面只在轉動時看得到 */
+.v3-roll {
+  display: block;
+  position: relative;
+  width: 100%;
+  height: 14px;
+  line-height: 14px;
+  perspective: 160px;
+}
+.v3-roll__box {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+  animation: v3-roll 14.4s infinite;
+}
+.v3-roll__face {
+  position: absolute;
+  inset: 0;
+  text-align: center;
+  white-space: nowrap;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.v3-roll__face:nth-child(1) { transform: rotateY(0deg) translateZ(18px); }
+.v3-roll__face:nth-child(2) { transform: rotateY(90deg) translateZ(18px); }
+.v3-roll__face:nth-child(3) { transform: rotateY(180deg) translateZ(18px); }
+.v3-roll__face:nth-child(4) { transform: rotateY(270deg) translateZ(18px); }
+@keyframes v3-roll {
+  0%, 20.833% { transform: translateZ(-18px) rotateY(0deg); }
+  25%, 45.833% { transform: translateZ(-18px) rotateY(-90deg); }
+  50%, 70.833% { transform: translateZ(-18px) rotateY(-180deg); }
+  75%, 95.833% { transform: translateZ(-18px) rotateY(-270deg); }
+  100% { transform: translateZ(-18px) rotateY(-360deg); }
+}
 .v3-daychip.is-week b {
   font-size: 14px;
   padding: 3px 0;
@@ -881,29 +916,45 @@
   background: rgba(255, 211, 107, 0.12);
 }
 .v3-dseg {
+  position: relative;
   display: grid;
   grid-template-columns: 1fr 1fr;
   background: #0b1c36;
-  border-radius: 9px;
+  border: 1px solid #2f4a74;
+  border-radius: 999px;
   padding: 3px;
-  gap: 3px;
+}
+/* 黃色滑塊：跟著選到的一邊左右滑，讓它看起來是開關而不是按鈕 */
+.v3-dseg::before {
+  content: '';
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc(50% - 3px);
+  background: var(--v3-yellow);
+  border-radius: 999px;
+  transition: transform 0.22s var(--v3-ease);
+}
+.v3-dseg.is-arr::before {
+  transform: translateX(100%);
 }
 .v3-dseg button {
+  position: relative;
   appearance: none;
   border: 0;
   font: inherit;
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;
-  border-radius: 7px;
+  border-radius: 999px;
   padding: 6px 4px;
   background: transparent;
   color: #9fb6d8;
-  transition: background 0.18s, color 0.18s;
+  transition: color 0.18s;
 }
 .v3-dseg button.is-on {
-  background: var(--v3-blue);
-  color: #fff;
+  color: var(--v3-navy);
 }
 
 .v3-adv {
@@ -2839,6 +2890,12 @@ body {
 
 /* 減少動態效果：滑動、換卡都改成直接出現 */
 @media (prefers-reduced-motion: reduce) {
+  .v3-roll__box {
+    animation: none;
+  }
+  .v3-dseg::before {
+    transition: none;
+  }
   .v3-sheet-bottom-enter-active,
   .v3-sheet-bottom-leave-active,
   .v3-sheet-top-enter-active,
