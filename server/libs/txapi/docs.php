@@ -538,6 +538,8 @@ GET https://{$host}/txapi/app_trip/trips?from=THSR-1040&to=BUS-TPE-2219&use=bus&
 - 方案的 `Kind`：`rail` 只有鐵路（兩端都是車站時就是 `journeys` 的結果）、`mixed` 鐵路接公車或步行、`bus` 只有公車
 - 公車段是 `Type` 為 `ride`、`Mode` 為 `bus` 的段：`LineUID` 是路由字串的寫法，`From`、`To` 的 `StationUID` 是 `STOP-…`，其他欄位同 `public_bus_od/plan`。時刻照班表推估（`DepartureSource`、`ArrivalSource` 是 `estimate`）
 - 步行段的 `Far` 為 true：走不到、也沒有接得上的公車，分鐘數是開車的估計；有別的走法時不列這種方案
+- 慢很多、轉乘和票價也沒有比較好的公車與接駁方案不列。鐵路、公車都要找（`use` 沒給或 `rail,bus`）時例外：有搭鐵路的、全程公車的各至少列一種搭法，再慢也列（那個時段沒有車、或查不到的除外）
+- 直達的公車路線有好幾條子路線（停靠方式不同）時一起對班次，列最近的一班；有的子路線沒有班次資料、有的有時，只用有的
 - 所有 `*Minute` 都從查詢那一天 0 時起算（`service_week` 等於 `week`）。同一 IP 同時最多 {$tripsRun} 個，超過回 429（42905）
 
 #### `app_trip/plan`

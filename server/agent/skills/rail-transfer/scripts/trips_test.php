@@ -91,7 +91,7 @@ same('換到對面的站牌補 walk', $j3['route'], 'STOP-p.CITY-9.STOP-q.walk.S
 $k = function ($route, $dep, $arr, $x = 0, $fare = null, array $o = []) {
     return $o + ['Kind' => 'bus', 'route' => $route, 'DepartureMinute' => $dep, 'ArrivalMinute' => $arr, 'TravelMinutes' => $arr - $dep, 'TransferCount' => $x, 'Fare' => ['Total' => $fare], 'Tags' => [], 'Legs' => []];
 };
-$q = ['by' => 'dep', 'sort' => 'arrival'];
+$q = ['by' => 'dep', 'sort' => 'arrival', 'rail' => false, 'bus' => true];
 $names = function ($list) { return array_column($list, 'route'); };
 $r = appTripsRank([$k('b', 610, 700, 1, 30), $k('a', 600, 660, 0, 50, ['Kind' => 'rail', 'Tags' => ['Direct', 'Fastest', 'FastestNoHSR']]), $k('b', 610, 700, 1, 30)], $q, false);
 same('同一班只列一次、依抵達排', $names($r), ['a', 'b']);
@@ -101,11 +101,35 @@ same('慢太多、轉乘沒有比較少的不列', $names(appTripsRank([$k('a', 
 same('等太久的不列，查一段時間時照列', [$names(appTripsRank([$k('a', 600, 660), $k('late', 900, 960)], $q, false)), $names(appTripsRank([$k('a', 600, 660), $k('late', 900, 960)], $q, true))], [['a'], ['a', 'late']]);
 $ride = ['Kind' => 'mixed', 'Legs' => [['Far' => true]]];
 same('有別的走法時不列要自己開車的', [$names(appTripsRank([$k('a', 600, 700), $k('far', 600, 640, 0, null, $ride)], $q, false)), $names(appTripsRank([$k('far', 600, 640, 0, null, $ride)], $q, false))], [['a'], ['far']]);
-same('以抵達為準時最快是最晚出發', appTripsRank([$k('a', 600, 660), $k('b', 620, 690)], ['by' => 'arr', 'sort' => 'late'], true)[0]['route'], 'b');
+same('以抵達為準時最快是最晚出發', appTripsRank([$k('a', 600, 660), $k('b', 620, 690)], ['by' => 'arr', 'sort' => 'late', 'rail' => false, 'bus' => true], true)[0]['route'], 'b');
 $r = appTripsRank([$k('a', 600, 660, 0, null, ['Limited' => true]), $k('b', 610, 690)], $q, false);
 same('限時段的排後面、不標最快', [$names($r), $r[0]['Tags'][0]], [['b', 'a'], 'Fastest']);
 $cheap = $k('cheap', 600, 760, 0, 10);
 same('又晚又久又沒有比較好的不列；比較便宜的照列', $names(appTripsRank([$k('a', 600, 660, 0, 50), $k('worse', 600, 700, 1, 60), $cheap], $q, false)), ['a', 'cheap']);
+
+/* 鐵路、公車都要找：兩邊各至少留一種 */
+$two = ['rail' => true] + $q;
+$train = $k('train', 600, 608, 0, 20, ['Kind' => 'rail']);
+$list = [$train, $k('bus2', 600, 650, 1, 30), $k('bus1', 600, 660, 0, 30)];
+same('公車慢很多也留最早到的一種；只找公車以外的照舊', [$names(appTripsRank($list, $two, false)), $names(appTripsRank($list, $q, false))], [['train', 'bus2'], ['train']]);
+same('本來就有公車時不多留', $names(appTripsRank(array_merge($list, [$k('cheap', 600, 670, 0, 10)]), $two, false)), ['train', 'cheap']);
+same('一天只有幾小時有車的，有別的就不選它', $names(appTripsRank([$train, $k('few', 600, 640, 1, 30, ['Limited' => true]), $k('bus', 600, 650, 1, 30)], $two, false)), ['train', 'bus']);
+same('反過來也一樣：接駁的鐵路慢很多也留一種', $names(appTripsRank([$k('bus', 600, 620), $k('m1', 600, 900, 2, null, ['Kind' => 'mixed']), $k('m2', 600, 800, 1, null, ['Kind' => 'mixed'])], $two, false)), ['bus', 'm2']);
+same('以抵達為準：留最晚出發的', $names(appTripsRank([$k('train', 592, 600, 0, 20, ['Kind' => 'rail']), $k('early', 500, 590, 1, 30), $k('late', 530, 600, 1, 30)], ['by' => 'arr', 'sort' => 'late'] + $two, false)), ['train', 'late']);
+same('查一段時間：留最快的那種搭法的每一班', $names(appTripsRank([$train, $k('x', 600, 900, 1), $k('y', 620, 880, 1), $k('y', 680, 940, 1)], $two, true)), ['train', 'y', 'y']);
+same('要自己開車的還是不列', $names(appTripsRank([$train, $k('far', 600, 700, 0, null, ['Legs' => [['Far' => true]]])], $two, false)), ['train']);
+
+/* 同一條路線直達的幾條子路線算一種搭法 */
+$hit = function ($a, $b) { return ['DepartureMinute' => $a, 'ArrivalMinute' => $b]; };
+$way = function ($i, $route, $limited, array $hits) { return ['i' => $i, 'route' => $route, 'limited' => $limited, 'hits' => $hits]; };
+$ways = [$way(0, 'R1', true, [$hit(700, 900)]), $way(1, 'R1', false, [$hit(620, 840), $hit(650, 870)]), $way(2, null, false, [$hit(610, 850)]), $way(3, null, false, [$hit(615, 860)])];
+$r = appTripsBusWays($ways, false, false);
+same('查一個時刻：合成一種，留最早到的；要轉乘的各算各的', [count($r), $r[0]['hits'], $r[0]['limited'], $r[0]['first']], [3, [$hit(620, 840)], false, 840]);
+same('以抵達為準：留最晚出發的', appTripsBusWays($ways, true, false)[0]['hits'], [$hit(700, 900)]);
+same('查一段時間：每一班依時間排在一起', array_column(appTripsBusWays($ways, false, true)[0]['hits'], 'DepartureMinute'), [620, 650, 700]);
+$sub = function ($route, $sub, $service, $x = 0) { return ['Transfers' => $x, 'Legs' => [['Type' => 'walk'], ['Type' => 'ride', 'RouteUID' => $route, 'SubRouteUID' => $sub, 'Service' => $service]]]; };
+$r = appTripsBusKnown([$sub('R1', 'a', null), $sub('R1', 'b', ['FirstTime' => '06:00']), $sub('R2', 'c', null), $sub('R1', 'd', null, 1)]);
+same('同一條路線有班表的子路線時，不用沒有資料的', array_values(array_map(function ($j) { return $j['Legs'][1]['SubRouteUID']; }, $r)), ['b', 'c', 'd']);
 
 /* 首末班的說明 */
 $b = function ($m, $search, $by = 'dep') use ($k) { return appTripsBase([$k('a', $m, $m + 60)], ['search' => $search, 'by' => $by, 'week' => 1]); };

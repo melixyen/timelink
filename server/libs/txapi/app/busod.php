@@ -509,10 +509,11 @@ function appBusOdRuns($sub, $dir, $var, $seq, DateTimeInterface $date)
 }
 
 /**
- * 主計算（也給回歸測試用）：$O、$D 是 appBusOdEndpoint 的結果；$until：算到這個時刻還沒好就丟 AppTimeout（appTick）
+ * 主計算（也給回歸測試用）：$O、$D 是 appBusOdEndpoint 的結果；$until：算到這個時刻還沒好就丟 AppTimeout（appTick）；
+ * $subs：直達的每一條子路線各列一筆，不只列估計時間最短的（要對班次時用：最短的那條可能一天只有幾班）
  * 回 ['Origin', 'Destination', 'Journeys', 'Total', 'Straight', 'SuggestRail', 'Notes', 'Stats']
  */
-function appBusOdPlan(array $O, array $D, $limit, $until = null)
+function appBusOdPlan(array $O, array $D, $limit, $until = null, $subs = false)
 {
     $t0 = microtime(true);
     $legsF = $O['stops'] ? appBusOdLegs($O, true, $until) : [];
@@ -532,8 +533,9 @@ function appBusOdPlan(array $O, array $D, $limit, $until = null)
         return $cum / appBusOdSpeed($scope) + APP_BUS_OD_DWELL_MIN * $n;
     };
 
-    // ---- 直達：每條路線取估計時間最短的一組（子路線、上下車站牌）
+    // ---- 直達：每條路線（$subs 時每條子路線）取估計時間最短的一組（子路線、上下車站牌）
     $direct = [];
+    $directRoutes = [];
     foreach ($legsF as $L) {
         appTick($until);
         $rt = $routeOf($L);
@@ -548,7 +550,8 @@ function appBusOdPlan(array $O, array $D, $limit, $until = null)
             $ow = $O['stops'][$L['end']]['walk'];
             $dw = $D['stops'][$uid]['walk'];
             $min = $rideMin($s['cum'], $s['n'], $rt['scope']) + $walkMin($ow + $dw);
-            $k = $rt['route_uid'];
+            $directRoutes[$rt['route_uid']] = true;
+            $k = $subs ? $L['sub'] . '|' . $L['dir'] . '|' . $L['var'] : $rt['route_uid'];
             if (!isset($direct[$k]) || $direct[$k]['min'] > $min) {
                 $direct[$k] = ['min' => $min, 'route' => $rt, 'legs' => [['L' => $L, 'from' => $L['end'], 'fromSeq' => $L['eseq'], 'to' => $uid, 'toSeq' => $s['seq'],
                                                                        'cum' => $s['cum'], 'n' => $s['n'], 'route' => $rt]],
@@ -616,7 +619,7 @@ function appBusOdPlan(array $O, array $D, $limit, $until = null)
     $drop = ['walk' => 0, 'detour' => 0, 'slow' => 0];
     foreach ($legsT as $L2) {
         $rt2 = $routeOf($L2);
-        if (!$rt2 || isset($direct[$rt2['route_uid']])) {
+        if (!$rt2 || isset($directRoutes[$rt2['route_uid']])) {
             continue;
         }
         foreach ($L2['stops'] as $s2) {
@@ -646,7 +649,7 @@ function appBusOdPlan(array $O, array $D, $limit, $until = null)
                 $s1 = $L1['stops'][$j1];
                 $r1 = $s1['row'];
                 $rt1 = $routeOf($L1);
-                if (!$rt1 || $rt1['route_uid'] === $rt2['route_uid'] || isset($direct[$rt1['route_uid']]) || !appBusOdSamePlace($r1, $r2)) {
+                if (!$rt1 || $rt1['route_uid'] === $rt2['route_uid'] || isset($directRoutes[$rt1['route_uid']]) || !appBusOdSamePlace($r1, $r2)) {
                     continue;
                 }
                 $k1 = appBusOdHasSid($r1) ? $r1['scope'] . ':' . $r1['station_id'] : 'stop:' . $r1['stop_uid'];
