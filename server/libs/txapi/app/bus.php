@@ -246,14 +246,26 @@ function appBusStopBasic(array $s)
     ];
 }
 
-/** 子路線各變體的站序：'方向|變體' => [[seq, stop_uid, boarding], …]（依站序） */
+/**
+ * 上下車限制的 SQL 運算式：1 只能上車、-1 只能下車、0 沒有限制。$q 是 seq 的別名。
+ * 只有國道客運才看 StopBoarding，市區公車與一般公路客運每一站都可以上下車（Melix 2026-12-27）：TDX 的標記在這些路線不可信，
+ * 臺北、新北連起點站都有標「只可下車」的，同一站位不同路線也互相矛盾（307 的捷運西門站）。
+ * 資料庫照存原值（seq.boarding），要判斷能不能上下車的地方一律用這個，不直接讀 boarding
+ */
+function appBusLimitSql($q)
+{
+    return "(CASE WHEN $q.boarding IN (1, -1) AND EXISTS (SELECT 1 FROM subroute ls JOIN route lr ON lr.route_uid = ls.route_uid
+             WHERE ls.subroute_uid = $q.subroute_uid AND lr.route_type = " . APP_BUS_TYPE_FREEWAY . ") THEN $q.boarding ELSE 0 END)";
+}
+
+/** 子路線各變體的站序：'方向|變體' => [[seq, stop_uid, 上下車限制（appBusLimitSql）, StopBoarding 原值], …]（依站序） */
 function appBusSubRouteSeq($sub, $dir = null)
 {
-    $sql = 'SELECT direction, variant, seq, stop_uid, boarding FROM seq WHERE subroute_uid = ?' . ($dir === null ? '' : ' AND direction = ?')
+    $sql = 'SELECT direction, variant, seq, stop_uid, boarding, ' . appBusLimitSql('q') . ' lim FROM seq q WHERE subroute_uid = ?' . ($dir === null ? '' : ' AND direction = ?')
          . ' ORDER BY direction, variant, seq';
     $out = [];
     foreach (appBusDb()->all($sql, $dir === null ? [$sub] : [$sub, $dir]) as $x) {
-        $out[$x['direction'] . '|' . $x['variant']][] = [(int) $x['seq'], $x['stop_uid'], $x['boarding'] === null ? null : (int) $x['boarding']];
+        $out[$x['direction'] . '|' . $x['variant']][] = [(int) $x['seq'], $x['stop_uid'], (int) $x['lim'], $x['boarding'] === null ? null : (int) $x['boarding']];
     }
     return $out;
 }
@@ -403,7 +415,7 @@ function appPublicBusRouteDetail()
         $list = [];
         foreach ($seqs[$s['subroute_uid']][$s['direction'] . '|' . $s['variant']] ?? [] as $x) {
             $st = $stops[$x[1]] ?? null;
-            $list[] = ['StopSequence' => $x[0], 'StopUID' => $x[1], 'StopBoarding' => $x[2]]
+            $list[] = ['StopSequence' => $x[0], 'StopUID' => $x[1], 'StopBoarding' => $x[3], 'BoardLimit' => $x[2]]
                     + ($st ? array_diff_key(appBusStopBasic($st), ['StopUID' => 1, 'Scope' => 1]) : ['StopName' => null]);
         }
         $out[] = [
@@ -430,7 +442,7 @@ function appPublicBusRouteDetail()
         'Route'     => appBusRouteBasic($r) + ['Operators' => appBusOperatorList($r['scope'], $r['operators'], $ops)],
         'Fare'      => appBusFareText($text) + ['Detail' => txapiUrl('public_bus_fare', 'route', ['route' => $r['route_uid']])],
         'SubRoutes' => $out,
-        'Note'      => 'Variant：同一子路線同方向、共同經營但站序不同時分開列（依業者排序，0 起算）。StopBoarding：0＝可上下車、1＝只能上車、-1＝只能下車；只有國道客運有，其他路線是 null＝可上下車。'
+        'Note'      => 'Variant：同一子路線同方向、共同經營但站序不同時分開列（依業者排序，0 起算）。StopBoarding：0＝可上下車、1＝只能上車、-1＝只能下車（TDX 原值）；能不能上下車看 BoardLimit（值的意思相同，只有國道客運會有限制，其他路線一律 0）。'
                      . 'RealTime 是即時 API 的網址（本站 /api/ 轉發 TDX），回應用 StopUID 對回 Stops',
     ]);
 }
@@ -877,7 +889,7 @@ function appBusStopDetailList(array $uids)
             appFail(40420, ['what' => '站牌', 'id' => $uid]);
         }
         $list = [];
-        $rows = $db->all('SELECT q.subroute_uid, q.direction, q.variant, q.seq, q.boarding, s.route_uid, s.name_zh, s.name_en
+        $rows = $db->all('SELECT q.subroute_uid, q.direction, q.variant, q.seq, q.boarding, ' . appBusLimitSql('q') . ' lim, s.route_uid, s.name_zh, s.name_en
                           FROM seq q JOIN subroute s ON s.subroute_uid = q.subroute_uid AND s.direction = q.direction AND s.variant = q.variant
                           WHERE q.stop_uid = ? ORDER BY s.route_uid, q.direction, q.subroute_uid, q.variant, q.seq', [$uid]);
         foreach ($rows as $x) {
@@ -889,7 +901,7 @@ function appBusStopDetailList(array $uids)
             $list[] = ['RouteUID' => $x['route_uid'], 'RouteName' => $r ? appBusName($r['name_zh'], $r['name_en']) : null,
                        'SubRouteUID' => $x['subroute_uid'], 'Direction' => (int) $x['direction'], 'Variant' => (int) $x['variant'],
                        'SubRouteName' => appBusName($x['name_zh'], $x['name_en']), 'StopSequence' => (int) $x['seq'],
-                       'StopBoarding' => $x['boarding'] === null ? null : (int) $x['boarding'],
+                       'StopBoarding' => $x['boarding'] === null ? null : (int) $x['boarding'], 'BoardLimit' => (int) $x['lim'],
                        'Headsign' => $last ? appBusName($last['name_zh'], $last['name_en']) : null,
                        'IsLastStop' => $last && (int) $last['seq'] === (int) $x['seq']];
         }

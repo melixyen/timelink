@@ -14,7 +14,7 @@
  *   - 轉乘點：同站牌、同站位，或同名且 100 m 內（換到不同站牌時中間是步行段）
  *
  * 比對：
- *   直達＝起點之後的站序裡有終點（上車站不是只下車、下車站不是只上車）
+ *   直達＝起點之後的站序裡有終點（上車站不是只下車、下車站不是只上車；只有國道客運看這個限制，見 bus.php 的 appBusLimitSql）
  *   一次轉乘＝起點之後的站與終點之前的站有同一站位；同一路線、任一段本身就直達、轉乘站就是起訖站位的不列
  *   篩選：轉乘站離任一起訖站牌 300 m 內（走過去搭直達較快）、乘車距離超過起訖直線 2 倍（且超過 3 km）、
  *         估計時間比最佳慢 1.5 倍加 15 分以上，都不列
@@ -38,6 +38,7 @@ const APP_BUS_OD_DWELL_MIN = 0.5;     // 每站停靠（分）
 const APP_BUS_OD_WALK_MPM = 75;       // 步行（公尺／分）
 const APP_BUS_OD_SPEED_INTERCITY = 600;   // 公路客運（公尺／分）
 const APP_BUS_OD_SPEED_CITY = 250;        // 其他（公尺／分）
+const APP_BUS_TYPE_FREEWAY = 13;          // BusRouteType：國道客運（12 是一般公路客運）
 const APP_BUS_OD_LIMITED_MIN = 240;   // 營運時段短於這麼多分鐘標 Limited
 const APP_BUS_OD_RAIL_HINT_MIN = 120; // 最快的估計時間達這麼多分鐘時建議改搭軌道（兩端 1.5 km 內要各有軌道車站）
 const APP_BUS_OD_ALT_MAX = 8;         // 每段最多列幾條並列路線
@@ -308,7 +309,7 @@ function appBusOdMinutes(array $route, $cum, $n, array $from, array $to)
 {
     $min = $cum / appBusOdSpeed($route['scope'] ?? '') + APP_BUS_OD_DWELL_MIN * $n;
     // 跨過整個生活圈的國道客運，大半在高速公路上
-    $freeway = (int) ($route['route_type'] ?? 0) === BUS_TYPE_FREEWAY && appCitiesApart($from['city'] ?? null, $to['city'] ?? null);
+    $freeway = (int) ($route['route_type'] ?? 0) === APP_BUS_TYPE_FREEWAY && appCitiesApart($from['city'] ?? null, $to['city'] ?? null);
     return $freeway ? $min * (int) APP_BUS_OD_FREEWAY_PERCENT / 100 : $min;
 }
 
@@ -321,16 +322,16 @@ function appBusOdLegs(array $E, $from, $until = null)
     foreach (array_chunk($uids, 500) as $chunk) {
         $ph = implode(',', array_fill(0, count($chunk), '?'));
         if ($from) {
-            $sql = 'SELECT a.subroute_uid sub, a.direction dir, a.variant var, a.seq eseq, a.stop_uid euid, b.seq seq, b.boarding bd, t.*
+            $sql = 'SELECT a.subroute_uid sub, a.direction dir, a.variant var, a.seq eseq, a.stop_uid euid, b.seq seq, ' . appBusLimitSql('b') . ' bd, t.*
                     FROM seq a JOIN seq b ON b.subroute_uid = a.subroute_uid AND b.direction = a.direction AND b.variant = a.variant AND b.seq > a.seq
                     JOIN stop t ON t.stop_uid = b.stop_uid
-                    WHERE a.stop_uid IN (' . $ph . ') AND (a.boarding IS NULL OR a.boarding <> -1)
+                    WHERE a.stop_uid IN (' . $ph . ') AND ' . appBusLimitSql('a') . ' <> -1
                     ORDER BY a.subroute_uid, a.direction, a.variant, a.seq, b.seq';
         } else {
-            $sql = 'SELECT b.subroute_uid sub, b.direction dir, b.variant var, b.seq eseq, b.stop_uid euid, a.seq seq, a.boarding bd, t.*
+            $sql = 'SELECT b.subroute_uid sub, b.direction dir, b.variant var, b.seq eseq, b.stop_uid euid, a.seq seq, ' . appBusLimitSql('a') . ' bd, t.*
                     FROM seq b JOIN seq a ON a.subroute_uid = b.subroute_uid AND a.direction = b.direction AND a.variant = b.variant AND a.seq < b.seq
                     JOIN stop t ON t.stop_uid = a.stop_uid
-                    WHERE b.stop_uid IN (' . $ph . ') AND (b.boarding IS NULL OR b.boarding <> 1)
+                    WHERE b.stop_uid IN (' . $ph . ') AND ' . appBusLimitSql('b') . ' <> 1
                     ORDER BY b.subroute_uid, b.direction, b.variant, b.seq, a.seq';
         }
         // 站多的地方一次有好幾萬列：邊讀邊看時間和記憶體，不等全部讀進來
@@ -344,7 +345,7 @@ function appBusOdLegs(array $E, $from, $until = null)
                 $legs[$k] = ['sub' => $r['sub'], 'dir' => (int) $r['dir'], 'var' => (int) $r['var'], 'end' => $r['euid'], 'eseq' => (int) $r['eseq'], 'stops' => []];
             }
             $ok = $from ? (int) $r['bd'] !== 1 : (int) $r['bd'] !== -1;   // 起點側：可下車；終點側：可上車
-            $legs[$k]['stops'][] = ['seq' => (int) $r['seq'], 'row' => $r, 'ok' => $ok || $r['bd'] === null];
+            $legs[$k]['stops'][] = ['seq' => (int) $r['seq'], 'row' => $r, 'ok' => $ok];
         }
     }
     // 累積距離與站數：起點側由上車站往後，終點側由下車站往前
@@ -371,12 +372,13 @@ function appBusOdLegs(array $E, $from, $until = null)
 function appBusOdReach(array $E, $from)
 {
     list($a, $b, $no) = $from ? ['a', 'b', [-1, 1]] : ['b', 'a', [1, -1]];
+    list($la, $lb) = [appBusLimitSql($a), appBusLimitSql($b)];
     return array_map(function ($r) {
         return [$r['lat'] / 1e5, $r['lon'] / 1e5];
     }, appBusDb()->allIn("SELECT DISTINCT t.lat, t.lon
         FROM seq a JOIN seq b ON b.subroute_uid = a.subroute_uid AND b.direction = a.direction AND b.variant = a.variant AND b.seq > a.seq
         JOIN stop t ON t.stop_uid = $b.stop_uid
-        WHERE $a.stop_uid IN ({in}) AND t.lat IS NOT NULL AND ($a.boarding IS NULL OR $a.boarding <> $no[0]) AND ($b.boarding IS NULL OR $b.boarding <> $no[1])", array_keys($E['stops'])));
+        WHERE $a.stop_uid IN ({in}) AND t.lat IS NOT NULL AND $la <> $no[0] AND $lb <> $no[1]", array_keys($E['stops'])));
 }
 
 /** 子路線 → 路線列（含子路線名稱）：sub|dir|var => 列 */

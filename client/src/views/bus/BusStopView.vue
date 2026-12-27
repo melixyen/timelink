@@ -134,7 +134,7 @@ function routeSub(r) {
   return h ? t('bus.toward', { name: h }) : ''
 }
 function routeNote(r) {
-  return r.StopBoarding === 1 ? t('bus.boardOnly') : r.StopBoarding === -1 ? t('bus.alightOnly') : ''
+  return r.BoardLimit === 1 ? t('bus.boardOnly') : r.BoardLimit === -1 ? t('bus.alightOnly') : ''
 }
 const routeTo = (r) => ({
   path: `/bus/route/${r.RouteUID}`,

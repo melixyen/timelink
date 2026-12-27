@@ -470,7 +470,7 @@ async function boardStop(uid, name, env) {
   const names = stopNameVariants(name).map(norm)
   let loose = ''
   for (const sub of detail?.SubRoutes || []) {
-    const stops = (sub.Stops || []).slice(0, -1).filter((s) => s.StopBoarding !== -1)
+    const stops = (sub.Stops || []).slice(0, -1).filter((s) => s.BoardLimit !== -1)
     const hit = stops.find((s) => names.includes(norm(s.StopName?.Zh_tw)))
     if (hit) return hit.StopUID
     if (!loose) loose = stops.find((s) => norm(s.StopName?.Zh_tw).includes(names[0]))?.StopUID || ''

@@ -219,7 +219,7 @@ const stops = computed(() => cur.value?.Stops || [])
 const fareIdx = computed(() => (hl.value ? stops.value.findIndex((s) => s.StopUID === hl.value) : -1))
 const fareParams = computed(() => {
   if (!cur.value || fareIdx.value < 0 || fareIdx.value >= stops.value.length - 1) return null
-  if (stops.value[fareIdx.value].StopBoarding === -1) return null // 只可下車的站不能當上車站
+  if (stops.value[fareIdx.value].BoardLimit === -1) return null // 只可下車的站不能當上車站
   return {
     subroute: cur.value.SubRouteUID,
     direction: cur.value.Direction,
@@ -816,10 +816,10 @@ const qrTitle = computed(() => `${routeName.value}${curDir.value ? ' ' + t('bus.
                 <span class="bus-stop__name">{{ busName(s.StopName) || s.StopUID }}</span>
                 <span v-if="fareText2(s, i)" class="bus-stop__fare">{{ fareText2(s, i) }}</span>
                 <span v-if="bufZ.marks.has(i)" class="v3-sr">{{ t('bus.fare.buffer') }}</span>
-                <span v-if="(fareOn && i === fareIdx) || i === toIdx || boardingText(s.StopBoarding) || (s.City && s.City !== scope)" class="bus-stop__tags">
+                <span v-if="(fareOn && i === fareIdx) || i === toIdx || boardingText(s.BoardLimit) || (s.City && s.City !== scope)" class="bus-stop__tags">
                   <span v-if="fareOn && i === fareIdx" class="bus-tag is-board">{{ t('bus.fare.board') }}</span>
                   <span v-if="i === toIdx" class="bus-tag is-alight">{{ t('bus.od.alight') }}</span>
-                  <span v-if="boardingText(s.StopBoarding)" class="bus-tag is-warn">{{ boardingText(s.StopBoarding) }}</span>
+                  <span v-if="boardingText(s.BoardLimit)" class="bus-tag is-warn">{{ boardingText(s.BoardLimit) }}</span>
                   <span v-if="s.City && s.City !== scope" class="bus-tag is-city">{{ bus.scopeLabel(s.City) }}</span>
                 </span>
               </span>

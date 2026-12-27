@@ -24,13 +24,13 @@ export function distanceM(lat1, lon1, lat2, lon2) {
  */
 export function canBoard(stops, i) {
   if (!stops || i < 0 || i >= stops.length - 1) return false
-  return stops[i].StopBoarding !== -1
+  return stops[i].BoardLimit !== -1
 }
 
-/** 第 i 站能不能當下車站：起點站與只上車（StopBoarding = 1）的站不行 */
+/** 第 i 站能不能當下車站：起點站與只上車（BoardLimit = 1）的站不行 */
 export function canAlight(stops, i) {
   if (!stops || i < 1 || i >= stops.length) return false
-  return stops[i].StopBoarding !== 1
+  return stops[i].BoardLimit !== 1
 }
 
 /**

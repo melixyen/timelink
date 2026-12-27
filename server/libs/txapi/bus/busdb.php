@@ -14,8 +14,7 @@
  */
 
 const BUS_DB_NAME = TRANSPORTS['bus']['db'];
-const BUS_DB_SCHEMA_VERSION = 3;   // 資料表結構或轉換規則改變時 +1，強制重建（2：stop.name_key；3：上下車限制只留國道客運的）
-const BUS_TYPE_FREEWAY = 13;       // BusRouteType：國道客運（11 市區公車、12 一般公路客運）
+const BUS_DB_SCHEMA_VERSION = 2;   // 資料表結構或轉換規則改變時 +1，強制重建（2：stop.name_key）
 const BUS_DB_FAILED_FILE = SQLITE_DIR . '/' . BUS_DB_NAME . '.failed.json';
 
 /**
@@ -473,7 +472,6 @@ function busDbWrite(array $old = null, array $opts = [], &$checks = null)
             });
             unset($x);
         }
-        busDbBoardingFreewayOnly($db);
         $counts = [];
         foreach (array_keys(BUS_DB_TABLES) as $t) {
             $counts[$t] = (int) $db->value('SELECT COUNT(*) FROM "' . $t . '"');
@@ -490,17 +488,6 @@ function busDbWrite(array $old = null, array $opts = [], &$checks = null)
         $db->exec('ANALYZE');
         return $counts;
     }, ['backup' => true]);   // 換上前保留上兩份（bus_backup、bus_backup_old），可用 rollback 換回
-}
-
-/**
- * 上下車限制（StopBoarding）只看國道客運，其他路線一律清成空的（＝可上下車）。
- * 市區公車與一般公路客運每一站都可以上下車，TDX 的標記不可信：臺北、新北連起點站都有標「只可下車」的，
- * 同一站位不同路線也互相矛盾（307 的捷運西門站）。查詢、票價、頁面都讀這一欄，不必各自再判斷
- */
-function busDbBoardingFreewayOnly(SqliteDao $db)
-{
-    $db->run('UPDATE seq SET boarding = NULL WHERE boarding IS NOT NULL AND subroute_uid NOT IN
-              (SELECT s.subroute_uid FROM subroute s JOIN route r ON r.route_uid = s.route_uid WHERE r.route_type = ?)', [BUS_TYPE_FREEWAY]);
 }
 
 /** 用中間檔的欄位寫入（欄位要和結構一致，busExtractLoad 已檢查）；BUS_DB_DERIVED 的欄位在這裡算出來接在後面 */
@@ -640,7 +627,7 @@ function busDbBrowseDocs()
             'relations' => ['route_uid' => ['route', 'route_uid']]],
         'seq' => ['desc' => $d('seq'), 'columns' => $sub + [
             'seq' => '站序號（StopSequence 原值，不一定連號）', 'stop_uid' => 'StopUID',
-            'boarding' => 'StopBoarding（0 可上下車、1 只可上車、-1 只可下車）；只留國道客運的，其他路線為空＝可上下車'],
+            'boarding' => 'StopBoarding 原值（0 可上下車、1 只可上車、-1 只可下車；沒有為空）。只有國道客運要看，查詢用 appBusLimitSql 判斷'],
             'relations' => $subRel + ['stop_uid' => ['stop', 'stop_uid']]],
         'stop' => ['desc' => $d('stop'), 'columns' => [
             'stop_uid' => 'StopUID', 'scope' => '範圍代碼', 'stop_id' => 'StopID', 'station_id' => 'StationID（同站位的站牌相同；LIE 沒有）',

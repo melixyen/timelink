@@ -10,7 +10,7 @@ const stop = (uid, zh, en, lat, lon, o = {}) => ({ StopUID: uid, StopName: { Zh_
 const stops = [
   stop('A', '臺北車站', 'Taipei Main Station', 25.0478, 121.517),
   stop('B', '台大醫院', 'NTU Hospital', 25.0478, 121.518),
-  stop('C', '捷運台大醫院站', 'MRT NTU Hospital Sta.', 25.0478, 121.519, { StopBoarding: -1 }),
+  stop('C', '捷運台大醫院站', 'MRT NTU Hospital Sta.', 25.0478, 121.519, { BoardLimit: -1 }),
   stop('D', '公園路', 'Gongyuan Rd.', null, null),
   stop('A', '臺北車站', 'Taipei Main Station', 25.0478, 121.517), // 環狀：同一站再出現一次
   stop('E', '終點站', 'Terminal', 25.0478, 121.521),
@@ -62,7 +62,7 @@ test('normName、distanceParts', () => {
 })
 
 test('canAlight：起點站、只上車的站不能當下車站；filterStops 可以換成照它判斷', () => {
-  const list = [{}, { StopBoarding: 1 }, { StopBoarding: -1 }, {}].map((s, i) => ({ StopUID: String(i), StopName: { Zh_tw: `站${i}` }, ...s }))
+  const list = [{}, { BoardLimit: 1 }, { BoardLimit: -1 }, {}].map((s, i) => ({ StopUID: String(i), StopName: { Zh_tw: `站${i}` }, ...s }))
   assert.deepEqual(list.map((_, i) => canAlight(list, i)), [false, false, true, true])
   assert.deepEqual(filterStops(list, '', null, canAlight).map((x) => x.ok), [false, false, true, true])
   assert.equal(canAlight(list, 9), false)
