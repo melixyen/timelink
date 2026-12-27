@@ -21,6 +21,7 @@ import { journeyKeys } from '@/stores/search'
 import { dayOffset, formatFare, nameOf } from '@/utils/format'
 import walkerIcon from '@/assets/icons/walker.webp'
 import BadgeIcon from '@/components/BadgeIcon.vue'
+import { busLegColor, isBusLeg } from '@/utils/busLeg'
 
 const props = defineProps({
   journeys: { type: Array, required: true },
@@ -161,8 +162,9 @@ function trainTypeShort(leg) {
   return short.replace(/\s+(limited\s+)?(express|train)$/i, '').trim() || short
 }
 
-/** 路線標誌文字：捷運、輕軌用路線代號（BL、R…）；臺鐵用車種簡稱（區間、自強…，沒有車種時寫 TRA）；高鐵用該語系的「高鐵」（中、日漢字，其他語系 THSR，見 diagram.thsr） */
+/** 路線標誌文字：公車是路線號碼；捷運、輕軌用路線代號（BL、R…）；臺鐵用車種簡稱（區間、自強…，沒有車種時寫 TRA）；高鐵用該語系的「高鐵」（中、日漢字，其他語系 THSR，見 diagram.thsr） */
 function badgeText(leg) {
+  if (isBusLeg(leg)) return nameOf(leg.LineName)
   const sys = systemOf(leg)
   if (sys === 'TRA') return trainTypeShort(leg) || sys
   if (sys === 'THSR') return t('diagram.thsr')
@@ -300,15 +302,17 @@ function buildParts(journey, k = scale.value) {
       closeGap(leg.DepartureMinute ?? lastTime, from, seenRide)
       const minutes = rideMinutes(leg)
       const text = badgeText(leg)
+      const bus = isBusLeg(leg)
       const rail = RAIL_SYSTEMS.includes(systemOf(leg))
       parts.push({
         kind: 'ride',
         minutes,
         bar: Math.max(props.v3 ? V3_MIN_BAR : MIN_BAR, minutes * k),
-        color: lineStore.lineColor(leg.LineUID) || 'var(--train-ui-text-color-secondary)',
+        color: bus ? busLegColor(leg) : lineStore.lineColor(leg.LineUID) || 'var(--train-ui-text-color-secondary)',
         rail,
+        square: rail || bus,
         text,
-        ...badgeSize(text, rail),
+        ...badgeSize(text, rail || bus),
         title: `${text} ${leg.DepartureTime}–${leg.ArrivalTime} ${from} → ${to}`,
       })
       seenRide = true
@@ -613,7 +617,7 @@ defineExpose({ centerActive })
                 class="jd-rail" stroke-dasharray="6 5"
               />
               <rect
-                v-if="it.rail"
+                v-if="it.square"
                 :x="CX - it.badgeW / 2" :y="it.cy - BADGE / 2 + 1" :width="it.badgeW" :height="BADGE - 2" rx="4"
                 class="jd-badge" :stroke="it.color"
               />

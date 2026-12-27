@@ -1,6 +1,7 @@
 /**
  * AI 助理：名稱 → 站碼、公車路線、站位。純函式，資料由呼叫端給（瀏覽器用 store，測試用 node 直接打 API）。
  */
+import { HANS } from '@/ai/context'
 
 export const norm = (s) => String(s || '').toLowerCase().replace(/臺/g, '台').replace(/[\s()（）・/／-]/g, '')
 
@@ -18,6 +19,8 @@ export const SYSTEMS = {
   KLRT: ['高雄輕軌', 'klrt'],
 }
 const ORDER = Object.keys(SYSTEMS)
+/** 同名車站相距超過幾公尺就不是同一個地方（高鐵站與市區的台鐵站最遠約 13 公里） */
+const AMBIGUOUS_METERS = 20000
 
 /** 系統名稱 → 代碼陣列；「捷運」「輕軌」是一群；不認得回空陣列（當作沒指定） */
 export function systemCodes(name) {
@@ -43,6 +46,14 @@ export function systemInText(text, name) {
 
 /** 站名比對用：去掉「站」「車站」；名字本身就是「台北車站」的先用原字比 */
 const bare = (s) => norm(s).replace(/(火車站|車站|站)$/, '')
+/** 是不是同一個名稱（「台中」「臺中站」） */
+export const sameName = (a, b) => !!bare(a) && bare(a) === bare(b)
+/** 用戶的話裡有沒有說到 name 這一站（中文站名，或同名車站的英文站名）。簡體字、漢字與英文以外的文字比不準，當成有說 */
+export function saidIn(text, name, stations) {
+  const t = norm(text)
+  if ([...t].some((c) => HANS.includes(c)) || (!/\p{Script=Han}/u.test(t) && /[^\x20-\x7e]/.test(t))) return true
+  return t.includes(bare(name)) || stations.some((s) => s.StationName?.En && sameName(s.StationName.Zh_tw, name) && t.includes(norm(s.StationName.En)))
+}
 
 /**
  * 站名 → 最合適的車站；找不到回 null。
@@ -82,15 +93,10 @@ export function findStation(stations, name, system) {
   }
   return best ? best.s : null
 }
-/** 用戶自己打的字是不是一個車站（可以在前面寫系統、後面寫「站」）；只是包含站名的（「台中科博館」）不算，回 null */
-export function exactStation(stations, name) {
-  // 「高鐵台中」是高鐵的台中站，不是台中捷運的「高鐵台中站」：前面寫了系統的先照系統找
-  const { codes, rest } = systemPrefix(name)
-  const same = (s, q) => [s.StationName?.Zh_tw, s.StationName?.En, s.StationUID].some((n) => n && bare(n) === bare(q))
-  const said = rest && stations.find((s) => codes.includes(s.System) && same(s, rest))
-  if (said) return said
-  const s = findStation(stations, name)
-  return s && same(s, name) ? s : null
+/** 同名的車站在不同城市都有（新莊：新北、新竹；市政府：台北、台中），只憑站名選不出來 */
+export function isAmbiguous(stations, name) {
+  const same = stations.filter((s) => s.Position && sameName(s.StationName?.Zh_tw, name)).map((s) => ({ lat: s.Position.Lat, lon: s.Position.Lon }))
+  return same.some((p) => distance(p, same[0]) > AMBIGUOUS_METERS)
 }
 /** 「高鐵台中」→ { codes: ['THSR'], rest: '台中' }；前面沒有寫系統時 rest 是空字串 */
 export function systemPrefix(name) {
@@ -148,6 +154,11 @@ export function cityScopes(name) {
   if (!q) return []
   return CITY[q] || CITY[q.replace(/[縣市]$/, '')] || []
 }
+
+/** 縣市代碼：LLM 用來說「這個地點在哪個縣市的可能性」（prompt/commands.md 的縣市代碼表） */
+export const COUNTIES = [...new Set(Object.values(CITY).flat())].filter((c) => c !== 'THB')
+/** { TPE: 0.85, TNN: 0.1 } → 後端 *_scope 的寫法「TPE:0.85,TNN:0.1」；沒有時是空字串 */
+export const areaScope = (area) => Object.entries(area || {}).map(([c, v]) => `${c}:${v}`).join(',')
 
 /** 公車路線名稱比對的寫法：LLM 可能多寫「路」「公車」 */
 export function routeNameVariants(name) {

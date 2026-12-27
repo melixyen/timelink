@@ -1,14 +1,13 @@
-import { computed, nextTick, ref, shallowRef } from 'vue'
+import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { api } from '@/api/txapi'
 import { createAiClient } from '@/ai/client'
 import { normalizeSteps, savedStep } from '@/ai/steps'
-import { planHref, planStep } from '@/ai/plan'
+import { askedRow, planHref, planStep } from '@/ai/plan'
 import { buildState } from '@/ai/state'
 import { formatPosition, nameOf, positionInText } from '@/ai/resolve'
-import { cardText, cardView, distanceText, onwardText } from '@/ai/cards'
+import { cardText, cardView, distanceText } from '@/ai/cards'
 import { backToDraft, takeBatch } from '@/ai/queue'
-import { waitTurn } from '@/ai/wait'
 import { config } from '@/config'
 import { i18n, setLocale, t } from '@/i18n'
 import router from '@/router'
@@ -19,7 +18,7 @@ import { usePublicLineStore } from '@/stores/publicLine'
 import { usePublicStationStore } from '@/stores/publicStation'
 import { useSearchStore } from '@/stores/search'
 import { hasTransport } from '@/stores/transports'
-import { useTripStore } from '@/stores/trip'
+import { endName, setHere, useTripSearchStore } from '@/stores/tripSearch'
 import { useUserPreference } from '@/stores/userPreference'
 
 /**
@@ -60,6 +59,19 @@ function loadMessages() {
 
 export const useAssistantStore = defineStore('assistant', () => {
   const search = useSearchStore()
+  const trip = useTripSearchStore()
+  /** 用戶說「改成下午三點」時改的是哪一個查詢：首頁的旅程、軌道運輸各有自己的；在別的頁面時是最後看的那一個 */
+  const queryOf = (name) => ({ home: trip, search })[name]
+  let last = trip
+  router.afterEach((to, from) => {
+    last = queryOf(from.name) || last
+  })
+  const onScreen = () => queryOf(router.currentRoute.value.name) || last
+  /** 表單的起點、終點是不是用戶或助理填過的：不是預設站，或在首頁打了字（還沒點清單） */
+  const chosenOf = (form) => ({
+    from: form.from ? form.from !== config.defaultFromStation : !!form.fromText,
+    to: form.to ? form.to !== config.defaultToStation : !!form.toText,
+  })
   const bus = useBusStore()
   const stationStore = usePublicStationStore()
   const pref = useUserPreference()
@@ -135,34 +147,64 @@ export const useAssistantStore = defineStore('assistant', () => {
     }
     return null
   }
-  /** 剛列出的方案卡片，給 LLM 回答「哪個便宜」用；之後又聊了別的就不帶 */
-  const recentPlans = () => (messages.value.slice(-4).reverse().find((m) => m.cards?.length)?.cards || []).map((c, i) => `${i + 1}. ${c.zh}`)
+  /** 最近列出方案卡片的那一則（n：往前看幾則） */
+  const cardsIn = (n) => messages.value.slice(-n).reverse().find((m) => m.cards?.length)
+  /**
+   * 剛列出卡片的那次查詢的條件，用戶接著說「改成下午三點」時改它。
+   * 之後點開了卡片、或在網頁上查了別的，要改的就是網頁上那個查詢，這裡拿掉
+   */
+  const planned = () => cardsIn(historyMax())?.asked || null
+  function dropPlanned() {
+    if (!messages.value.some((m) => m.asked)) return
+    for (const m of messages.value) delete m.asked
+    save()
+  }
+  watch([() => trip.asked, () => search.asked], dropPlanned)
+  const historyMax = () => Number(info.value?.HistoryMax) || 8
+  /** 給 LLM 看的方案卡片：還能接著改的附上查詢條件；只是用來回答「哪個便宜」的，又聊了別的就不帶 */
+  function recentPlans() {
+    const asked = planned()
+    const rows = (cardsIn(asked ? historyMax() : 4)?.cards || []).map((c, i) => `${i + 1}. ${c.zh}`)
+    return asked ? [askedRow(asked, stationZh), ...rows] : rows
+  }
 
   // ---------------------------------------------------------------- 目前的畫面
 
   const stationZh = (uid) => nameOf(stationStore.stationMap.get(uid))
 
+  /** 查詢的條件；有一端剛清掉、還沒選定時，用畫面上那次查詢的 */
+  function formOf({ form, searched, asked }) {
+    const out = { ...form }
+    if (!searched || !asked) return out
+    for (const [code, text] of [['from', 'fromText'], ['to', 'toText']]) if (!out[code] && !out[text]) Object.assign(out, { [code]: asked[code], [text]: asked[text] })
+    return out
+  }
+
   function currentState(auto) {
     const r = router.currentRoute.value
     const q = r.query
     const b = {}
+    const now = onScreen()
     if (r.name === 'bus') {
       if (r.params.kind === 'route') b.route = nameOf(bus.peekRoute(String(r.params.id).toUpperCase())?.Route)
       else if (r.params.kind === 'stop') b.query = nameOf(bus.peekStation(String(r.params.id).toUpperCase()))
       else {
         b.query = q.q && String(q.q)
-        b.from = q.from && (bus.odLabels[q.from] || String(q.from))
-        b.to = q.to && (bus.odLabels[q.to] || String(q.to))
+        // 起訖分頁：欄位裡選好的；有一端剛清掉時，用畫面上那次查詢的（網址上的）
+        for (const k of ['from', 'to']) {
+          const end = q.m === 'od' && (bus.home.od[k] || String(q[k] || ''))
+          if (end) b[k] = bus.odLabels[end] || end
+        }
       }
     }
     return buildState({
       page: r.name,
       lang: i18n.global.locale.value,
       browserLang: (navigator.languages?.length ? navigator.languages : [navigator.language]).slice(0, 3).join(', '),
-      form: search.form,
-      searched: search.searched,
-      chosen: { from: search.form.from !== config.defaultFromStation, to: search.form.to !== config.defaultToStation },
-      journeys: search.visibleJourneys,
+      form: formOf(now),
+      searched: now.searched,
+      chosen: chosenOf(now.form),
+      journeys: now.visibleJourneys,
       stationZh,
       bus: b,
       now: new Date(),
@@ -185,12 +227,14 @@ export const useAssistantStore = defineStore('assistant', () => {
     })
   }
 
-  const env = (text, now) => ({
+  const env = (text, now, at = onScreen(), form = formOf(at)) => ({
     now: new Date(),
     text,
-    form: { ...search.form },
-    searched: search.searched,
-    fromChosen: search.form.from !== config.defaultFromStation,
+    form,
+    home: at === trip,
+    searched: at.searched,
+    planned: planned(),
+    fromChosen: chosenOf(form).from,
     hasBus: hasTransport('bus'),
     maxRange: config.maxRangeMinutes,
     stations: async () => {
@@ -199,42 +243,43 @@ export const useAssistantStore = defineStore('assistant', () => {
     },
     stationSearch: async (q) => (await api.stationSearch(q, 5)).data?.stations || [],
     busRoutes: async (q) => sortRoutes((await bus.searchRoutes(q))?.Routes || []),
-    busStops: async (q) => sortStopGroups((await bus.searchStops(q))?.Groups || []),
+    busStops: async (q, first) => sortStopGroups((await bus.searchStops(q, first))?.Groups || [], first),
     busRoute: (uid) => bus.getRoute(uid),
     routeUid: router.currentRoute.value.params.kind === 'route' ? String(router.currentRoute.value.params.id || '').toUpperCase() : '',
     position: lastPosition(),
     nearestMax: Number(info.value?.NearestMax) || 10000,
-    tripPlan: async (params) => (await waitTurn(() => api.tripPlan(params), { stopped: () => now.stopped })).data,
+    trips: (values, scope) => trip.look(values, scope, { stopped: () => now.stopped }),
   })
 
   // ---------------------------------------------------------------- 執行
 
-  /** 等這次查詢的結果出來（before：動作之前的結果物件）；等不到就算了 */
-  async function resultsAfter(before) {
+  /** 等這次查詢（at）的結果出來（before：動作之前的結果物件）；等不到就算了 */
+  async function resultsAfter(before, at) {
     const until = Date.now() + RESULT_TIMEOUT
     while (Date.now() < until) {
-      if (search.journeys !== before && !search.loading) return true
+      if (at.journeys !== before && !at.loading) return true
       await new Promise((r) => setTimeout(r, 100))
     }
     return false
   }
 
   async function perform(effects, now) {
+    // 動的是哪一個查詢：會換頁時看要去的那一頁
+    const at = { '/': trip, '/search': search }[effects.find((e) => e.type === 'route')?.path] || onScreen()
     let before = null
     for (const e of effects) {
       if (now.stopped) return
-      if (e.type === 'railForm') Object.assign(search.form, e.values)
-      else if (e.type === 'busLabel') bus.odLabels[e.spec] = e.label ? busName(e.label) : t('bus.od.here')
+      if (e.type === 'railForm') Object.assign(at.form, e.values)
       else if (e.type === 'route') {
         const old = router.currentRoute.value
-        before = search.journeys
+        before = at.journeys
         await router.push({ path: e.path, query: e.query })
         // 同一個網址：沒有重新查詢，後面的排序不必等
-        if (router.currentRoute.value.fullPath === old.fullPath && search.searched) before = null
+        if (router.currentRoute.value.fullPath === old.fullPath && at.searched) before = null
       } else if (e.type === 'railSort') {
         // 查詢會把排序重設，等結果出來才切；不擋住回話
-        if (before) resultsAfter(before).then((ok) => ok && !now.stopped && (search.quickSort = e.value))
-        else search.quickSort = e.value
+        if (before) resultsAfter(before, at).then((ok) => ok && !now.stopped && (at.quickSort = e.value))
+        else at.quickSort = e.value
       } else if (e.type === 'locale') await setLocale(e.lang)
       else if (e.type === 'pref') pref[e.cat][e.key] = e.value
       else if (e.type === 'highlight') {
@@ -249,12 +294,11 @@ export const useAssistantStore = defineStore('assistant', () => {
     const has = (type) => effects.find((e) => e.type === type)
     if (did?.key === 'railSearch' || did?.key === 'railFill') {
       const v = did.values
-      const name = (uid) => stationStore.stationName(uid) || uid
       const time = did.when ? t(`ai.when.${did.when}`) : v.mode === 'research' ? `${v.start}–${v.end}` : v.time
       // 末班車查的是隔天凌晨抵達，顯示的星期是用戶說的那一天
       const week = did.when === 'last' ? (Number(v.week) + 6) % 7 : v.week
       const by = did.when || v.mode === 'research' ? '' : ` ${t(v.by === 'arr' ? 'ai.by.arr' : 'ai.by.dep')}`
-      return { key: did.key === 'railSearch' ? 'ai.did.search' : 'ai.did.fill', detail: `${name(v.from)} → ${name(v.to)}・${t(`week.${week}`)} ${time}${by}` }
+      return { key: did.key === 'railSearch' ? 'ai.did.search' : 'ai.did.fill', detail: `${['from', 'to'].map((k) => endName(v, k)).filter(Boolean).join(' → ')}・${t(`week.${week}`)} ${time}${by}` }
     }
     if (has('locale')) return { key: 'ai.did.locale' }
     if (has('pref')) return { key: 'ai.did.pref' }
@@ -269,20 +313,24 @@ export const useAssistantStore = defineStore('assistant', () => {
     return { label: `${bus.scopeLabel(r.Scope)} ${busName(r.RouteName)}`, detail: ends, open: c.open }
   }
 
-  /** 方案卡片。查到的結果先交給完整動線頁，點卡片過去時不必再查一次 */
-  async function cardsOf({ cards, trip }) {
+  /** 查好的結果先交給旅程，打開同一個查詢時不必再查一次；從用戶的位置出發時，旅程的起點寫「目前位置」 */
+  function keep({ values, res, here }) {
+    trip.remember(values, res)
+    if (here) setHere(here.lat, here.lon)
+  }
+  async function cardsOf(cards) {
     await Promise.all([usePublicInfoStore().ensureLoaded(), usePublicLineStore().ensureLoaded()]).catch(() => {})
-    if (cards.length) useTripStore().remember(trip.params, { data: trip.data })
-    return cards.map((c) => ({ ...cardView(c, trip.data.At), zh: cardText(c, trip.data.At), open: c.open }))
+    return cards.map((c) => ({ ...cardView(c), zh: cardText(c), open: c.open }))
   }
 
   /** 執行 steps，回傳要顯示在聊天室的內容；中途按了停止就不再往下做 */
   async function runSteps(steps, reply, input, now) {
-    const out = { text: reply, done: [], choices: [], href: '', options: [], cards: [], notes: [], ask: null }
+    const out = { text: reply, done: [], choices: [], href: '', options: [], cards: [], asked: null, notes: [], ask: null }
     let failed = ''
     for (const step of steps) {
       const plan = await planStep(step, env(input, now))
       if (now.stopped) break
+      if (plan.found) keep(plan.found)
       if (plan.effects.length) {
         await perform(plan.effects, now)
         if (now.stopped) break
@@ -296,15 +344,11 @@ export const useAssistantStore = defineStore('assistant', () => {
       else if (plan.ask) out.text = t(`ai.ask.${plan.ask.key}`, { name: plan.ask.name })
       // LLM 以為已經有位置、直接要整理方案：回話改成請用戶給位置
       if (plan.ask?.key === 'locate' && step.method !== 'ask_location') out.text = t('ai.ask.locate')
-      if (plan.note) {
-        const said = plan.note.key === 'goal' ? onwardText(plan.note.goal) : t('ai.plan.guess', { place: plan.note.place, name: stationStore.stationName(plan.note.station.StationUID) })
-        // LLM 說的車站不對、已經換掉：它寫的「幫你查到某站」就不能留
-        if (plan.moved) out.text = said
-        else out.notes.push(said)
-      }
+      if (plan.note) out.notes.push(t('ai.plan.guess', { place: plan.note.place, name: stationStore.stationName(plan.note.station.StationUID) }))
       if (plan.options) out.options = plan.options
       if (plan.cards) {
-        out.cards = await cardsOf(plan)
+        out.cards = await cardsOf(plan.cards)
+        out.asked = plan.asked
         if (plan.near?.Meters) out.notes.push(t(`ai.plan.near.${plan.near.Kind}`, { name: nameOfNear(plan.near), dist: distanceText(plan.near.Meters) }))
         if (plan.partial) out.notes.push(t('ai.plan.partial'))
       }
@@ -348,7 +392,7 @@ export const useAssistantStore = defineStore('assistant', () => {
   async function exchange({ text, auto, then }, now) {
     const history = messages.value
       .filter((m) => m.role !== 'error' && !m.stopped)
-      .slice(-(Number(info.value.HistoryMax) || 8))
+      .slice(-historyMax())
       .map((m) => ({ role: m.role, text: m.text }))
     add({ role: 'user', text, again: { auto, then } })
     now.id = messages.value.at(-1).id
@@ -358,7 +402,7 @@ export const useAssistantStore = defineStore('assistant', () => {
       let steps = normalizeSteps(res.data)
       // 用戶已經給了位置，LLM 這次卻沒有要查：照剛才那個指令做，不讓用戶白按
       const p = then?.params
-      if ((p?.to || p?.place) && !steps.some((s) => ['trip_plan', 'rail_search', 'bus_od'].includes(s.method))) steps = [then]
+      if ((p?.to || p?.place) && !steps.some((s) => s.method === 'trip_plan')) steps = [then]
       return await act({ steps, reply: res.reply, text }, now)
     } catch (e) {
       if (!now.stopped) add({ role: 'error', text: apiErrorText(e), retry: text, again: { auto, then } })
@@ -371,7 +415,7 @@ export const useAssistantStore = defineStore('assistant', () => {
     try {
       const out = await runSteps(redo.steps, redo.reply, redo.text, now)
       if (now.stopped) return false
-      add({ role: 'assistant', text: out.text || t('ai.empty'), done: out.done, choices: out.choices, options: out.options, cards: out.cards, notes: out.notes, ask: out.ask })
+      add({ role: 'assistant', text: out.text || t('ai.empty'), done: out.done, choices: out.choices, options: out.options, cards: out.cards, asked: out.asked, notes: out.notes, ask: out.ask })
       return true
     } catch (e) {
       if (!now.stopped) add({ role: 'error', text: apiErrorText(e), retry: redo.text, redo })
@@ -441,8 +485,16 @@ export const useAssistantStore = defineStore('assistant', () => {
       save()
     }
   }
-  function go(target) {
+  async function go(target) {
     acted.value = { n: acted.value.n + 1, stay: false }
+    // 方案卡片寫的是查到的第幾筆：畫面上正好是同一個查詢、又切過排序或收起路徑時，先還原順序才對得上
+    if (target.query?.card) {
+      Object.assign(trip, { quickSort: '', hiddenRoutes: new Set() })
+      dropPlanned()
+    }
+    // 已經在那個網址（再按一次同一張卡片）：拿掉 card 再打開，才會捲回那個方案
+    const at = router.currentRoute.value
+    if (target.query?.card && router.resolve(target).fullPath === at.fullPath) await router.replace({ path: at.path, query: { ...at.query, card: undefined } })
     router.push(target)
   }
 

@@ -100,7 +100,7 @@ function appBusFareRoutes($scope, $routeUid, $sub)
     return $rows;
 }
 
-/** 子路線某方向的變體：variant => ['ops' => [業者…], 'seq' => [[站序, StopUID, 上下車], …]] */
+/** 子路線某方向的變體：variant => ['ops' => [業者…], 'seq' => [[站序, StopUID, 上下車限制, 原值], …]] */
 function appBusFareVariants($sub, $dir)
 {
     $out = [];
@@ -116,7 +116,7 @@ function appBusFareVariants($sub, $dir)
     return $out;
 }
 
-/** 站序的上下車限制（StopBoarding：0 可上下車、1 只可上車、-1 只可下車、沒有值當成可上下車）：$x 是 [站序, StopUID, 上下車] */
+/** 站序的上下車限制（appBusLimitSql：0 可上下車、1 只可上車、-1 只可下車）：$x 是 [站序, StopUID, 上下車限制, …] */
 function appBusCanBoard(array $x)
 {
     return (int) ($x[2] ?? 0) !== -1;

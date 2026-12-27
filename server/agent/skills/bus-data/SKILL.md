@@ -95,7 +95,10 @@ TDX /v2/Bus/{API}/{範圍路徑}
   - 緩衝區互相重疊時段數會重複算，回 null（`section_zones_overlap`）
   - 計費站區間：起或迄不是計費站時，上車往前、下車往後找最近的計費站（`Basis.Rule: nearest_fare_stop`），找不到回 null
   - 同一站在站序出現多次（環狀路線）：取距離最短的一組（下車站之前最近的上車點）
-  - 上下車限制（`seq.boarding`：-1 只可下車、1 只可上車、0 或空可上下車）：凡是要「從某站上車、到某站下車」的查詢都必須遵守
+  - 上下車限制（-1 只可下車、1 只可上車、0 沒有限制）：**只看國道客運**（`BusRouteType` 13，Melix 2026-12-27），市區公車與一般公路客運每一站都可以上下車。
+    資料庫的 `seq.boarding` 與 API 的 `StopBoarding` 照存 TDX 原值，不改、不清；判斷只在 `appBusLimitSql`（`bus.php`），API 另外給判斷後的 `BoardLimit`，網頁只看它。
+    TDX 臺北、新北的標記不可信：連起點站都有標「只可下車」的，307 的捷運西門站也是。
+    凡是要「從某站上車、到某站下車」的查詢都必須遵守
     （`fare/pair`、`fare/from`、`od/plan`，判斷用 `appBusCanBoard`、`appBusCanAlight`）；不能搭的組合回 40020，不給價格。新增這類 API 時一併加進 `query_check.mjs` 第 10 節
   - 起迄：站序矩陣直接查，對不到再查 `fare_raw`（StopID）；`od_raw` 只看 StopID
   - 共同經營：`fare_matrix.seq_ops` 的起站、迄站業者要和這組起迄所在的變體相符（只有一個變體時不比）
@@ -133,7 +136,8 @@ TDX /v2/Bus/{API}/{範圍路徑}
   Melix 原話「StationID 一樣就是同一套比對，要合併，這跟縣市無關」。離線資料跨範圍同號只有兩種：17 組範圍對（雙北 2,652、公路客運與各縣市…）
   同號必同地（300 m 內），其他同號必相距 1 km 以上，所以不同範圍同號加 500 m 確認。同一處常有好幾個 StationID（馬路兩側、公路客運與市區公車各自編號），
   起訖展開與轉乘點都另外算「同名 100 m 內」。兩支 SQL（起點之後、終點之前的所有站）＋記憶體比對；篩選（轉乘站離起訖 300 m 內、繞路 2 倍、
-  慢於最佳 1.5 倍＋15 分）與卡片合併規則寫在檔頭。票價每段用 `appBusFareLegCalc`（和 `fare/pair` 同一個函式）。
+  慢於最佳 1.5 倍＋15 分）與卡片合併規則寫在檔頭。估計車程（`appBusOdMinutes`）：國道客運（`BusRouteType` 13，一般公路客運是 12）上下車站的生活圈不同而且不相鄰時
+  乘以 `APP_BUS_OD_FREEWAY_PERCENT`%（Melix 2026-12-27：0.6 倍）。2026-12 的離線資料裡，有逐站時刻的國道客運跨這麼遠時，班表時間是原本估計的 0.63 倍（中位數）。票價每段用 `appBusFareLegCalc`（和 `fare/pair` 同一個函式）。
   回歸：`regress_check.mjs --only od`
 - 資料品質摘要（唯讀）：後臺「離線資料」頁公車分頁，或 `/txapi/admin_download_to_sqlite/quality?transport=bus`（`busquality.php`）。
   只給人看，資料一律來自 TDX 自動更新，不在這裡手動修正

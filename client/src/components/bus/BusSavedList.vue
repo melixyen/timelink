@@ -53,6 +53,7 @@ const to = (x) => (props.kind === 'route' ? `/bus/route/${x.id}` : `/bus/stop/${
             class="is-stop"
             :name="busName(x.name) || x.stop"
             :scope="x.scope"
+            :city="x.city"
             :note="x.n ? t('bus.stopCount', { n: x.n }) : ''"
             :to="to(x)"
           />

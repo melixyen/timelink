@@ -3,14 +3,14 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { canBoard, distanceM, distanceParts, filterStops, nearestStops, normName } from '../../src/utils/busBoardPick.js'
+import { canAlight, canBoard, distanceM, distanceParts, filterStops, nearestStops, normName } from '../../src/utils/busBoardPick.js'
 
 const stop = (uid, zh, en, lat, lon, o = {}) => ({ StopUID: uid, StopName: { Zh_tw: zh, En: en }, Position: lat == null ? null : { Lat: lat, Lon: lon }, ...o })
 // 臺北車站附近往東一路排過去（每站約 100 公尺），最後一站是終點、第三站只下車、第四站沒有座標
 const stops = [
   stop('A', '臺北車站', 'Taipei Main Station', 25.0478, 121.517),
   stop('B', '台大醫院', 'NTU Hospital', 25.0478, 121.518),
-  stop('C', '捷運台大醫院站', 'MRT NTU Hospital Sta.', 25.0478, 121.519, { StopBoarding: -1 }),
+  stop('C', '捷運台大醫院站', 'MRT NTU Hospital Sta.', 25.0478, 121.519, { BoardLimit: -1 }),
   stop('D', '公園路', 'Gongyuan Rd.', null, null),
   stop('A', '臺北車站', 'Taipei Main Station', 25.0478, 121.517), // 環狀：同一站再出現一次
   stop('E', '終點站', 'Terminal', 25.0478, 121.521),
@@ -59,4 +59,10 @@ test('normName、distanceParts', () => {
   assert.deepEqual(distanceParts(1000), { unit: 'km', n: 1 })
   assert.deepEqual(distanceParts(12345), { unit: 'km', n: 12.3 })
   assert.equal(distanceParts(NaN), null)
+})
+
+test('canAlight：起點站、只上車的站不能當下車站', () => {
+  const list = [{}, { BoardLimit: 1 }, { BoardLimit: -1 }, {}].map((s, i) => ({ StopUID: String(i), StopName: { Zh_tw: `站${i}` }, ...s }))
+  assert.deepEqual(list.map((_, i) => canAlight(list, i)), [false, false, true, true])
+  assert.equal(canAlight(list, 9), false)
 })

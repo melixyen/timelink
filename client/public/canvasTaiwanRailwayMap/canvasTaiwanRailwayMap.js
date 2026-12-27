@@ -17,7 +17,7 @@
  *   map.destroy();                       // 元件卸載時釋放
  *
  * div 可以是 DOM 元素、CSS 選擇器字串、Vue 的 ref（{ value: el }）或元件實例（$el）。
- * canvas 由 library 建立，大小由 library 決定（剛好容納要畫的路網）；div 太小時由 div 捲動。
+ * 圖由 library 建立，大小由 library 決定（剛好容納要畫的路網）；div 太小時由 div 捲動。切成小塊畫，只畫看得到的地方。
  * 完整說明見同目錄的 README.md。
  *
  * 版面（座標、站級、線條轉折點）參考 melixyen/railtime 的 canvasTaiwanRailwayMap.js（極光駭客原作）。
@@ -1334,7 +1334,7 @@
     };
     // </railway-data>
 
-    var VERSION = '2.1.0';
+    var VERSION = '2.2.0';
 
     var FONT_SIZE = [29.25, 25.5, 24, 21.75, 18, 15.75, 12];   // 依站級（0 最大）的站名字級（fontScale＝1 時）
     var DOT_SIZE = [7.5, 6.5, 5.5, 4.5, 3.8, 3.2, 2.8];  // 依站級的站點半徑
@@ -1348,6 +1348,8 @@
     var FONT = '"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif';
     var FONT_EN = '"Noto Sans TC","Helvetica Neue",Arial,sans-serif';
     var SELECT_COLOR = '#e6194b';
+    var TILE = 256;                  // setup 把圖切成小塊畫，一塊的邊長（CSS px）
+    var HAN = /^[\u4e00-\u9fff]+$/;
 
     var DEFAULTS = {
         regions: 'all',          // 'all' | 生活圈代碼 | 生活圈代碼陣列
@@ -1360,7 +1362,7 @@
         selectOnClick: true,     // 點到車站就標示它，點空白就取消
         scroll: true,            // 容器沒有設定 overflow 時，自動設成 auto（圖比容器大時可以捲動）
         background: '#ffffff',
-        maxPixels: 12000000,     // canvas 實際像素的上限（約 48MB，手機記憶體）：超過就降低解析度倍率
+        maxPixels: 12000000,     // 同時畫著的實際像素上限（約 48MB，手機記憶體）：超過就降低解析度倍率
         pixelRatio: 0,           // 0＝用裝置的 devicePixelRatio
         selected: null,
         onClick: null
@@ -1621,8 +1623,13 @@
     function measureText(ctx, lines) {
         var w = 0, h = 0;
         lines.forEach(function (ln, i) {
-            ctx.font = ln.font;
-            ln.w = ctx.measureText(ln.text).width;
+            // 漢字每個字一樣寬，不用量（第一次量字要等瀏覽器準備字型，很慢）
+            if (HAN.test(ln.text)) {
+                ln.w = ln.text.length * ln.size.toFixed(1);      // 和 fontOf 一樣取到小數一位
+            } else {
+                ctx.font = ln.font;
+                ln.w = ctx.measureText(ln.text).width;
+            }
             w = Math.max(w, ln.w);
             // 第二行畫在第一行下方 0.62 倍字高（見 render），外框跟著實際的字收，不多留底部空白
             h += i === 0 ? ln.size : (i === 1 ? lines[0].size * 0.12 + ln.size * 0.5 : ln.size * 1.05);
@@ -1969,13 +1976,15 @@
         var margin = Math.ceil(Math.max(20, FONT_SIZE[0] * Math.max(0.7, scale * 0.9) * (opt.fontScale > 0 ? opt.fontScale : 1)));
         var innerW = Math.max.apply(null, blocks.map(function (b) { return b.w; }));
         var y = margin;
+        var cuts = [];                 // 不相連的兩塊之間：一條淡淡的分隔線
         blocks.forEach(function (b, i) {
+            if (i > 0) { cuts.push(Math.round(y - margin) + 0.5); }
             b.dx = margin + (innerW - b.w) / 2 - b.x1;     // 版面×scale → 畫布座標的位移
             b.dy = y - b.y1;
             b.top = y;
             y += b.h + (i < blocks.length - 1 ? margin * 2 : margin);
         });
-        return { blocks: blocks, scale: scale, margin: margin, width: Math.ceil(innerW + margin * 2), height: Math.ceil(y), regions: keys };
+        return { blocks: blocks, cuts: cuts, scale: scale, margin: margin, width: Math.ceil(innerW + margin * 2), height: Math.ceil(y), regions: keys };
     }
 
     // ------------------------------------------------------------ 繪圖
@@ -2043,6 +2052,52 @@
         ctx.lineDashOffset = 0;
     }
 
+    function nameSize(scale) { return Math.max(16, 26 * scale); }       // 生活圈名稱的字級
+
+    /** 這一塊路網裡每樣東西的外框（含線寬），只算一次 */
+    function boundsOf(blk, scale) {
+        if (blk.bounds) { return blk.bounds; }
+        var ms = scale * MARK, k = Math.max(0.75, ms), ns = nameSize(scale);
+        function around(pts, m) {
+            var b = [Infinity, Infinity, -Infinity, -Infinity];
+            pts.forEach(function (p) {
+                b[0] = Math.min(b[0], p.x - m); b[1] = Math.min(b[1], p.y - m);
+                b[2] = Math.max(b[2], p.x + m); b[3] = Math.max(b[3], p.y + m);
+            });
+            return b;
+        }
+        blk.bounds = {
+            names: blk.names.map(function (n) { var w = n.text.length * ns / 2; return [n.x - w, n.y - ns, n.x + w, n.y + ns]; }),
+            rings: blk.rings.map(function (r) { return around(r.pts, r.rad + 2 * k + 1); }),
+            links: blk.links.map(function (l) { return around([{ x: l[0], y: l[1] }, { x: l[2], y: l[3] }], 1 + ms); }),
+            dots: blk.dots.map(function (d) { return around([d], d.r + 1.2 * ms + 1); }),
+            texts: blk.texts.map(function (t) { return [t.box.x1 - 3, t.box.y1 - 3, t.box.x2 + 3, t.box.y2 + 3]; }),
+            // 路線很長、轉來轉去：一段一段算
+            pieces: blk.pieces.map(function (pc) {
+                var half = trackWidth(pc.line, ms, pc.conn) / 2 + 1, out = [];
+                for (var i = 2; i < pc.xy.length; i += 2) {
+                    out.push(around([{ x: pc.xy[i - 2], y: pc.xy[i - 1] }, { x: pc.xy[i], y: pc.xy[i + 1] }], half));
+                }
+                return out;
+            })
+        };
+        return blk.bounds;
+    }
+
+    /** 只留下壓到這塊範圍（畫布座標 [x1, y1, x2, y2]）的東西；什麼都沒有回 null */
+    function partOf(blk, scale, area) {
+        var B = boundsOf(blk, scale), any = false;
+        function on(b) {
+            return b[0] + blk.dx < area[2] && b[2] + blk.dx > area[0] && b[1] + blk.dy < area[3] && b[3] + blk.dy > area[1];
+        }
+        var part = { dx: blk.dx, dy: blk.dy };
+        Object.keys(B).forEach(function (key) {
+            part[key] = blk[key].filter(function (v, i) { return key === 'pieces' ? B.pieces[i].some(on) : on(B[key][i]); });
+            any = any || part[key].length > 0;
+        });
+        return any ? part : null;
+    }
+
     function paintBlock(ctx, blk, scale) {
         var ms = scale * MARK;
         var k = Math.max(0.75, ms);
@@ -2052,7 +2107,7 @@
 
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.font = '600 ' + Math.max(16, 26 * scale).toFixed(1) + 'px ' + FONT;
+        ctx.font = '600 ' + nameSize(scale).toFixed(1) + 'px ' + FONT;
         ctx.fillStyle = 'rgba(120,120,135,.18)';
         blk.names.forEach(function (nm) { ctx.fillText(nm.text, nm.x, nm.y); });
 
@@ -2125,13 +2180,33 @@
         return inside;
     }
 
-    /**
-     * 把排好的圖畫到 canvas 上，回傳 view：
-     *   width / height   畫布的 CSS 尺寸
-     *   hitTest(x, y, slop)  → { target: 'station' | 'label' | 'group', uid } 或 null
-     *   locate(uid)      → 車站在畫布上的位置 { x, y, r }（不在圖上回傳 null）
-     *   toMap(x, y)      → 版面座標 { x, y }（點在兩塊之間的空白回傳 null）
-     */
+    /** 把一塊範圍（畫布座標 [x1, y1, x2, y2]）裡的東西畫到 ctx；裡面什麼都沒有就不畫、回傳 false。make() 要畫時才叫，回傳 ctx */
+    function render(make, L, opt, area) {
+        var parts = L.blocks.map(function (b) { return partOf(b, L.scale, area); });
+        var cuts = L.cuts.filter(function (y) { return y + 1 > area[1] && y - 1 < area[3]; });
+        if (!cuts.length && !parts.some(Boolean)) { return false; }
+        var ctx = make();
+        ctx.clearRect(area[0], area[1], area[2] - area[0], area[3] - area[1]);
+        if (opt.background !== 'transparent') {
+            ctx.fillStyle = opt.background || '#ffffff';
+            ctx.fillRect(area[0], area[1], area[2] - area[0], area[3] - area[1]);
+        }
+        cuts.forEach(function (y) {
+            ctx.save();
+            ctx.strokeStyle = '#e4e4ea';
+            ctx.lineWidth = 1;
+            ctx.setLineDash([6, 5]);
+            ctx.beginPath();
+            ctx.moveTo(L.margin, y);
+            ctx.lineTo(L.width - L.margin, y);
+            ctx.stroke();
+            ctx.restore();
+        });
+        parts.forEach(function (p) { if (p) { paintBlock(ctx, p, L.scale); } });
+        return true;
+    }
+
+    /** 整張圖畫到一個 canvas 上，回傳 view */
     function paint(canvas, L, opt) {
         var W = L.width, H = L.height;
         var dpr = opt.pixelRatio || global.devicePixelRatio || 1;
@@ -2142,28 +2217,22 @@
             canvas.style.width = W + 'px';
             canvas.style.height = H + 'px';
         }
-        var ctx = canvas.getContext('2d');
-        ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-        ctx.clearRect(0, 0, W, H);
-        if (opt.background !== 'transparent') {
-            ctx.fillStyle = opt.background || '#ffffff';
-            ctx.fillRect(0, 0, W, H);
-        }
-        L.blocks.forEach(function (b, i) {
-            if (i > 0) {      // 不相連的兩塊之間：一條淡淡的分隔線
-                ctx.save();
-                ctx.strokeStyle = '#e4e4ea';
-                ctx.lineWidth = 1;
-                ctx.setLineDash([6, 5]);
-                ctx.beginPath();
-                ctx.moveTo(L.margin, Math.round(b.top - L.margin) + 0.5);
-                ctx.lineTo(W - L.margin, Math.round(b.top - L.margin) + 0.5);
-                ctx.stroke();
-                ctx.restore();
-            }
-            paintBlock(ctx, b, L.scale);
-        });
+        render(function () {
+            var ctx = canvas.getContext('2d');
+            ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+            return ctx;
+        }, L, opt, [0, 0, W, H]);
+        return viewOf(L, ratio);
+    }
 
+    /**
+     * 排好的圖 → view：
+     *   width / height   畫布的 CSS 尺寸
+     *   hitTest(x, y, slop)  → { target: 'station' | 'label' | 'group', uid } 或 null
+     *   locate(uid)      → 車站在畫布上的位置 { x, y, r }（不在圖上回傳 null）
+     *   toMap(x, y)      → 版面座標 { x, y }（點在兩塊之間的空白回傳 null）
+     */
+    function viewOf(L, ratio) {
         var where = {};
         L.blocks.forEach(function (b) {
             b.dots.forEach(function (d) { where[d.uid] = { x: d.x + b.dx, y: d.y + b.dy, r: d.r }; });
@@ -2208,7 +2277,7 @@
         }
 
         return {
-            width: W, height: H, scale: L.scale, pixelRatio: ratio,
+            width: L.width, height: L.height, scale: L.scale, pixelRatio: ratio,
             regions: L.regions,
             blocks: L.blocks.map(function (b) { return { regions: b.regions, x: b.x1 + b.dx, y: b.top, width: b.w, height: b.h }; }),
             dropped: L.blocks.reduce(function (n, b) { return n + b.dropped; }, 0),
@@ -2253,14 +2322,8 @@
         return o;
     }
 
-    /**
-     * 低階用法：直接畫到指定的 canvas（不建立 DOM、不處理事件），回傳 view。
-     * scale 給數字；availableWidth 有給的話，'auto' / 'fit' 會配合這個寬度。
-     */
-    function draw(canvas, options, availableWidth) {
-        var opt = mergeOptions(DEFAULTS, options);
-        var ctx = canvas.getContext('2d');
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
+    /** 照比例的選項排版：scale 是數字就用它；'auto' / 'fit' 有給 availableWidth 時配合這個寬度。ctx 只用來量字 */
+    function arrange(ctx, opt, availableWidth) {
         var L;
         if (typeof opt.scale === 'number' && opt.scale > 0) {
             L = layout(ctx, opt, opt.scale);
@@ -2279,10 +2342,16 @@
                 L = layout(ctx, opt, s);
             }
         }
-        return paint(canvas, L, opt);
+        return L;
     }
 
-    // ------------------------------------------------------------ setup：在容器裡建立 canvas、處理點擊
+    /** 低階用法：整張直接畫到指定的 canvas（不建立 DOM、不處理事件），回傳 view。比例見 arrange */
+    function draw(canvas, options, availableWidth) {
+        var opt = mergeOptions(DEFAULTS, options);
+        return paint(canvas, arrange(canvas.getContext('2d'), opt, availableWidth), opt);
+    }
+
+    // ------------------------------------------------------------ setup：在容器裡建立圖、處理點擊
 
     function resolveElement(target) {
         var doc = global.document;
@@ -2311,12 +2380,12 @@
         var wrap = doc.createElement('div');
         wrap.className = 'ctrm-wrap';
         wrap.style.cssText = 'position:relative;display:inline-block;vertical-align:top;line-height:0;';
-        var canvas = doc.createElement('canvas');
+        var canvas = doc.createElement('div');       // 整張圖的大小；裡面是一塊一塊的 canvas，只有看得到的
         canvas.className = 'ctrm-canvas';
         canvas.setAttribute('role', 'img');
         canvas.setAttribute('aria-label', '台灣軌道路網圖');
-        canvas.style.cssText = 'display:block;touch-action:pan-x pan-y;-webkit-tap-highlight-color:transparent;';
-        var marker = doc.createElement('div');       // 標示選到的車站（疊在 canvas 上，換站不用重畫）
+        canvas.style.cssText = 'position:relative;overflow:hidden;touch-action:pan-x pan-y;-webkit-tap-highlight-color:transparent;';
+        var marker = doc.createElement('div');       // 標示選到的車站（疊在圖上，換站不用重畫）
         marker.className = 'ctrm-selected';
         marker.style.cssText = 'position:absolute;display:none;box-sizing:border-box;border-radius:50%;pointer-events:none;' +
             'border:3px solid ' + SELECT_COLOR + ';box-shadow:0 0 0 4px rgba(230,25,75,.22);';
@@ -2334,10 +2403,12 @@
             }
         }
 
-        var view = null;
+        var view = null, sheet = null;               // sheet：排好的圖
         var selected = opt.selected || null;
         var destroyed = false;
         var lastWidth = 0;
+        var ruler = doc.createElement('canvas').getContext('2d');      // 只用來量字
+        var tiles = {}, spare = [], frame = 0;       // 畫著的小塊（'欄_列' → canvas，那一塊是空白時是 null）、收回來可以再用的 canvas
 
         function availWidth() {
             var w = el.clientWidth || 0;
@@ -2358,16 +2429,99 @@
             marker.style.display = 'block';
         }
 
+        /** 圖的左上角在容器裡的位置（捲動之前） */
+        function origin() {
+            var host = wrap.offsetParent === el;
+            return { x: wrap.offsetLeft - (host ? 0 : el.offsetLeft + el.clientLeft), y: wrap.offsetTop - (host ? 0 : el.offsetTop + el.clientTop) };
+        }
+
+        /** 看得到的範圍（畫布座標 [x1, y1, x2, y2]）；容器比視窗大（圖整張攤開、由頁面捲動）時只算在視窗裡的 */
+        function seen() {
+            var r = el.getBoundingClientRect(), o = origin();
+            var x = el.scrollLeft - o.x, y = el.scrollTop - o.y;
+            var w = el.clientWidth, h = el.clientHeight, W = global.innerWidth, H = global.innerHeight;
+            return [w > W ? x + Math.max(0, -r.left) : x, h > H ? y + Math.max(0, -r.top) : y,
+                w > W ? x + Math.min(w, W - r.left) : x + w, h > H ? y + Math.min(h, H - r.top) : y + h];
+        }
+
+        function dropTile(key) {
+            var c = tiles[key];
+            delete tiles[key];
+            if (c) { canvas.removeChild(c); spare.push(c); }
+        }
+
+        function clearTiles() {
+            Object.keys(tiles).forEach(dropTile);
+            spare.forEach(function (c) { c.width = c.height = 0; });      // 立刻釋放記憶體（手機）
+            spare = [];
+        }
+
+        function drawTile(i, j) {
+            var x = i * TILE, y = j * TILE, r = view.pixelRatio, c = null;
+            var px = Math.ceil((TILE + 1) * r);                            // 多畫 1px，蓋住小塊之間的縫
+            render(function () {
+                c = spare.pop() || doc.createElement('canvas');
+                if (c.width !== px) { c.width = c.height = px; }
+                c.style.cssText = 'position:absolute;left:' + x + 'px;top:' + y + 'px;width:' + px / r + 'px;height:' + px / r + 'px;';
+                canvas.appendChild(c);
+                var ctx = c.getContext('2d');
+                ctx.setTransform(r, 0, 0, r, -x * r, -y * r);
+                return ctx;
+            }, sheet, opt, [x, y, x + px / r, y + px / r]);
+            tiles[i + '_' + j] = c;
+        }
+
+        /** 補上看得到的小塊（外加一圈，捲動才接得上），其他的收回來再用。先畫看得到的；一個畫格畫不完就下一格接著畫 */
+        function fill() {
+            frame = 0;
+            var s = seen();
+            if (s[2] <= s[0] || s[3] <= s[1]) { return; }
+            // 看得到的是第 a～c 欄、第 b～d 列
+            var a = Math.floor(s[0] / TILE), b = Math.floor(s[1] / TILE), c = Math.ceil(s[2] / TILE) - 1, d = Math.ceil(s[3] / TILE) - 1;
+            var near = {}, want = [];
+            for (var i = Math.max(0, a - 1); i <= Math.min(Math.ceil(view.width / TILE) - 1, c + 1); i++) {
+                for (var j = Math.max(0, b - 1); j <= Math.min(Math.ceil(view.height / TILE) - 1, d + 1); j++) {
+                    near[i + '_' + j] = true;
+                    if ((i + '_' + j) in tiles) { continue; }
+                    var ring = i < a || i > c || j < b || j > d;
+                    want.push([(ring ? 1000 : 0) + Math.abs(i - (a + c) / 2) + Math.abs(j - (b + d) / 2), i, j]);
+                }
+            }
+            Object.keys(tiles).forEach(function (key) { if (!near[key]) { dropTile(key); } });
+            want.sort(function (p, q) { return p[0] - q[0]; });
+            var until = global.performance.now() + 10;
+            while (want.length && global.performance.now() < until) {
+                var t = want.shift();
+                drawTile(t[1], t[2]);
+            }
+            if (want.length) { later(); }
+        }
+        function later() { if (!frame) { frame = global.requestAnimationFrame(fill); } }
+
+        /** 小塊的解析度倍率：看得到的加外圈一起算，不超過 maxPixels */
+        function tileRatio() {
+            var n = Math.min(sheet.width, Math.min(el.clientWidth, global.innerWidth) + TILE * 2) / TILE + 1;
+            n *= Math.min(sheet.height, Math.min(el.clientHeight, global.innerHeight) + TILE * 2) / TILE + 1;
+            return Math.min(opt.pixelRatio || global.devicePixelRatio || 1, 3, Math.sqrt((opt.maxPixels || DEFAULTS.maxPixels) / (n * TILE * TILE)));
+        }
+
+        function resize(width) {
+            lastWidth = width;
+            sheet = arrange(ruler, opt, width);
+            canvas.style.width = sheet.width + 'px';
+            canvas.style.height = sheet.height + 'px';
+        }
+
         function redraw() {
             if (destroyed) { return api; }
-            lastWidth = availWidth();
-            view = draw(canvas, opt, lastWidth);
-            // 畫完之後容器冒出直向捲軸、可用寬度變窄：照新的寬度再排一次，免得多出橫向捲軸
+            resize(availWidth());
+            // 容器冒出直向捲軸、可用寬度變窄：照新的寬度再排一次，免得多出橫向捲軸
             var after = availWidth();
-            if (typeof opt.scale !== 'number' && after > 0 && after < lastWidth - 1 && view.width > after) {
-                lastWidth = after;
-                view = draw(canvas, opt, after);
-            }
+            if (typeof opt.scale !== 'number' && after > 0 && after < lastWidth - 1 && sheet.width > after) { resize(after); }
+            view = viewOf(sheet, tileRatio());
+            canvas.style.background = opt.background || '#ffffff';
+            clearTiles();
+            later();
             placeMarker();
             return api;
         }
@@ -2376,8 +2530,9 @@
             var p = view ? view.locate(uid) : null;
             if (!p) { return api; }
             if (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1) {
-                var left = wrap.offsetLeft + p.x - el.clientWidth / 2;
-                var top = wrap.offsetTop + p.y - el.clientHeight / 2;
+                var o = origin();
+                var left = o.x + p.x - el.clientWidth / 2;
+                var top = o.y + p.y - el.clientHeight / 2;
                 if (el.scrollTo && smooth) { el.scrollTo({ left: left, top: top, behavior: 'smooth' }); }
                 else { el.scrollLeft = left; el.scrollTop = top; }
             } else if (marker.scrollIntoView && selected === uid) {
@@ -2446,11 +2601,16 @@
 
         canvas.addEventListener('click', onClick);
         canvas.addEventListener('mousemove', onMove);
+        // 容器自己捲動、外面的頁面捲動都收得到
+        var CAPTURE = { capture: true, passive: true };
+        global.addEventListener('scroll', later, CAPTURE);
+        global.addEventListener('resize', later);
 
         // 容器寬度改變（轉向、版面變動）而且比例是自動的 → 重排
         var observer = null, resizeTimer = null;
         if (global.ResizeObserver) {
             observer = new global.ResizeObserver(function () {
+                later();
                 if (typeof opt.scale === 'number') { return; }
                 if (Math.abs(availWidth() - lastWidth) < 24) { return; }
                 global.clearTimeout(resizeTimer);
@@ -2461,13 +2621,19 @@
                     // 比例沒變就不用重畫（常見：已經是 minScale 或 maxScale）
                     var probe = opt.scale === 'fit' ? -1 : Math.min(opt.maxScale, Math.max(minScaleOf(opt), before * w / (view ? view.width : w)));
                     lastWidth = w;
-                    if (probe < 0 || Math.abs(probe - before) > 0.01) { redraw(); }
+                    if (probe >= 0 && Math.abs(probe - before) <= 0.01) { return; }
+                    // 圖變大變小了：畫面中間還是原來的地方
+                    var old = view, x = el.scrollLeft + w / 2, y = el.scrollTop + el.clientHeight / 2;
+                    redraw();
+                    el.scrollLeft = x * view.width / old.width - w / 2;
+                    el.scrollTop = y * view.height / old.height - el.clientHeight / 2;
                 }, 150);
             });
             observer.observe(el);
         }
 
         var api = {
+            /** 整張圖的元素（2.2.0 起是 div，裡面是一塊一塊的 canvas）：量位置用 */
             canvas: canvas,
             element: el,
             /** 重畫（資料或容器大小改變之後） */
@@ -2515,8 +2681,15 @@
                 if (handlers[type]) { handlers[type] = handlers[type].filter(function (f) { return fn && f !== fn; }); }
                 return api;
             },
-            toDataURL: function (type, quality) { return canvas.toDataURL(type || 'image/png', quality); },
-            /** 釋放：移除 canvas 與事件（Vue 元件卸載時呼叫） */
+            /** 整張圖存成圖片 */
+            toDataURL: function (type, quality) {
+                var c = doc.createElement('canvas');
+                draw(c, opt, lastWidth);
+                var url = c.toDataURL(type || 'image/png', quality);
+                c.width = c.height = 0;
+                return url;
+            },
+            /** 釋放：移除圖與事件（Vue 元件卸載時呼叫） */
             destroy: function () {
                 if (destroyed) { return; }
                 destroyed = true;
@@ -2524,7 +2697,10 @@
                 if (observer) { observer.disconnect(); }
                 canvas.removeEventListener('click', onClick);
                 canvas.removeEventListener('mousemove', onMove);
-                canvas.width = canvas.height = 0;          // 立刻釋放 canvas 的記憶體（手機）
+                global.removeEventListener('scroll', later, CAPTURE);
+                global.removeEventListener('resize', later);
+                global.cancelAnimationFrame(frame);
+                clearTiles();
                 if (wrap.parentNode) { wrap.parentNode.removeChild(wrap); }
                 if (savedOverflow !== null) { el.style.overflow = savedOverflow; }
                 handlers.click = [];

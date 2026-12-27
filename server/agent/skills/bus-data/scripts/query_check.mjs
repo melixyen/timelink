@@ -34,9 +34,9 @@ const ok = (cond, msg) => {
   }
 };
 
-/** 上下車限制（StopBoarding：-1 只可下車、1 只可上車）：挑站時用，不能搭的組合 fare/pair 回 40020 */
-const canBoard = (s) => s.StopBoarding !== -1;
-const canAlight = (s) => s.StopBoarding !== 1;
+/** 上下車限制（BoardLimit：-1 只可下車、1 只可上車）：挑站時用，不能搭的組合 fare/pair 回 40020 */
+const canBoard = (s) => s.BoardLimit !== -1;
+const canAlight = (s) => s.BoardLimit !== 1;
 
 /** 預期失敗的呼叫：回 [HTTP 狀態, errorCode, 出錯的參數] */
 async function apiFail(path, params = {}) {
@@ -71,20 +71,35 @@ async function pair(sub, dir, from, to) {
 }
 
 /**
- * 各範圍找有上下車限制的子路線，每一種組合挑一組站查 fare/pair（站只出現一次的，避免環狀路線有別的站位可搭）。
+ * 上下車限制只看國道客運（BusRouteType 13）：市區公車與一般公路客運的 BoardLimit 都要是 0，StopBoarding 照 TDX 原值（307 有標「只可下車」的）。
+ * 國道客運找有上下車限制的子路線，每一種組合挑幾組站查 fare/pair（站只出現一次的，避免環狀路線有別的站位可搭）。
  * 不能搭的要回 400／40020 且指出參數；可以搭的（只可上車的站上車、只可下車的站下車）照常回答
  */
 async function checkBoarding() {
   const PER = 3; // 每種組合查幾組
   const kinds = [
-    { name: '只可下車的站上車', a: (s) => s.StopBoarding === -1, b: canAlight, param: 'from', n: 0, bad: [] },
-    { name: '只可上車的站下車', a: canBoard, b: (s) => s.StopBoarding === 1, param: 'to', n: 0, bad: [] },
-    { name: '只可上車的站上車、只可下車的站下車', a: (s) => s.StopBoarding === 1, b: (s) => s.StopBoarding === -1, param: null, n: 0, bad: [] },
+    { name: '只可下車的站上車', a: (s) => s.BoardLimit === -1, b: canAlight, param: 'from', n: 0, bad: [] },
+    { name: '只可上車的站下車', a: canBoard, b: (s) => s.BoardLimit === 1, param: 'to', n: 0, bad: [] },
+    { name: '只可上車的站上車、只可下車的站下車', a: (s) => s.BoardLimit === 1, b: (s) => s.BoardLimit === -1, param: null, n: 0, bad: [] },
   ];
   let from = 0;
   const fromBad = [];
-  for (const scope of ['TPE', 'THB', 'NWT']) {
+  let plain = 0;
+  const marked = [];
+  let raw = 0;
+  for (const scope of ['TPE', 'NWT', 'THB', 'TNN']) {
     const { Routes } = await api('public_bus_route/list', { scope });
+    for (const r of Routes.filter((x) => x.BusRouteType !== 13).slice(0, 15).concat(scope === 'TPE' ? [{ RouteUID: 'TPE16111' }] : [])) {
+      const d = await api('public_bus_route/detail', { route: r.RouteUID });
+      plain++;
+      if (d.SubRoutes.some((x) => x.Stops.some((y) => y.BoardLimit !== 0))) marked.push(r.RouteUID);
+      if (r.RouteUID === 'TPE16111') raw = d.SubRoutes.flatMap((x) => x.Stops).filter((y) => y.StopBoarding === -1).length;
+    }
+  }
+  ok(!marked.length, `市區公車、一般公路客運 ${plain} 條都沒有上下車限制${marked.length ? '，不符 ' + marked.slice(0, 3).join('；') : ''}`);
+  ok(raw > 0, `原值照存：307 有 ${raw} 個站牌的 StopBoarding 是 -1`);
+  for (const scope of ['THB']) {
+    const Routes = (await api('public_bus_route/list', { scope })).Routes.filter((x) => x.BusRouteType === 13);
     let looked = 0;
     const need = Object.fromEntries(kinds.map((k) => [k.name, PER]));
     for (const r of Routes) {
@@ -259,7 +274,7 @@ async function main() {
   ok(times.length > 0 && times.every(([t, m]) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t) && Number.isInteger(m) && t === `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`),
     `首末班時刻 00–23 時、分鐘數一致（${times.length} 筆，例 ${times[0] ? times[0].join(' / ') : '—'}）`);
 
-  console.log('10. 上下車限制：只可下車的站不能上車、只可上車的站不能下車（預期答案依官方 StopBoarding，不和其他票價 API 互比）');
+  console.log('10. 上下車限制：只可下車的站不能上車、只可上車的站不能下車（只看國道客運，預期答案依 BoardLimit，不和其他票價 API 互比）');
   await checkBoarding();
 
   console.log(`\n通過 ${passed}，失敗 ${failed}`);

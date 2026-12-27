@@ -12,7 +12,7 @@ import { config } from '@/config'
 import { SUPPORTED_LOCALES } from '@/i18n'
 import { usePublicStationStore } from '@/stores/publicStation'
 import { usePublicLineStore } from '@/stores/publicLine'
-import { useTransportStore } from '@/stores/transports'
+import { hasTransport, useTransportStore } from '@/stores/transports'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -26,15 +26,16 @@ onMounted(() => {
   lineStore.ensureLoaded().catch(() => {})
 })
 
-/** 各節與說明項目（key 對應 i18n：節名 about.sec.<節>，項目 about.<節>.<項>.t／.b）；kind 是有連結的特殊內文 */
+const bus = hasTransport('bus')
+/** 各節與說明項目（key 對應 i18n：節名 about.sec.<節>，項目 about.<節>.<項>.t／.b）；沒開放的功能（公車客運、AI 助理）不列 */
 const SECTIONS = [
   { id: 'start', icon: 'search', items: ['s1', 's2', 's3'], steps: true },
-  { id: 'form', icon: 'route', items: ['station', 'time', 'week', 'by', 'extra'] },
+  { id: 'form', icon: 'route', items: ['station', 'time', 'week', 'by', 'extra', ...(bus ? ['use'] : [])] },
   { id: 'mode', icon: 'clock', items: ['traveler', 'research'] },
   { id: 'result', icon: 'check', items: ['card', 'diagram', 'stops', 'day', 'sort', 'fare', 'filter', 'shift', 'base'] },
-  { id: 'trip', icon: 'route', items: ['page', 'plans', 'detail', ...(transports.ai ? ['ai'] : [])] },
+  { id: 'trip', icon: 'route', items: ['page', 'detail', ...(transports.ai ? ['ai', 'plans'] : [])] },
   { id: 'advanced', icon: 'filter', items: ['picker', 'share', 'lang', 'pages'] },
-  { id: 'data', icon: 'info', items: ['coverage', 'source', 'api'] },
+  { id: 'data', icon: 'info', items: ['coverage', ...(bus ? ['bus'] : []), 'source', 'api'] },
 ]
 
 /** 內文帶入的數字 */
@@ -215,7 +216,7 @@ onBeforeUnmount(() => observer?.disconnect())
                   <code v-for="path in apiPaths" :key="path">{{ config.apiBaseUrl }}{{ path }}</code>
                 </p>
                 <p v-if="it.key === 'page'" class="about-links">
-                  <train-button size="small" round to="/trip">{{ t('nav.trip') }}</train-button>
+                  <train-button size="small" round to="/">{{ t('nav.journey') }}</train-button>
                 </p>
                 <p v-if="it.key === 'pages'" class="about-links">
                   <train-button size="small" round to="/stations">{{ t('nav.stations') }}</train-button>

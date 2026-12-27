@@ -6,8 +6,8 @@ import { t } from '@/i18n'
 import { config } from '@/config'
 import { buildRouteText } from '@/utils/format'
 import { nextSlot } from '@/utils/nextSlot'
-import { usePublicStationStore } from '@/stores/publicStation'
 import { usePublicLineStore } from '@/stores/publicLine'
+import { usePublicStationStore } from '@/stores/publicStation'
 
 /** 星期幾（依目前語言） */
 export function weekNames() {
@@ -49,10 +49,32 @@ export function byOptions() {
 /**
  * 時刻檢索（轉乘查詢）。
  * 資料來源：/txapi/app_trip/journeys（路由與時刻表組合由後端計算，前端只負責呈現）；
- * 旅客模式帶 search_time，研究模式帶 start、end
+ * 旅客模式帶 search_time，研究模式帶 start、end。
+ * 起訖一定要是選定的車站：車站資料載入後，查不到的代碼（舊網址、寫錯的）不能查
  */
 export const useSearchStore = defineStore('search', () => {
-  const publicStation = usePublicStationStore()
+  const stations = usePublicStationStore()
+  const chosen = (uid) => !!uid && (!stations.loaded || stations.stationMap.has(uid))
+  return setupSearch({ ready: (f) => chosen(f.from) && chosen(f.to) })
+})
+
+/**
+ * 查詢條件與結果。首頁的旅程（stores/tripSearch.js）用同一套，不同的地方由參數換掉：
+ *   extra       表單多出來的欄位
+ *   ready       (form) => 起訖都填了沒有
+ *   ends        (form) => 起訖與其他只有它才有的查詢參數
+ *   journeys    (params, form) => 查詢，回應格式同 app_trip/journeys
+ *   routes      (form) => 可以勾選的路由清單，格式同 app_trip/routes 的 routes
+ *   listResults 路由清單要不要補上查詢結果裡的路由（含公車的路由後端沒有清單）
+ */
+export function setupSearch({
+  extra = {},
+  ready = (f) => !!f.from && !!f.to,
+  ends = (f) => ({ from: f.from, to: f.to }),
+  journeys: fetchJourneys = (params) => api.journeys(params),
+  routes: fetchRoutes = async (f) => (await api.routes({ from: f.from, to: f.to, extra: f.extra, limit: config.routeListLimit })).data?.routes || [],
+  listResults = false,
+} = {}) {
   const publicLine = usePublicLineStore()
   /**
    * mode：traveler（旅客模式，預設）只給一個時刻 time，後端 search_time 列出各種走法最接近的那幾班
@@ -73,6 +95,7 @@ export const useSearchStore = defineStore('search', () => {
     sort: 'arrival',
     extra: 0,
     limit: config.defaultResultLimit,
+    ...extra,
   })
   const isTraveler = computed(() => form.mode !== 'research')
 
@@ -80,6 +103,10 @@ export const useSearchStore = defineStore('search', () => {
   const picks = ref({})
   const tags = ref({})
   const meta = ref(null)
+  /** 後端回的 data（起訖實際用的是哪裡、沒有方案的原因…） */
+  const data = ref(null)
+  /** data 是用哪些條件查出來的（送出當時的 form）；之後改了表單也不變 */
+  const asked = ref(null)
   const loading = ref(false)
   /** 第幾次查詢。查到一半又查別的、或清掉結果（reset）時加一，先前那次晚到的結果就不用 */
   let runSeq = 0
@@ -101,9 +128,9 @@ export const useSearchStore = defineStore('search', () => {
   const routeOptionCache = new Map()
   /** pickedRoutes 是在哪一組起訖站與 extra 下選的 */
   let pickedFor = ''
-  const routeKey = () => `${form.from}|${form.to}|${form.extra}`
+  const routeKey = (f = form) => JSON.stringify([ends(f), f.extra])
 
-  const canSearch = computed(() => !!form.from && !!form.to)
+  const canSearch = computed(() => ready(form))
 
   /**
    * 慢方案的門檻（與後端 journey.php 的 _slow 相同，逐一方案判斷、不是整條路由）：
@@ -252,6 +279,7 @@ export const useSearchStore = defineStore('search', () => {
     picks.value = {}
     tags.value = {}
     meta.value = null
+    data.value = null
     error.value = ''
     failure.value = ''
     searched.value = false
@@ -261,15 +289,18 @@ export const useSearchStore = defineStore('search', () => {
   }
 
   /**
-   * 起訖站間所有路由（不看時刻，供「選擇路由」視窗勾選）。同一組起訖站與 extra 只查一次
+   * 起訖站間所有路由（不看時刻，供「選擇路由」視窗勾選）。同一組起訖站與 extra 只查一次；
+   * listResults：每次打開都補上目前結果裡的路由，先前補過的留著（換時段後已勾的還在）
    */
   async function loadRouteOptions() {
     const key = routeKey()
-    if (routeOptionCache.has(key)) return routeOptionCache.get(key)
-    const res = await api.routes({ from: form.from, to: form.to, extra: form.extra, limit: config.routeListLimit })
-    const list = res.data?.routes || []
-    routeOptionCache.set(key, list)
-    return list
+    if (!routeOptionCache.has(key)) routeOptionCache.set(key, await fetchRoutes(form))
+    const list = routeOptionCache.get(key)
+    if (!listResults || !asked.value || routeKey(asked.value) !== key) return list
+    const more = new Map(journeys.value.map((j) => [j.route, { route: j.route, Legs: j.Legs, TransferCount: j.TransferCount, EstimatedMinutes: j.TravelMinutes }]))
+    list.forEach((r) => more.delete(r.route))
+    routeOptionCache.set(key, [...list, ...more.values()])
+    return routeOptionCache.get(key)
   }
 
   /** 票價排序用的值：方案的分段票價合計（Fare.Total）；有一段查不到（null）的排最後 */
@@ -315,6 +346,9 @@ export const useSearchStore = defineStore('search', () => {
     }
   }
 
+  /** 旅客模式：表單 → 查詢參數 */
+  const travelerParams = (f) => ({ ...ends(f), week: f.week, search_time: f.time, by: f.by, extra: f.extra, limit: f.limit })
+
   /** 回傳方案；失敗是 null；查到一半被新的查詢或 reset 取代是 false（呼叫的地方不要再動畫面與網址） */
   async function run() {
     if (!canSearch.value) {
@@ -324,6 +358,7 @@ export const useSearchStore = defineStore('search', () => {
     // 起訖站或不搭的列車改了，原本指定的路由就不適用，回到一般查詢
     if (pickedRoutes.value.length && pickedFor !== routeKey()) pickedRoutes.value = []
     const seq = ++runSeq
+    const sent = { ...form }
     loading.value = true
     error.value = ''
     failure.value = ''
@@ -333,18 +368,9 @@ export const useSearchStore = defineStore('search', () => {
     if (isTraveler.value) pickedRoutes.value = []
     const routed = pickedRoutes.value.length > 0
     const params = isTraveler.value
-      ? {
-          from: form.from,
-          to: form.to,
-          week: form.week,
-          search_time: form.time,
-          by: form.by,
-          extra: form.extra,
-          limit: form.limit,
-        }
+      ? travelerParams(form)
       : {
-          from: form.from,
-          to: form.to,
+          ...ends(form),
           week: form.week,
           // 研究模式的時段是標準時間（00～23 時）：end 早於 start＝跨過午夜；00:00～03:59 屬於前一天營運日的深夜，由後端換算
           start: form.start,
@@ -356,13 +382,15 @@ export const useSearchStore = defineStore('search', () => {
           routes: routed ? pickedRoutes.value.join(',') : undefined,
         }
     try {
-      let res = await api.journeys(params)
+      let res = await fetchJourneys(params, form)
       if (routed && !res.meta?.fixed) res = await fetchByRouteTrains(params)
       if (seq !== runSeq) return false
       journeys.value = res.data?.journeys || []
       picks.value = res.data?.picks || {}
       tags.value = res.data?.tags || {}
       meta.value = res.meta || null
+      data.value = res.data || null
+      asked.value = sent
       searched.value = true
       return journeys.value
     } catch (e) {
@@ -370,6 +398,7 @@ export const useSearchStore = defineStore('search', () => {
       failure.value = apiErrorText(e)
       journeys.value = []
       meta.value = null
+      data.value = null
       searched.value = true
       return null
     } finally {
@@ -391,6 +420,8 @@ export const useSearchStore = defineStore('search', () => {
     picks,
     tags,
     meta,
+    data,
+    asked,
     loading,
     error,
     failure,
@@ -408,5 +439,6 @@ export const useSearchStore = defineStore('search', () => {
     run,
     loadRouteOptions,
     searchWithRoutes,
+    travelerParams,
   }
-})
+}

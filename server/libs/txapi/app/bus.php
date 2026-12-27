@@ -96,13 +96,13 @@ function appBusMatchRank($name, $q)
 }
 
 /** 範圍參數（scope=TPE,NWT）；不認得的回 40020。$required：沒給時回 40021 */
-function appBusScopeParam($required = false)
+function appBusScopeParam($required = false, $param = 'scope')
 {
-    $list = appParamList('scope');
+    $list = appParamList($param);
     $all = busScopes();
     foreach ($list as $s) {
         if (!isset($all[$s])) {
-            appFail(40020, ['param' => 'scope', 'detail' => '不認得的範圍代碼 ' . $s . '，可用：' . implode('、', array_keys($all))]);
+            appFail(40020, ['param' => $param, 'detail' => '不認得的範圍代碼 ' . $s . '，可用：' . implode('、', array_keys($all))]);
         }
     }
     if ($required && !$list) {
@@ -246,14 +246,26 @@ function appBusStopBasic(array $s)
     ];
 }
 
-/** 子路線各變體的站序：'方向|變體' => [[seq, stop_uid, boarding], …]（依站序） */
+/**
+ * 上下車限制的 SQL 運算式：1 只能上車、-1 只能下車、0 沒有限制。$q 是 seq 的別名。
+ * 只有國道客運才看 StopBoarding，市區公車與一般公路客運每一站都可以上下車（Melix 2026-12-27）：TDX 的標記在這些路線不可信，
+ * 臺北、新北連起點站都有標「只可下車」的，同一站位不同路線也互相矛盾（307 的捷運西門站）。
+ * 資料庫照存原值（seq.boarding），要判斷能不能上下車的地方一律用這個，不直接讀 boarding
+ */
+function appBusLimitSql($q)
+{
+    return "(CASE WHEN $q.boarding IN (1, -1) AND EXISTS (SELECT 1 FROM subroute ls JOIN route lr ON lr.route_uid = ls.route_uid
+             WHERE ls.subroute_uid = $q.subroute_uid AND lr.route_type = " . APP_BUS_TYPE_FREEWAY . ") THEN $q.boarding ELSE 0 END)";
+}
+
+/** 子路線各變體的站序：'方向|變體' => [[seq, stop_uid, 上下車限制（appBusLimitSql）, StopBoarding 原值], …]（依站序） */
 function appBusSubRouteSeq($sub, $dir = null)
 {
-    $sql = 'SELECT direction, variant, seq, stop_uid, boarding FROM seq WHERE subroute_uid = ?' . ($dir === null ? '' : ' AND direction = ?')
+    $sql = 'SELECT direction, variant, seq, stop_uid, boarding, ' . appBusLimitSql('q') . ' lim FROM seq q WHERE subroute_uid = ?' . ($dir === null ? '' : ' AND direction = ?')
          . ' ORDER BY direction, variant, seq';
     $out = [];
     foreach (appBusDb()->all($sql, $dir === null ? [$sub] : [$sub, $dir]) as $x) {
-        $out[$x['direction'] . '|' . $x['variant']][] = [(int) $x['seq'], $x['stop_uid'], $x['boarding'] === null ? null : (int) $x['boarding']];
+        $out[$x['direction'] . '|' . $x['variant']][] = [(int) $x['seq'], $x['stop_uid'], (int) $x['lim'], $x['boarding'] === null ? null : (int) $x['boarding']];
     }
     return $out;
 }
@@ -403,7 +415,7 @@ function appPublicBusRouteDetail()
         $list = [];
         foreach ($seqs[$s['subroute_uid']][$s['direction'] . '|' . $s['variant']] ?? [] as $x) {
             $st = $stops[$x[1]] ?? null;
-            $list[] = ['StopSequence' => $x[0], 'StopUID' => $x[1], 'StopBoarding' => $x[2]]
+            $list[] = ['StopSequence' => $x[0], 'StopUID' => $x[1], 'StopBoarding' => $x[3], 'BoardLimit' => $x[2]]
                     + ($st ? array_diff_key(appBusStopBasic($st), ['StopUID' => 1, 'Scope' => 1]) : ['StopName' => null]);
         }
         $out[] = [
@@ -430,7 +442,7 @@ function appPublicBusRouteDetail()
         'Route'     => appBusRouteBasic($r) + ['Operators' => appBusOperatorList($r['scope'], $r['operators'], $ops)],
         'Fare'      => appBusFareText($text) + ['Detail' => txapiUrl('public_bus_fare', 'route', ['route' => $r['route_uid']])],
         'SubRoutes' => $out,
-        'Note'      => 'Variant：同一子路線同方向、共同經營但站序不同時分開列（依業者排序，0 起算）。StopBoarding：0＝可上下車、1＝只能上車、-1＝只能下車（TDX 原值）。'
+        'Note'      => 'Variant：同一子路線同方向、共同經營但站序不同時分開列（依業者排序，0 起算）。StopBoarding：0＝可上下車、1＝只能上車、-1＝只能下車（TDX 原值）；能不能上下車看 BoardLimit（值的意思相同，只有國道客運會有限制，其他路線一律 0）。'
                      . 'RealTime 是即時 API 的網址（本站 /api/ 轉發 TDX），回應用 StopUID 對回 Stops',
     ]);
 }
@@ -658,12 +670,17 @@ function appPublicBusStopSearch()
     $q = appBusQueryParam();
     $scopes = appBusScopeParam();
     $limit = appBusLimitParam();
-    appSend(appBusStopSearch($q, $scopes, $limit), ['q' => $q, 'scope' => $scopes, 'limit' => $limit]);
+    $first = appBusScopeParam(false, 'first');
+    appSend(appBusStopSearch($q, $scopes, $limit, $first), ['q' => $q, 'scope' => $scopes, 'first' => $first, 'limit' => $limit]);
 }
 
-/** 站名搜尋（stop/search 與 app_trip/plan 共用）：$q 是 appBusNorm 正規化後的關鍵字，$scopes 空陣列＝全部。回 ['Total', 'Groups'] */
-function appBusStopSearch($q, array $scopes, $limit)
+/** 站名搜尋：$q 是 appBusNorm 正規化後的關鍵字，$scopes 空陣列＝全部，$first：所在地在這些縣市的依序排最前面（不排除其他的）。回 ['Total', 'Groups'] */
+function appBusStopSearch($q, array $scopes, $limit, array $first = [])
 {
+    $near = function (array $g) use ($first) {
+        $i = array_search($g['stops'][0]['city'] ?? $g['scope'], $first, true);
+        return $i === false ? count($first) : $i;
+    };
     // name_key 已依 busNameNorm 正規化（q 也是），LIKE 的 % _ \ 要跳脫
     $args = ['%' . addcslashes($q, '%_\\') . '%'];
     $sql = "SELECT * FROM stop WHERE name_key LIKE ? ESCAPE '\\'";
@@ -685,7 +702,7 @@ function appBusStopSearch($q, array $scopes, $limit)
     }
     // 先依站位（範圍＋StationID）分組再取 limit；站位的相符程度取旗下站牌最好的
     // 站位的 StopUIDs、名稱、座標用旗下全部站牌（不只名稱符合的那幾個）
-    // 加速：排序先看相符程度、再看範圍順序，這兩項不用補站牌就知道。依（相符程度, 範圍）分桶、桶依序排，
+    // 加速：排序先看縣市、相符程度、範圍順序，這幾項不用補站牌就知道。依這幾項分桶、桶依序排，
     // 只把排得進前 limit 名的桶補成旗下全部站牌、算名稱再排（桶內順序要看補完的名稱與站牌數），結果和全部補完再排相同
     $buckets = [];
     $total = 0;
@@ -693,13 +710,12 @@ function appBusStopSearch($q, array $scopes, $limit)
         $g['rank'] = min(array_map(function ($s) use ($rank) {
             return $rank[$s['stop_uid']];
         }, $g['stops']));
-        $buckets[$g['rank'] . '|' . appBusScopeOrder($g['scope'])][] = $g;
+        $g['near'] = $near($g);
+        $buckets[$g['near'] . '|' . $g['rank'] . '|' . appBusScopeOrder($g['scope'])][] = $g;
         $total++;
     }
     uksort($buckets, function ($a, $b) {
-        [$ra, $oa] = explode('|', $a);
-        [$rb, $ob] = explode('|', $b);
-        return (int) $ra <=> (int) $rb ?: (int) $oa <=> (int) $ob;
+        return array_map('intval', explode('|', $a)) <=> array_map('intval', explode('|', $b));
     });
     $groups = [];
     foreach ($buckets as $list) {
@@ -716,7 +732,7 @@ function appBusStopSearch($q, array $scopes, $limit)
     usort($groups, function ($a, $b) {
         $na = $a['basic']['StationName']['Zh_tw'];
         $nb = $b['basic']['StationName']['Zh_tw'];
-        return $a['rank'] <=> $b['rank'] ?: appBusScopeOrder($a['scope']) <=> appBusScopeOrder($b['scope'])
+        return $a['near'] <=> $b['near'] ?: $a['rank'] <=> $b['rank'] ?: appBusScopeOrder($a['scope']) <=> appBusScopeOrder($b['scope'])
             ?: mb_strlen($na) <=> mb_strlen($nb) ?: strcmp($na, $nb)
             ?: count($b['stops']) <=> count($a['stops']) ?: strcmp($a['key'], $b['key']);
     });
@@ -725,6 +741,21 @@ function appBusStopSearch($q, array $scopes, $limit)
         $out[] = $g['basic'] + ['Match' => ['exact', 'prefix', 'contains'][$g['rank']]];
     }
     return ['Total' => $total, 'Groups' => $out];
+}
+
+/** 名稱裡有 $name 的站牌，同名、同縣市又靠在一起（同一格，約 300 公尺）的算一筆：['StationName', 'City', 'Position', 'Size'（站牌數）]。找地點用（place.php），不必組成站位 */
+function appBusStopNamed($name)
+{
+    $q = appBusNorm($name);
+    if ($q === '') {
+        return [];
+    }
+    $rows = appBusDb()->all("SELECT name_zh, MIN(name_en) AS name_en, COALESCE(city, scope) AS city, AVG(lat) AS lat, AVG(lon) AS lon, COUNT(*) AS n FROM stop
+                             WHERE name_key LIKE ? ESCAPE '\\' AND lat IS NOT NULL AND lon IS NOT NULL GROUP BY name_zh, COALESCE(city, scope), lat / 300, lon / 300 ORDER BY MIN(stop_uid)",
+                            ['%' . addcslashes($q, '%_\\') . '%']);
+    return array_map(function ($r) {
+        return ['StationName' => appBusName($r['name_zh'], $r['name_en']), 'City' => $r['city'], 'Position' => ['Lat' => $r['lat'] / 1e5, 'Lon' => $r['lon'] / 1e5], 'Size' => (int) $r['n']];
+    }, $rows);
 }
 
 /**
@@ -858,7 +889,7 @@ function appBusStopDetailList(array $uids)
             appFail(40420, ['what' => '站牌', 'id' => $uid]);
         }
         $list = [];
-        $rows = $db->all('SELECT q.subroute_uid, q.direction, q.variant, q.seq, q.boarding, s.route_uid, s.name_zh, s.name_en
+        $rows = $db->all('SELECT q.subroute_uid, q.direction, q.variant, q.seq, q.boarding, ' . appBusLimitSql('q') . ' lim, s.route_uid, s.name_zh, s.name_en
                           FROM seq q JOIN subroute s ON s.subroute_uid = q.subroute_uid AND s.direction = q.direction AND s.variant = q.variant
                           WHERE q.stop_uid = ? ORDER BY s.route_uid, q.direction, q.subroute_uid, q.variant, q.seq', [$uid]);
         foreach ($rows as $x) {
@@ -870,7 +901,7 @@ function appBusStopDetailList(array $uids)
             $list[] = ['RouteUID' => $x['route_uid'], 'RouteName' => $r ? appBusName($r['name_zh'], $r['name_en']) : null,
                        'SubRouteUID' => $x['subroute_uid'], 'Direction' => (int) $x['direction'], 'Variant' => (int) $x['variant'],
                        'SubRouteName' => appBusName($x['name_zh'], $x['name_en']), 'StopSequence' => (int) $x['seq'],
-                       'StopBoarding' => $x['boarding'] === null ? null : (int) $x['boarding'],
+                       'StopBoarding' => $x['boarding'] === null ? null : (int) $x['boarding'], 'BoardLimit' => (int) $x['lim'],
                        'Headsign' => $last ? appBusName($last['name_zh'], $last['name_en']) : null,
                        'IsLastStop' => $last && (int) $last['seq'] === (int) $x['seq']];
         }

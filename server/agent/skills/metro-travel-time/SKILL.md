@@ -142,5 +142,5 @@ TDX 站間時間比時刻表長時會對到下一班（例如環狀輕軌 C1→C
 - 機捷不會出現在 `routes[]`，只在 `matrices[]`；機捷與高捷的原始值是整分鐘
 - 不要用站別時刻表的發車時間差推導站間時間來**取代** TDX 資料：精度只到分鐘，且約 6～8% 的區間對不上；只在 TDX 沒有那一段時才用（第 3、4 層）
 - 每次同步後看建置回應的 `rebuilt.filled.travel`：列出哪些路線用了 `tdx` 以外的來源
-- 需要轉乘（跨路線、跨系統）時 API 回空陣列，要分段查詢；跨系統轉乘資料尚未建立
+- 需要轉乘（跨路線、跨系統）時這支 API 回空陣列；要轉乘的用 `app_trip/journeys`（見 rail-transfer）
 - 淡海、安坑輕軌 TDX 沒有 S2STravelTime，改由車站時刻表串車推算起訖矩陣（`timetable`，mixed；見 rail-travel-time 的 F）

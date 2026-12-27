@@ -31,8 +31,25 @@
 .bus-home__pad {
   margin-top: 12px;
 }
-.bus-home.is-mobile .bus-home__panel {
+.bus-home.is-mobile .bus-home__panel,
+.bus-home.is-mobile.is-od .bus-home__top {
   padding: 10px;
+}
+/* 手機的起訖分頁：卡片只包標題和分頁，起訖欄位直接放在灰底上（和旅程一樣），白色的空欄位才看得出來 */
+.bus-home.is-mobile.is-od .bus-home__panel {
+  display: grid;
+  gap: 12px;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+.bus-home.is-mobile.is-od .bus-home__top {
+  background: #fff;
+  border-radius: 14px;
+  box-shadow: 0 1px 0 var(--v3-line), 0 4px 14px rgba(15, 40, 80, 0.06);
+}
+.bus-home.is-mobile.is-od .bus-home__tabs {
+  margin-bottom: 0;
 }
 @media (min-width: 1024px) {
   .bus-home {
@@ -324,7 +341,7 @@
   padding: 0 1px;
 }
 .bus-row.is-stop .bus-row__name {
-  min-width: 0;
+  min-width: 45%;
   max-width: none;
   flex: 1;
   background: none;
@@ -333,9 +350,17 @@
   text-align: left;
   padding: 0;
 }
+/* 右邊的縣市與路線放不下就換行，不擠站名 */
 .bus-row.is-stop .bus-row__body {
-  flex: none;
+  flex: 0 1 auto;
   align-items: flex-end;
+}
+.bus-row.is-stop .bus-row__meta {
+  justify-content: flex-end;
+}
+.bus-row.is-stop .bus-row__note {
+  text-align: right;
+  overflow-wrap: anywhere;
 }
 .bus-row__body {
   flex: 1;

@@ -3,6 +3,7 @@ import { defineStore } from 'pinia'
 import { api } from '@/api/txapi'
 import { isChineseLocale, nameOf } from '@/utils/format'
 import { toTai } from '@/utils/tai'
+import { busStationCode } from '@/utils/tripEnd'
 import { i18n } from '@/i18n'
 
 /**
@@ -67,12 +68,17 @@ export function sortRoutes(list) {
       String(a.RouteUID).localeCompare(String(b.RouteUID)),
   )
 }
-/** 站名搜尋的結果是站位（範圍＋StationID）：完全相符 → 開頭 → 包含；同級依地理序、站名，同名的站牌多的在前 */
-export function sortStopGroups(list) {
+/** 站牌在哪個縣市（所在地，不是主管的縣市：新北市的站牌有很多是台北市登記的）；公路客運自成一類，排在本島最後 */
+const stopGeo = (g) => geoIndex(g.Scope === 'THB' ? 'THB' : g.City || g.Scope)
+/** 站名搜尋的結果是站位（範圍＋StationID）：first 的縣市依序在最前面，再來完全相符 → 開頭 → 包含；同級依所在地的地理序、站名，同名的站牌多的在前 */
+export function sortStopGroups(list, first = '') {
+  const cities = first ? first.split(',') : []
+  const near = (g) => (cities.includes(g.City || g.Scope) ? cities.indexOf(g.City || g.Scope) : cities.length)
   return [...list].sort(
     (a, b) =>
+      near(a) - near(b) ||
       matchRank(a.Match) - matchRank(b.Match) ||
-      geoIndex(a.Scope) - geoIndex(b.Scope) ||
+      stopGeo(a) - stopGeo(b) ||
       (a.StationName?.Zh_tw || '').length - (b.StationName?.Zh_tw || '').length ||
       naturalCmp(a.StationName?.Zh_tw, b.StationName?.Zh_tw) ||
       (b.StopUIDs?.length || 0) - (a.StopUIDs?.length || 0),
@@ -160,14 +166,28 @@ export const useBusStore = defineStore('bus', () => {
   // 首頁的查詢狀態（離開首頁再回來時保留）
   // near：地圖選站上次的點與半徑 { lat, lng, radius }；nearView、routeView：地圖的中心與縮放（從站牌頁回到地圖時還原）
   // stopView：站牌頁地圖的中心與縮放（重新打開同一個站位的地圖時還原）
-  const home = ref({ mode: 'route', q: '', near: null, nearView: null, routeView: null, stopView: null, odNear: null, odNearView: null })
-  // 起訖查詢：odLabels＝端點字串 → 顯示名稱（選站時記下，重新整理後改用查詢結果的站名）；
-  // odPick＝路線頁「選站模式」點好的站 { side: 'from'|'to', spec, label }，首頁起訖分頁接手後清掉
+  const home = ref({ mode: 'route', q: '', near: null, nearView: null, routeView: null, stopView: null, odNear: null, odNearView: null, od: { from: '', to: '' } })
+  // 起訖查詢：home.od＝欄位裡選好的兩端（去別頁再回來、給 AI 助理）；odLabels＝端點字串 → 顯示名稱（選站時記下，重新整理後改用查詢結果的站名）；
+  // picks＝選站視窗從路線選的站：代碼 → { route, dir, stop }，再打開時停在那條路線那一站；lastPick＝最後選的那一次，選另一端時接著看同一條路線
   const odLabels = ref({})
-  const odPick = ref(null)
+  const picks = ref({})
+  const lastPick = ref(null)
+  function notePick(code, pick) {
+    picks.value = { ...picks.value, [code]: pick }
+    lastPick.value = pick
+  }
+
+  // 站牌代碼（utils/tripEnd.js）→ 所在縣市：代碼裡只有主管的縣市，選好的欄位要寫所在地
+  const stopCities = ref({})
+  function noteCities(res, groups) {
+    const add = {}
+    for (const g of groups || []) if (g.City) add[busStationCode(g)] = g.City
+    stopCities.value = { ...stopCities.value, ...add }
+    return res
+  }
 
   const routeSearch = makeCache((q) => api.busRouteSearch(q, 100))
-  const stopSearch = makeCache((q) => api.busStopSearch(q, 100))
+  const stopSearch = makeCache((q, first) => api.busStopSearch(q, 100, first).then((res) => noteCities(res, res?.data?.Groups)))
   const routeDetail = makeCache((uid) => api.busRouteDetail(uid))
   // 路線班表：不帶日期一次拿整條路線（各子路線、去回程），前端依日期篩選（utils/busTimetable.js）
   const routeTimetable = makeCache((uid) => api.busRouteTimetable({ route: uid }), 20)
@@ -176,9 +196,10 @@ export const useBusStore = defineStore('bus', () => {
   // 路線頁站牌清單的段次緩衝區（整條路線一次）
   const fareZones = makeCache((uid) => api.busFareZones(uid), 20)
   const station = makeCache((uid) => api.busStopStation(uid))
+  const stationBy = makeCache((scope, id) => api.busStopStationBy(scope, id))
   const sameName = makeCache((q, scope) => api.busStopSearch(q, 100, scope))
   const stopDetail = makeCache((uids) => api.busStopDetail(uids))
-  const nearby = makeCache((lat, lon, radius) => api.busStopNearby(lat, lon, radius, 100), 20)
+  const nearby = makeCache((lat, lon, radius) => api.busStopNearby(lat, lon, radius, 100).then((res) => noteCities(res, res?.data?.Stations)), 20)
   const odPlan = makeCache((params) => api.busOdPlan(params), 20)
 
   return {
@@ -187,13 +208,19 @@ export const useBusStore = defineStore('bus', () => {
     scopeLabel,
     home,
     odLabels,
-    odPick,
+    picks,
+    lastPick,
+    notePick,
+    /** 站牌代碼 → 所在縣市；還不知道時是 undefined */
+    cityOf: (code) => stopCities.value[code],
+    noteCity: (code, city) => stopCities.value[code] || (stopCities.value = { ...stopCities.value, [code]: city }),
     /** 起訖查詢（key 見 utils/busOd.js 的 odKey） */
     getOdPlan: (key, params) => odPlan.get(key, params),
     peekOdPlan: (key) => odPlan.peek(key),
     searchRoutes: (q) => routeSearch.get(q, q),
-    searchStops: (q) => stopSearch.get(q, q),
-    peekSearch: (mode, q) => (mode === 'stop' ? stopSearch : routeSearch).peek(q),
+    /** first：先列哪些縣市的（代碼，逗號分隔） */
+    searchStops: (q, first = '') => stopSearch.get(`${q}|${first}`, q, first),
+    peekSearch: (mode, q, first = '') => (mode === 'stop' ? stopSearch.peek(`${q}|${first}`) : routeSearch.peek(q)),
     getRoute: (uid) => routeDetail.get(uid, uid),
     peekRoute: (uid) => routeDetail.peek(uid),
     getTimetable: (uid) => routeTimetable.get(uid, uid),
@@ -204,6 +231,8 @@ export const useBusStore = defineStore('bus', () => {
     peekFareZones: (uid) => fareZones.peek(uid),
     getStation: (uid) => station.get(uid, uid),
     peekStation: (uid) => station.peek(uid),
+    /** 同上，用範圍＋StationID 查 */
+    getStationBy: (scope, id) => stationBy.get(`${scope}:${id}`, scope, id),
     getSameName: (q, scope) => sameName.get(`${scope}|${q}`, q, scope),
     getStopDetails: (uids) => stopDetail.get(uids.join(','), uids.join(',')),
     /** 附近站位（站位為單位，依距離由近到遠，最多 100 個） */

@@ -1,7 +1,7 @@
 <script setup>
 /**
  * 起訖查詢的結果（首頁「起訖」分頁的結果欄）：
- * - 摘要：上車、下車各比對了幾個站位；最快的要 2 小時以上、兩端都靠近軌道車站時建議改搭軌道並連到時刻檢索
+ * - 摘要：查的是哪一組、各比對了幾個站位、幾個方案（手機收成一列時寫在那一列，brief；欄位改了還沒按「尋找」時，結果仍是查的那一組）；最快的要 2 小時以上、兩端都靠近軌道車站時建議改搭軌道並連到時刻檢索
  * - 方案清單｜路由圖表 兩個頁籤（同軌道）；快速排序：預設（直達在前）、最快（估）、最少站數、最便宜
  * - 轉乘方案先列 10 個，「看更多」最多 30 個
  */
@@ -13,7 +13,7 @@ import BusOdChart from '@/components/bus/BusOdChart.vue'
 import { OD_LIMIT_MORE } from '@/composables/useBusOd'
 import { sortOdJourneys } from '@/utils/busOd'
 
-const props = defineProps({ od: { type: Object, required: true } })
+const props = defineProps({ od: { type: Object, required: true }, brief: { type: Boolean, default: false } })
 const { t } = useI18n()
 
 const view = ref('list') // list | chart
@@ -43,14 +43,15 @@ async function pickCol(i) {
 
 <template>
   <div class="bod-res">
-    <p v-if="!od.ready.value" class="bus-msg">{{ t('bus.hint.od') }}</p>
+    <p v-if="!od.asked.value" class="bus-msg">{{ t('bus.hint.od') }}</p>
     <train-spinner v-else-if="od.loading.value" block :text="t('common.loading')" />
     <p v-else-if="od.error.value" class="bus-msg is-error">
       {{ od.error.value }}
       <button type="button" class="bus-retry" @click="od.run()">{{ t('bus.retry') }}</button>
     </p>
     <template v-else-if="data">
-      <p class="bus-count">
+      <p v-if="!brief" class="bus-count">
+        <b class="bod-res__od">{{ od.askedName('from') }} <span aria-hidden="true">▶</span> {{ od.askedName('to') }}</b>
         {{ t('bus.od.matched', { a: data.Origin.Stations.length, b: data.Destination.Stations.length }) }}
         <template v-if="journeys.length">・{{ t('bus.od.found', { d: data.Total.Direct, x: data.Total.Transfer }) }}</template>
       </p>
@@ -87,6 +88,11 @@ async function pickCol(i) {
 .bod-res {
   display: grid;
   gap: 10px;
+}
+.bod-res__od {
+  display: block;
+  color: var(--v3-navy);
+  font-size: 16px;
 }
 .bod-res__bar {
   display: flex;

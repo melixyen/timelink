@@ -6,7 +6,7 @@
  */
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useSearchStore } from '@/stores/search'
+import { useSearch } from '@/composables/useSearchPage'
 
 /** 從今天起七天內，星期是 week 的那一天（今天就是今天） */
 export function dateOfWeek(week, now = new Date()) {
@@ -17,7 +17,7 @@ export function dateOfWeek(week, now = new Date()) {
 
 export function useSearchText() {
   const { t } = useI18n()
-  const search = useSearchStore()
+  const search = useSearch()
 
   const byText = computed(() =>
     (search.meta?.by || search.form.by) === 'arr' ? t('search.result.byArrShort') : t('search.result.byDepShort'),

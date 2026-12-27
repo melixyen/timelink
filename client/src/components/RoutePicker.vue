@@ -13,8 +13,10 @@ import { computed, ref, watch } from 'vue'
 import { apiErrorText } from '@/utils/apiError'
 import { useI18n } from 'vue-i18n'
 import { config } from '@/config'
-import { useSearchStore } from '@/stores/search'
+import { useSearchPage } from '@/composables/useSearchPage'
 import { usePublicLineStore } from '@/stores/publicLine'
+import { useJourneyView } from '@/composables/useJourneyView'
+import { busLegColor, isBusLeg } from '@/utils/busLeg'
 import { formatMinute2HM, nameOf } from '@/utils/format'
 
 const props = defineProps({
@@ -27,7 +29,9 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue', 'confirm', 'clear'])
 
 const { t, locale } = useI18n()
-const search = useSearchStore()
+const page = useSearchPage()
+const search = page.store()
+const { placeName } = useJourneyView()
 const lineStore = usePublicLineStore()
 
 const routes = ref([])
@@ -109,6 +113,7 @@ function pickResultRoutes() {
 
 /** 路線代表色：系統直達段（TRA、THSR）沒有自己的顏色，用經過的第一條路線 */
 function legColor(leg) {
+  if (isBusLeg(leg)) return busLegColor(leg)
   return leg.LineColor || leg.Paths?.[0]?.[0]?.LineColor || lineStore.lineColor(leg.LineUID) || '#6b7a90'
 }
 
@@ -177,7 +182,7 @@ function clearPicked() {
 <template>
   <train-modal v-model="open" :title="t('picker.title')" :close-label="t('common.close')" body-class="route-picker">
     <p class="route-picker-cond">{{ cond }}</p>
-    <p class="route-picker-hint">{{ t('picker.hint') }}</p>
+    <p class="route-picker-hint">{{ t(page.pickHintKey) }}</p>
 
     <div class="route-picker-tools">
       <train-input
@@ -225,12 +230,12 @@ function clearPicked() {
       >
         <span class="route-picker-legs">
           <template v-for="(leg, i) in r.Legs" :key="i">
-            <span v-if="i === 0" class="station">{{ nameOf(leg.From?.StationName) }}</span>
+            <span v-if="i === 0" class="station">{{ placeName(leg.From) }}</span>
             <train-tag v-if="leg.Type === 'ride'" :color="legColor(leg)" :title="legPaths(leg)">
               {{ legLabel(leg) }}
             </train-tag>
             <train-tag v-else type="warning">{{ t('journey.walkShort', { min: leg.Minutes }) }}</train-tag>
-            <span class="station">{{ nameOf(leg.To?.StationName) }}</span>
+            <span class="station">{{ placeName(leg.To) }}</span>
           </template>
         </span>
         <span class="route-picker-meta">

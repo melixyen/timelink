@@ -134,9 +134,8 @@ export const api = {
 
   // 時刻與轉乘
   journeys: (params) => request('/txapi/app_trip/journeys', params),
-  // 一次帶齊條件的方案查詢：起訖可以是車站、地標、座標，回傳排好序的鐵路與公車方案（AI 助理的方案卡片）。
-  // 比一般查詢重，失敗時不自動重打；要等多久再試由呼叫端決定（ai/wait.js）
-  tripPlan: (params) => request('/txapi/app_trip/plan', params, { retry: false }),
+  // 首頁的旅程（AI 助理的方案卡片也是）：鐵路與公車一起找，方案格式同 journeys。比一般查詢重，失敗時不自動重打；要等多久再試由呼叫端決定（ai/wait.js）
+  trips: (params) => request('/txapi/app_trip/trips', params, { retry: false }),
   routes: (params) => request('/txapi/app_trip/routes', params),
   routeTrains: (params) => request('/txapi/app_trip/route_trains', params),
   direct: (params) => request('/txapi/app_trip/direct', params),
@@ -150,9 +149,11 @@ export const api = {
   busRouteDetail: (route) => request('/txapi/public_bus_route/detail', { route }),
   busRouteTimetable: (params) => request('/txapi/public_bus_route/timetable', params),
   // 站名搜尋、附近站牌的結果以站位（範圍＋StationID）為單位，各附旗下全部 StopUIDs
-  busStopSearch: (q, limit = 100, scope) => request('/txapi/public_bus_stop/search', { q, limit, scope }),
+  // first：所在地在這些縣市（代碼，逗號分隔）的依序排最前面
+  busStopSearch: (q, limit = 100, first) => request('/txapi/public_bus_stop/search', { q, limit, first: first || undefined }),
   busStopDetail: (stop) => request('/txapi/public_bus_stop/detail', { stop }),
   busStopStation: (stop) => request('/txapi/public_bus_stop/station', { stop }),
+  busStopStationBy: (scope, station) => request('/txapi/public_bus_stop/station', { scope, station }),
   busStopNearby: (lat, lon, radius, limit = 100) => request('/txapi/public_bus_stop/nearby', { lat, lon, radius, limit }),
   busFareRoute: (route) => request('/txapi/public_bus_fare/route', { route }),
   busFarePair: (params) => request('/txapi/public_bus_fare/pair', params),

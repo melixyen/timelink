@@ -19,7 +19,6 @@ export const usePublicStationStore = defineStore('publicStation', () => {
   const loaded = ref(false)
   const loading = ref(false)
   const error = ref('')
-  const remoteResults = ref([])
   const searchCache = new Map()
   let pending = null
 
@@ -100,27 +99,19 @@ export const usePublicStationStore = defineStore('publicStation', () => {
 
   /**
    * 遠端搜尋（支援拼音、站碼）：/txapi/public_station/search
-   * 同一個關鍵字只打一次 API，結果會快取。
+   * 同一個關鍵字只打一次 API，結果會快取；失敗時回空的。
    */
   async function searchRemote(keyword, limit = 10) {
     const q = String(keyword || '').trim()
-    if (!q) {
-      remoteResults.value = []
-      return []
-    }
+    if (!q) return []
     const cacheKey = `${q}::${limit}`
-    if (searchCache.has(cacheKey)) {
-      remoteResults.value = searchCache.get(cacheKey)
-      return remoteResults.value
-    }
+    if (searchCache.has(cacheKey)) return searchCache.get(cacheKey)
     try {
       const res = await api.stationSearch(q, limit)
       const list = res.data?.stations || []
       searchCache.set(cacheKey, list)
-      remoteResults.value = list
       return list
     } catch {
-      remoteResults.value = []
       return []
     }
   }
@@ -155,7 +146,6 @@ export const usePublicStationStore = defineStore('publicStation', () => {
     loaded,
     loading,
     error,
-    remoteResults,
     stationMap,
     stationsBySystem,
     stationsByLine,

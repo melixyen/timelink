@@ -106,7 +106,7 @@
             "group": "查詢限制",
             "level": "public",
             "default": 60,
-            "desc": "app_trip/plan（一次查完的方案查詢，AI 助理的方案卡片用）同一 IP 的時間窗秒數：時間窗內最多執行 QUERY_PLAN_IP_TIMES 次，超過回 HTTP 429（錯誤代碼 42904）；執行標記 REQUEST_APP_TRIP__PLAN_LIMIT_IP。每次另外算 1 次一般查詢。0＝不限制；後臺身分不受限"
+            "desc": "app_trip/plan（一次查完的方案查詢，對外的 API）同一 IP 的時間窗秒數：時間窗內最多執行 QUERY_PLAN_IP_TIMES 次，超過回 HTTP 429（錯誤代碼 42904）；執行標記 REQUEST_APP_TRIP__PLAN_LIMIT_IP。每次另外算 1 次一般查詢。0＝不限制；後臺身分不受限"
         },
         "QUERY_PLAN_IP_TIMES": {
             "group": "查詢限制",
@@ -125,6 +125,24 @@
             "level": "public",
             "default": 3,
             "desc": "app_trip/plan 回 42905（前一個還沒算完）時，請對方過幾秒再試"
+        },
+        "QUERY_TRIPS_IP_SECONDS": {
+            "group": "查詢限制",
+            "level": "public",
+            "default": 60,
+            "desc": "app_trip/trips（首頁的旅程查詢，鐵路與公車一起找）同一 IP 的時間窗秒數：時間窗內最多執行 QUERY_TRIPS_IP_TIMES 次，超過回 HTTP 429（錯誤代碼 42904）；執行標記 REQUEST_APP_TRIP__TRIPS_LIMIT_IP。每次另外算 1 次一般查詢。0＝不限制；後臺身分不受限"
+        },
+        "QUERY_TRIPS_IP_TIMES": {
+            "group": "查詢限制",
+            "level": "public",
+            "default": 30,
+            "desc": "app_trip/trips 同一 IP 在 QUERY_TRIPS_IP_SECONDS 秒的時間窗內最多執行幾次。0＝不限制"
+        },
+        "QUERY_TRIPS_IP_RUNNING": {
+            "group": "查詢限制",
+            "level": "public",
+            "default": 2,
+            "desc": "app_trip/trips 同一 IP 同時最多算幾個；超過時回 HTTP 429（錯誤代碼 42905，附 Retry-After＝QUERY_PLAN_RETRY_SECONDS）。0＝不限制；後臺身分不受限"
         },
         "QUERY_MIRROR_IP_SECONDS": {
             "group": "查詢限制",
@@ -270,6 +288,12 @@
             "default": 30,
             "desc": "public_bus_od/plan 的 limit 上限（轉乘方案數）"
         },
+        "APP_BUS_OD_FREEWAY_PERCENT": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 60,
+            "desc": "國道客運（BusRouteType 13）上下車站的生活圈不同而且不相鄰時（台北到新竹以南），估計的車程乘以百分之幾（60＝0.6 倍）。用在 public_bus_od/plan、app_trip/plan、app_trip/trips"
+        },
         "APP_BUS_NEARBY_RADIUS_DEFAULT": {
             "group": "查詢限制",
             "level": "public",
@@ -412,13 +436,13 @@
             "group": "方案查詢",
             "level": "public",
             "default": 300,
-            "desc": "app_trip/plan：找地標：同名的站位相距幾公尺內算同一個地點"
+            "desc": "app_trip/plan：找地標：站牌相距幾公尺內算同一個地點"
         },
         "APP_PLAN_PLACE_ZONE": {
             "group": "方案查詢",
             "level": "public",
             "default": 1000,
-            "desc": "app_trip/plan：找地標：同名的地方有好幾處時，挑周圍幾公尺內站牌最多的那一帶"
+            "desc": "app_trip/plan：找地標：名稱不完全相同的地方有好幾處時，看周圍幾公尺內的站牌數"
         },
         "APP_PLAN_SAME_SPOT": {
             "group": "方案查詢",
@@ -426,17 +450,95 @@
             "default": 600,
             "desc": "app_trip/plan：地標離車站幾公尺內就不另外說明下車後怎麼接"
         },
-        "APP_PLAN_STOPS": {
+        "APP_PLACE_REGION": {
             "group": "方案查詢",
             "level": "public",
-            "default": 100,
-            "desc": "app_trip/plan：找地標：一次最多看幾個站位"
+            "default": 80,
+            "desc": "找同名的地點（旅程只打字的起訖、地標、AI 助理）：兩端在同一個生活圈加幾分。以下各項的分數可以互相比，1 分約等於兩端近 1 公里"
         },
-        "APP_PLAN_STOPS_LOOSE": {
+        "APP_PLACE_KM_MAX": {
             "group": "方案查詢",
             "level": "public",
-            "default": 20,
-            "desc": "app_trip/plan：找地標：沒有名稱完全相同的站位時，只看前幾個"
+            "default": 40,
+            "desc": "找同名的地點（旅程只打字的起訖、地標、AI 助理）：兩端每離 1 公里扣 1 分，最多扣幾分"
+        },
+        "APP_PLACE_SIZE": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 8,
+            "desc": "找同名的地點（旅程只打字的起訖、地標、AI 助理）：站牌數每多一倍加幾分（名氣的代替）"
+        },
+        "APP_PLACE_SIZE_MAX": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 120,
+            "desc": "找同名的地點（旅程只打字的起訖、地標、AI 助理）：站牌數最多算到幾支"
+        },
+        "APP_PLACE_STATION": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 60,
+            "desc": "找同名的地點（旅程只打字的起訖、地標、AI 助理）：有同名的車站時，當成多幾支站牌"
+        },
+        "APP_PLACE_CHANCE": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 90,
+            "desc": "找同名的地點（旅程只打字的起訖、地標、AI 助理）：呼叫端說的縣市（*_scope）可能性是 1 時加幾分，同一個生活圈的合計"
+        },
+        "APP_PLACE_CHANCE_CITY": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 10,
+            "desc": "找同名的地點（旅程只打字的起訖、地標、AI 助理）：同上，剛好就在那個縣市時再加幾分"
+        },
+        "APP_PLACE_LOOSE": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 80,
+            "desc": "找同名的地點（旅程只打字的起訖、地標、AI 助理）：名稱不完全相同、只是有這幾個字時扣幾分"
+        },
+        "APP_PLACE_LOOSE_MAX": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 8,
+            "desc": "找同名的地點（旅程只打字的起訖、地標、AI 助理）：名稱不完全相同的，每個生活圈最多拿幾個出來比"
+        },
+        "APP_PLACE_EXACT_MAX": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 300,
+            "desc": "找同名的地點（旅程只打字的起訖、地標、AI 助理）：名稱相同的最多拿幾個出來比"
+        },
+        "APP_PLACE_ZONE_MAX": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 400,
+            "desc": "找同名的地點（旅程只打字的起訖、地標、AI 助理）：名稱不完全相同的在幾個以內時，用周圍一帶（APP_PLAN_PLACE_ZONE）的站牌數比，不只看自己的"
+        },
+        "APP_PLACE_KNOWN": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 30,
+            "desc": "找同名的地點（旅程只打字的起訖、地標、AI 助理）：夜市、老街這類景點用簡稱去找時，別的生活圈同名的比這裡最有名的高幾分以上，就不加同一個生活圈的分"
+        },
+        "APP_PLACE_NEAR_KM": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 10,
+            "desc": "找同名的地點（旅程只打字的起訖、地標、AI 助理）：夜市、老街這類景點用簡稱去找時，簡稱在站名中間的（「新墾丁路口」），離另一端幾公里以內才加同一個生活圈的分"
+        },
+        "APP_PLACE_ELSEWHERE_PERCENT": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 30,
+            "desc": "找同名的地點（旅程只打字的起訖、地標、AI 助理）：挑出來的不在呼叫端說的縣市（可能性低於百分之幾），又離另一端很遠時，當成找不到"
+        },
+        "APP_PLACE_ELSEWHERE_KM": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 50,
+            "desc": "找同名的地點（旅程只打字的起訖、地標、AI 助理）：離另一端幾公里以上算很遠：上一項用；另外，比這近的地方就有同名的時，名稱不完全相同的不加同一個生活圈的分"
         },
         "APP_PLAN_NAME_MAX": {
             "group": "方案查詢",
@@ -449,6 +551,36 @@
             "level": "public",
             "default": 480,
             "desc": "app_trip/plan：指定了別的日子、沒說時刻時用幾點：當天 0 時起的分鐘數（480＝08:00）"
+        },
+        "APP_TRIPS_BUS_WAYS": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 6,
+            "desc": "app_trip/trips：公車（直達或轉乘一次）最多列幾種搭法"
+        },
+        "APP_TRIPS_BUS_RUNS": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 6,
+            "desc": "app_trip/trips 查一段時間時：同一種公車搭法最多列幾班"
+        },
+        "APP_TRIPS_BUS_STEP": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 30,
+            "desc": "app_trip/trips 查一段時間時：只知道班距、首末班的公車每隔幾分鐘列一班"
+        },
+        "APP_TRIPS_STATIONS": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 3,
+            "desc": "app_trip/trips：起點或終點不是車站時，每一頭最多用幾個附近的鐵路車站來查（高鐵另外算）"
+        },
+        "APP_TRIPS_STATIONS_KM": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 12,
+            "desc": "app_trip/trips：最近的車站走不到時，幾公里內、有直達公車的車站也考慮（火車班次多的先）"
         },
         "APP_MAX_TRANSFERS_MAX": {
             "group": "查詢限制",

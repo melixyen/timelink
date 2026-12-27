@@ -3,10 +3,12 @@
  * 不依賴 Vue，node:test 直接測（client/tests/bus/busOd.test.js）。
  *
  * 端點（網址 #/bus?m=od&from=…&to=… 的值）：
- *   s:<Scope>:<StationID>      站位（站名搜尋、地圖上點一個站位）
- *   p:<StopUID>                站牌（從路線站牌清單點的站）
+ *   s:<Scope>:<StationID>      站位（站名搜尋、地圖上點一個站位）；站名搜尋併成一筆的同名站位可以有好幾個，逗號分隔
+ *   p:<StopUID>                站牌（沒有站位代碼的站）
  *   g:<lat>,<lon>,<半徑公尺>    地圖選點或目前位置
  */
+
+import { distanceM } from './busBoardPick.js'
 
 export const OD_RADII = [200, 300, 500]
 export const OD_RADIUS_DEFAULT = 300
@@ -14,9 +16,13 @@ export const OD_RADIUS_DEFAULT = 300
 /** 端點字串 → { kind: 'station'|'stop'|'geo', … }；格式不對回 null */
 export function parseOdEnd(spec) {
   const s = String(spec || '').trim()
-  let m = /^s:([A-Z]{3}):([^:,]+)$/i.exec(s)
-  if (m && m[2] !== '0') return { kind: 'station', scope: m[1].toUpperCase(), station: m[2], key: `${m[1].toUpperCase()}:${m[2]}` }
-  m = /^p:([A-Z]{3}[A-Za-z0-9_-]+)$/i.exec(s)
+  if (/^s:/i.test(s)) {
+    const keys = s.slice(2).split(',').map((x) => /^([A-Z]{3}):([^:,]+)$/i.exec(x))
+    if (keys.some((x) => !x || x[2] === '0')) return null
+    const [key, ...more] = keys.map((x) => `${x[1].toUpperCase()}:${x[2]}`)
+    return { kind: 'station', scope: key.slice(0, 3), station: key.slice(4), key, ...(more.length ? { more } : {}) }
+  }
+  let m = /^p:([A-Z]{3}[A-Za-z0-9_-]+)$/i.exec(s)
   if (m) return { kind: 'stop', stop: m[1].toUpperCase() }
   m = /^g:(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)(?:,(\d+))?$/.exec(s)
   if (m) {
@@ -32,11 +38,59 @@ export function parseOdEnd(spec) {
 /** { kind, … } → 端點字串（座標取 5 位小數） */
 export function formatOdEnd(e) {
   if (!e) return ''
-  if (e.kind === 'station') return `s:${e.scope}:${e.station}`
+  if (e.kind === 'station') return `s:${[`${e.scope}:${e.station}`, ...(e.more || [])].join(',')}`
   if (e.kind === 'stop') return `p:${e.stop}`
   if (e.kind === 'geo') return `g:${Number(e.lat).toFixed(5)},${Number(e.lon).toFixed(5)},${Math.round(e.r || OD_RADIUS_DEFAULT)}`
   return ''
 }
+
+/** 同名、彼此這麼近的站位（公尺）是同一個地方：馬路兩側、不同縣市各自登記、不同業者 */
+export const SAME_PLACE_M = 300
+/** 後端從一個站位往外，把這麼近的同名站位一起算（busod.php 的 APP_BUS_OD_SAME_NAME_M 是 100，它用平均座標量，這裡抓緊一點） */
+const COVERED_M = 80
+
+/** 站名搜尋的站位：同一個地方的同名站位併成一筆（市區公車、公路客運分開），`Same` 是併進來的全部，第一個是自己 */
+export function mergeStops(groups) {
+  const out = []
+  for (const g of groups || []) {
+    const at = g.Position && out.find((x) =>
+      x.Position && x.StationName?.Zh_tw === g.StationName?.Zh_tw && (x.Scope === 'THB') === (g.Scope === 'THB') &&
+      distanceM(x.Position.Lat, x.Position.Lon, g.Position.Lat, g.Position.Lon) <= SAME_PLACE_M)
+    if (at) at.Same.push(g)
+    else out.push({ ...g, Same: [g] })
+  }
+  return out
+}
+
+/** 路線上的一支站牌 → 它那個地方（同打字找到的那一筆，見 mergeStops，自己排第一個）；groups 是用它的站名搜尋的結果，裡面沒有它時就只有這一支 */
+export function placeOfStop(groups, stop) {
+  const own = (groups || []).find((g) => g.StopUIDs.includes(stop.StopUID))
+  if (!own) return { Scope: stop.StopUID.slice(0, 3), StationID: stop.StationID, StopUIDs: [stop.StopUID] }
+  return mergeStops([own, ...groups.filter((g) => g !== own)])[0]
+}
+
+const hasStation = (g) => !!g.StationID && String(g.StationID) !== '0' && !/[:,]/.test(g.StationID)
+
+/** 站位（mergeStops 併過的也可以）→ 要寫進代碼的站位：併進來的，後端從前面的帶不到的也要寫，選了才會全部算到 */
+export function stationKeys(g) {
+  const keys = []
+  for (const x of (g.Same || [g]).filter(hasStation)) {
+    const covered = keys.some((k) => k.StationID === x.StationID ||
+      (k.Position && x.Position && distanceM(k.Position.Lat, k.Position.Lon, x.Position.Lat, x.Position.Lon) <= COVERED_M))
+    if (!covered) keys.push(x)
+  }
+  return keys
+}
+
+/** 站位 → 端點字串 */
+export function stopSpec(g) {
+  const keys = stationKeys(g)
+  if (!keys.length) return formatOdEnd({ kind: 'stop', stop: g.StopUIDs[0] })
+  return `s:${keys.map((k) => `${k.Scope}:${k.StationID}`).join(',')}`
+}
+
+/** 起訖欄位（components/EndField.vue）用的寫法，同 utils/tripEnd.js 的 tripCodes */
+export const odCodes = { parse: parseOdEnd, stop: stopSpec, point: (lat, lon) => formatOdEnd({ kind: 'geo', lat, lon }) }
 
 /** 起訖兩個端點字串 → public_bus_od/plan 的參數；任一端格式不對回 null */
 export function odParams(fromSpec, toSpec, limit) {
@@ -44,7 +98,7 @@ export function odParams(fromSpec, toSpec, limit) {
   for (const [p, spec] of [['from', fromSpec], ['to', toSpec]]) {
     const e = parseOdEnd(spec)
     if (!e) return null
-    if (e.kind === 'station') out[`${p}_station`] = e.key
+    if (e.kind === 'station') out[`${p}_station`] = [e.key, ...(e.more || [])].join(',')
     else if (e.kind === 'stop') out[`${p}_stop`] = e.stop
     else {
       out[`${p}_lat`] = e.lat.toFixed(5)
@@ -75,15 +129,6 @@ export function odLegRoute(leg) {
       to: leg.To?.StopUID,
     },
   }
-}
-
-/**
- * 整個公車方案 → 起訖查詢頁的網址：第一段上車的站位到最後一段下車的站位（沒有站位代碼的用站牌）
- */
-export function odPartRoute(j) {
-  const rides = odRides(j)
-  const end = (s) => formatOdEnd(s.StationID && s.StationID !== '0' ? { kind: 'station', scope: s.Scope, station: s.StationID } : { kind: 'stop', stop: s.StopUID })
-  return { path: '/bus', query: { m: 'od', from: end(rides[0].From), to: end(rides.at(-1).To) } }
 }
 
 /** 方案的乘車段 */

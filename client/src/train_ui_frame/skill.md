@@ -211,5 +211,5 @@ train_ui_frame/
 
 - 頁首導覽：`src/App.vue`（train-menu）
 - 查詢表單、結果、路由選擇視窗：`src/views/SearchView.vue`、`src/components/RoutePicker.vue`（train-modal＋train-checkbox-group）
-- 自訂選擇器：`src/components/StationSelect.vue`（train-dropdown＋train-input）
+- 選站視窗：`src/components/StationPicker.vue`（train-modal＋train-input）
 - 表格：`src/views/StationsView.vue`、`src/components/JourneyCard.vue`（train-table＋cell slot）

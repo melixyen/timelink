@@ -4,8 +4,9 @@
  * - 兩個模式：找路線（public_bus_route/search）、找站牌（public_bus_stop/search）；全國一次找，不帶 scope，limit=100
  * - 輸入即查（250ms），網址同步成 #/bus?q=284（找站牌加 m=stop），重新整理或分享都能還原
  * - 結果在前端重排：完全相符絕對最前 → 開頭相符 → 包含；同級依地理序（stores/bus.js 的 GEO_ORDER），再依路線名
+ * - 找站牌的網址可以帶 c=TPE,NWT：這幾個縣市的站牌依序排最前面（AI 助理依用戶的話判斷的）；改了站名就不用了
  * - 路線模式有數字／符號鍵盤：手機黏在底部導覽上面（可收起），桌機放左欄；輸入框預設不叫出手機鍵盤，按「手機鍵盤」才用系統鍵盤
- * - 第三個分頁「起訖」（Melix 2026-12-23）：#/bus?m=od&from=&to=，上車、下車各用站名、路線站牌或地圖選，
+ * - 第三個分頁「起訖」（Melix 2026-12-23）：#/bus?m=od&from=&to=，起點、終點各用站名、站牌（先選路線）、地圖或目前位置選，
  *   查 public_bus_od/plan（直達與一次轉乘）；狀態在 composables/useBusOd.js，表單 BusOdForm、結果 BusOdResults
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -16,14 +17,15 @@ import BusKeypad from '@/components/bus/BusKeypad.vue'
 import BusRouteRow from '@/components/bus/BusRouteRow.vue'
 import BusNearbyMap from '@/components/bus/BusNearbyMap.vue'
 import BusIcon from '@/components/bus/BusIcon.vue'
-import { hasMapsKey } from '@/utils/googleMaps'
+import { hasMap } from '@/maps'
 import { closeMapQuery } from '@/utils/busMapRoute'
-import { busAltName, busName, naturalCmp, sortRoutes, sortStopGroups, useBusStore } from '@/stores/bus'
+import { busAltName, busName, sortRoutes, sortStopGroups, useBusStore } from '@/stores/bus'
 import { apiErrorText } from '@/utils/apiError'
 import BusSavedList from '@/components/bus/BusSavedList.vue'
 import BusOdForm from '@/components/bus/BusOdForm.vue'
 import BusOdResults from '@/components/bus/BusOdResults.vue'
 import { useBusOd } from '@/composables/useBusOd'
+import { stopKey, useStopRoutes } from '@/composables/useStopRoutes'
 import { useLayout } from '@/utils/media'
 import '@/assets/bus.css'
 
@@ -42,6 +44,8 @@ const modeOf = (m) => (m === 'stop' || m === 'od' ? m : 'route')
 const mode = ref(modeOf(route.query.m))
 const od = useBusOd()
 const text = ref(String(route.query.q || bus.home.q || ''))
+const citiesOf = (c) => (/^[A-Z]{3}(,[A-Z]{3})*$/.test(String(c || '')) ? String(c) : '')
+const cities = ref(citiesOf(route.query.c))
 const sysKb = ref(false) // 路線模式用手機的系統鍵盤
 const padOpen = ref(true)
 const inputEl = ref(null)
@@ -89,16 +93,17 @@ async function run(q, m) {
     searched.value = ''
     return
   }
-  const cached = bus.peekSearch(m, q)
+  const first = m === 'stop' ? cities.value : ''
+  const cached = bus.peekSearch(m, q, first)
   if (!cached) loading.value = true
   error.value = ''
   try {
-    const data = cached || (m === 'stop' ? await bus.searchStops(q) : await bus.searchRoutes(q))
+    const data = cached || (m === 'stop' ? await bus.searchStops(q, first) : await bus.searchRoutes(q))
     if (my !== seq) return
     total.value = data?.Total ?? 0
-    items.value = m === 'stop' ? sortStopGroups(data?.Groups || []) : sortRoutes(data?.Routes || [])
+    items.value = m === 'stop' ? sortStopGroups(data?.Groups || [], first) : sortRoutes(data?.Routes || [])
     searched.value = q
-    if (m === 'stop') loadSameNameRoutes(my)
+    if (m === 'stop') loadRoutes(items.value)
   } catch (e) {
     if (my !== seq) return
     items.value = []
@@ -110,50 +115,11 @@ async function run(q, m) {
   }
 }
 
-// 站名搜尋：同範圍同名的站位（不同位置）列出來會一模一樣，補上經過的路線讓人分得出來（一次 stop/detail，最多 100 個站牌）
-const routesOf = ref({}) // 站位鍵 → 經過的路線文字
-const stationKey = (g) => `${g.Scope}|${g.StationID || g.StopUIDs[0]}`
-async function loadSameNameRoutes(my) {
-  routesOf.value = {}
-  const count = new Map()
-  for (const g of items.value) {
-    const k = `${g.Scope}|${g.StationName?.Zh_tw}`
-    count.set(k, (count.get(k) || 0) + 1)
-  }
-  const dup = items.value.filter((g) => count.get(`${g.Scope}|${g.StationName?.Zh_tw}`) > 1)
-  if (!dup.length) return
-  const uids = []
-  const owner = new Map()
-  for (const g of dup) {
-    for (const uid of g.StopUIDs) {
-      if (uids.length >= 100) break
-      uids.push(uid)
-      owner.set(uid, stationKey(g))
-    }
-  }
-  try {
-    const det = await bus.getStopDetails(uids)
-    if (my !== seq) return
-    const names = {}
-    for (const s of det?.Stops || []) {
-      const k = owner.get(s.StopUID)
-      if (!k) continue
-      names[k] = names[k] || new Set()
-      for (const r of s.Routes || []) names[k].add(busName(r.RouteName))
-    }
-    const out = {}
-    for (const [k, set] of Object.entries(names)) {
-      const list = [...set].filter(Boolean).sort(naturalCmp)
-      if (list.length) out[k] = list.slice(0, 6).join('、') + (list.length > 6 ? '…' : '')
-    }
-    routesOf.value = out
-  } catch {
-    /* 補充資訊，失敗就不顯示 */
-  }
-}
+// 名稱、縣市都一樣的站位補上經過的路線，讓人分得出來
+const { routesOf, load: loadRoutes } = useStopRoutes()
 function stopNote(g) {
   const n = t('bus.stopCount', { n: g.StopUIDs.length })
-  const r = routesOf.value[stationKey(g)]
+  const r = routesOf.value[stopKey(g)]
   return r ? `${n}・${r}` : n
 }
 
@@ -179,19 +145,22 @@ function syncUrl() {
     else delete query.q
     if (mode.value === 'route') delete query.m
     else query.m = mode.value
-    // 起訖分頁的起訖點只在起訖分頁時留在網址
+    // 起訖分頁查的起訖點只在起訖分頁時留在網址
     for (const k of ['from', 'to']) {
-      const v = mode.value === 'od' ? od[k].value : ''
+      const v = mode.value === 'od' ? od.urlEnd(k) : ''
       if (v) query[k] = v
       else delete query[k]
     }
-    if (['q', 'm', 'from', 'to'].every((k) => (route.query[k] || '') === (query[k] || ''))) return
+    if (cities.value && mode.value === 'stop') query.c = cities.value
+    else delete query.c
+    if (['q', 'm', 'from', 'to', 'c'].every((k) => (route.query[k] || '') === (query[k] || ''))) return
     router.replace({ path: '/bus', query })
   }, 400)
 }
 
 watch(text, () => {
   bus.home.q = text.value
+  if (text.value.trim() !== String(route.query.q || '')) cities.value = ''
   schedule()
   syncUrl()
 })
@@ -202,13 +171,16 @@ watch(mode, () => {
 })
 // 從外部改網址（上一頁、分享連結）時跟著換
 watch(
-  () => [route.query.q, route.query.m, route.params.id],
-  ([q, m, id]) => {
+  () => [route.query.q, route.query.m, route.params.id, route.query.c],
+  ([q, m, id, c]) => {
     if (id) return
+    const again = citiesOf(c) && citiesOf(c) !== cities.value
+    if (again) cities.value = citiesOf(c)
     const nq = String(q || '')
     const nm = modeOf(m)
     if (nm !== mode.value) mode.value = nm
     if (nq !== text.value.trim()) text.value = nq
+    else if (again) schedule(true)
   },
 )
 schedule(true)
@@ -242,9 +214,9 @@ function setMode(m) {
 
 const showPad = computed(() => mode.value === 'route')
 
-// 地圖選站（找站牌模式；有 Google 地圖金鑰時才有）。開著時網址是 #/bus?m=stop&map=near&lat=&lng=&r=：
+// 地圖選站（找站牌模式；地圖能用時才有）。開著時網址是 #/bus?m=stop&map=near&lat=&lng=&r=：
 // 打開是 push，點標記進站牌頁後按上一頁會回到地圖（點、半徑從網址還原），關掉是上一頁
-const canNearby = hasMapsKey()
+const canNearby = hasMap()
 // 地圖存在（nearAlive）：在首頁時照網址；進站牌頁、路線頁（二層）時維持原狀，地圖藏著不銷毀，回來直接顯示同一張
 const nearAlive = ref(false)
 watch(
@@ -282,24 +254,26 @@ function routeSub(r) {
 </script>
 
 <template>
-  <div class="bus-home" :class="{ 'is-mobile': isMobile, 'has-pad': showPad && isMobile && padOpen }">
+  <div class="bus-home" :class="{ 'is-mobile': isMobile, 'is-od': mode === 'od', 'has-pad': showPad && isMobile && padOpen }">
     <section class="bus-home__panel">
-      <h1 class="bus-home__title">{{ t('nav.bus') }}</h1>
-      <div class="v3-seg bus-home__tabs" role="radiogroup" :aria-label="t('bus.mode')">
-        <button
-          v-for="m in MODES"
-          :key="m"
-          type="button"
-          role="radio"
-          :class="{ 'is-on': mode === m }"
-          :aria-checked="mode === m ? 'true' : 'false'"
-          @click="setMode(m)"
-        >
-          {{ t(`bus.mode.${m}`) }}
-        </button>
+      <div class="bus-home__top">
+        <h1 class="bus-home__title">{{ t('nav.bus') }}</h1>
+        <div class="v3-seg bus-home__tabs" role="radiogroup" :aria-label="t('bus.mode')">
+          <button
+            v-for="m in MODES"
+            :key="m"
+            type="button"
+            role="radio"
+            :class="{ 'is-on': mode === m }"
+            :aria-checked="mode === m ? 'true' : 'false'"
+            @click="setMode(m)"
+          >
+            {{ t(`bus.mode.${m}`) }}
+          </button>
+        </div>
       </div>
 
-      <BusOdForm v-if="mode === 'od'" :od="od" :active="active" />
+      <BusOdForm v-if="mode === 'od'" :od="od" :active="active" :fold="isMobile" />
       <div v-else class="bus-search">
         <V3Icon name="search" :size="18" class="bus-search__ic" />
         <input
@@ -339,7 +313,7 @@ function routeSub(r) {
     </section>
 
     <section class="bus-home__result" aria-live="polite">
-      <BusOdResults v-if="mode === 'od'" :od="od" />
+      <BusOdResults v-if="mode === 'od'" :od="od" :brief="isMobile && !od.editing.value" />
       <train-spinner v-else-if="loading" block :text="t('common.loading')" />
       <p v-else-if="error" class="bus-msg is-error">
         {{ error }}
@@ -369,11 +343,12 @@ function routeSub(r) {
             </li>
           </template>
           <template v-else>
-            <li v-for="g in items" :key="stationKey(g)">
+            <li v-for="g in items" :key="stopKey(g)">
               <BusRouteRow
                 class="is-stop"
                 :name="busName(g.StationName)"
                 :scope="g.Scope"
+                :city="g.City"
                 :note="stopNote(g)"
                 :to="`/bus/stop/${g.StopUIDs[0]}`"
               />

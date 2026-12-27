@@ -100,9 +100,11 @@ export function buildRouteText(journey, helpers = {}) {
   const t = helpers.t || ((key) => key)
   const lineName = helpers.lineName || ((uid) => uid)
 
+  const place = (e) => nameOf(e?.StationName) || (String(e?.StationUID || '').startsWith('GEO-') ? t('trip.point') : '')
+
   const parts = legs.map((leg) => {
-    const from = nameOf(leg.From?.StationName)
-    const to = nameOf(leg.To?.StationName)
+    const from = place(leg.From)
+    const to = place(leg.To)
     let label = ''
     if (leg.Type === 'walk') {
       label = t('journey.walkShort', { min: leg.Minutes })

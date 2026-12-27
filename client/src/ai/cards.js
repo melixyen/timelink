@@ -1,6 +1,7 @@
 /**
- * AI 助理的方案卡片：app_trip/plan 的方案 → 卡片上的文字（依目前的介面語言），以及給 LLM 看的中文一行。
+ * AI 助理的方案卡片：plan.js 的 cards（首頁旅程的一個方案）→ 卡片上的文字（依目前的介面語言），以及給 LLM 看的中文一行。
  */
+import { edgeEstimates, splitTrip } from '@/ai/journey'
 import { doubtOf } from '@/ai/plan'
 import { nameOf as zhName, SYSTEMS } from '@/ai/resolve'
 import { t } from '@/i18n'
@@ -10,9 +11,6 @@ import { usePublicLineStore } from '@/stores/publicLine'
 import { usePublicStationStore } from '@/stores/publicStation'
 import { hm } from '@/composables/useJourneyView'
 import { formatFare, formatMinute2HM } from '@/utils/format'
-import { tripRows, tripSummary } from '@/utils/trip'
-
-const ridesOf = (j) => (j.Legs || []).filter((l) => l.Type === 'ride')
 
 /** 公尺 → 「420 公尺」「3.2 公里」 */
 export function distanceText(m) {
@@ -27,105 +25,103 @@ function wayText(line, direct, changes) {
   return t('ai.plan.way.more', { line, n: changes.length })
 }
 
-/** 整趟的票價（utils/trip.js 的 tripSummary）；有一段沒有票價資料時是空字串 */
-export const tripFare = (sum) => (sum.total === null ? '' : `${formatFare(sum.total)}${sum.varies ? '+' : ''}`)
-
 /** 時刻：推估的前面加「約」 */
 const clock = (minute, est) => (est ? t('ai.plan.about', { time: hm(minute) }) : hm(minute))
+const board = (ride) => clock(ride.DepartureMinute, ride.DepartureSource !== 'timetable')
 
-/** 整趟（起點到終點）的時刻、花費時間、票價，和完整動線頁同一份計算；board 是上車的時刻（鐵路方案是火車、捷運的那一班） */
-function wholeTrip(c, at) {
-  const rows = tripRows(c, at)
-  const sum = tripSummary(c, rows)
-  return { sum, board: rows.find((r) => r.kind === 'stop' && r.mode === c.Kind) }
+/** 跨過半夜 12 點，或那天已經沒車、列到隔天（前一天）的。分鐘從查詢那一天 0 時起算；末班車查的是隔天凌晨抵達，只看有沒有跨過半夜 */
+function crossDay(c) {
+  const [a, b] = [c.DepartureMinute, c.ArrivalMinute].map((m) => Math.floor(m / 1440))
+  return a !== b || (!c.last && a !== 0)
 }
 
-const routesText = (bus) => bus.Routes.map((r) => busName(r)).join(' → ')
+const stationName = (stop) => usePublicStationStore().stationName(stop.StationUID)
+const routesText = (link) => link.routes.map((r) => busName(r)).join(' → ')
+
+/** 車站和起點或終點之間走一段路：另一端也是車站的（台鐵台北和捷運台北車站）不寫 */
+const nearby = (link, place) => !link || (place === null && !link.routes.length)
 
 /** 目的地不是車站時：坐到哪一站、之後怎麼接 */
-export function onwardText(goal) {
-  if (!goal.Place) return ''
-  const name = usePublicStationStore().stationName(goal.Station.StationUID)
-  if (goal.Bus) return t('ai.plan.on.bus', { name, route: routesText(goal.Bus), n: goal.Bus.Minutes })
-  return t('ai.plan.on.far', { name, place: goal.Place, dist: distanceText(goal.Meters) })
+function onwardText({ rides, after }, place) {
+  if (nearby(after, place)) return ''
+  const name = stationName(rides.at(-1).To)
+  if (after.routes.length) return t('ai.plan.on.bus', { name, route: routesText(after), n: after.minutes })
+  return t('ai.plan.on.far', { name, place: place || t('trip.point'), dist: distanceText(after.meters) })
+}
+
+/** 起點不是車站時：怎麼到上車的車站。從用戶的位置走過去的不寫，卡片上另外有「離你約…」 */
+function beforeText({ rides, before }, place, mine) {
+  if (nearby(before, place) || (mine && !before.routes.length)) return ''
+  const name = stationName(rides[0].From)
+  if (before.routes.length) return t('ai.plan.pre.bus', { name, route: routesText(before), n: before.minutes })
+  return t('ai.plan.pre.far', { name, place: place || t('trip.point'), dist: distanceText(before.meters) })
 }
 
 /** 公車的目的地是地標時：在哪個站牌下車（站名裡就有那個地標時不必再說在附近） */
 function alightText(ride, place) {
-  const name = place && busName(ride?.To?.StopName)
+  const name = place && busName(ride.To.StationName)
   if (!name) return ''
-  return zhName({ StationName: ride.To.StopName }).includes(place.replace(/臺/g, '台')) ? t('ai.plan.on.at', { name }) : t('ai.plan.on.stop', { name, place })
+  return zhName(ride.To).includes(place.replace(/臺/g, '台')) ? t('ai.plan.on.at', { name }) : t('ai.plan.on.stop', { name, place })
 }
 
-/** 起點是地標時：怎麼到上車的車站 */
-function beforeText(start) {
-  if (!start.Place) return ''
-  const name = usePublicStationStore().stationName(start.Station.StationUID)
-  if (start.Bus) return t('ai.plan.pre.bus', { name, route: routesText(start.Bus), n: start.Bus.Minutes })
-  return t('ai.plan.pre.far', { name, place: start.Place, dist: distanceText(start.Meters) })
-}
-
-/** at：app_trip/plan 的 At */
-export function cardView(c, at) {
-  const { sum, board } = wholeTrip(c, at)
-  const start = clock(board.minute, board.est)
+export function cardView(c) {
+  const trip = splitTrip(c)
+  const est = edgeEstimates(c)
+  const tags = c.Tags.filter((x) => x !== 'Direct').map((x) => t(x === 'Fastest' && c.by === 'arr' ? 'search.quickSort.latest' : `journey.tag.${x}`))
   return {
-    main: `${clock(sum.from, sum.estFrom)} → ${clock(sum.to, sum.estTo)}`,
-    facts: [duration(sum.minutes), tripFare(sum) || t('journey.fareIncomplete')],
-    lead: c.Kind === 'rail' ? `${t('ai.plan.train')} ${start}` : start,
-    crossDay: !!c.CrossDay,
+    main: `${clock(c.DepartureMinute, est.from)} → ${clock(c.ArrivalMinute, est.to)}`,
+    facts: [duration(c.TravelMinutes), typeof c.Fare?.Total === 'number' ? formatFare(c.Fare.Total) : t('journey.fareIncomplete')],
+    lead: trip.rail ? `${t('ai.plan.train')} ${board(trip.rides[0])}` : board(trip.rides[0]),
+    crossDay: crossDay(c),
     ...doubtOf(c),
-    ...(c.Kind === 'rail' ? railView(c) : busView(c)),
+    ...(trip.rail ? railView(trip, c) : busView(trip, c)),
+    tags: [...tags.slice(0, 2), ...(c.Limited ? [t('bus.od.limited')] : [])],
   }
 }
 
-function railView(c) {
+function railView(trip, c) {
   const system = (x) => usePublicInfoStore().systemName(x)
-  const rides = ridesOf(c.Journey)
-  const first = rides[0]
+  const first = trip.rides[0]
   // 高鐵只有一條線，寫系統就好
   const line = first.System === 'THSR' ? system('THSR') : [system(first.System), usePublicLineStore().lineName(first.LineUID)].join(' ')
   const direct = first.TrainNo ? `${system(first.System)} ${t('train.number', { no: first.TrainNo })}` : line
   return {
     kind: 'rail',
     badge: system(first.System),
-    from: usePublicStationStore().stationName(c.Station.StationUID),
-    dist: c.mine && c.Meters ? distanceText(c.Meters) : '',
-    way: wayText(line, direct, rides.slice(0, -1).map((l) => busName(l.To?.StationName))),
-    before: beforeText(c.Start),
-    onward: onwardText(c.Goal),
-    tags: c.Tags.slice(0, 2).map((x) => t(`journey.tag.${x}`)),
+    from: stationName(first.From),
+    dist: c.mine && trip.before && !trip.before.routes.length ? distanceText(trip.before.meters) : '',
+    way: wayText(line, direct, trip.rides.slice(0, -1).map((l) => busName(l.To.StationName))),
+    before: beforeText(trip, c.place.from, c.mine),
+    onward: onwardText(trip, c.place.to),
   }
 }
 
-function busView(c) {
-  const j = c.Journey
-  const rides = ridesOf(j)
-  const line = busName(rides[0]?.RouteName)
-  const walk = j.Legs?.[0]?.Type === 'walk' && c.Here ? j.Legs[0].Meters : c.Meters
+function busView({ rides }, c) {
+  const line = busName(rides[0].LineName)
+  const walk = c.Legs[0]
   return {
     kind: 'bus',
     badge: t('ai.plan.bus'),
-    from: busName(rides[0]?.From?.StopName),
-    dist: c.mine ? distanceText(walk) : '',
-    way: wayText(line, line, rides.slice(0, -1).map((l) => busName(l.To?.StopName))),
+    from: busName(rides[0].From.StationName),
+    dist: c.mine && walk.Type !== 'ride' ? distanceText(walk.Meters || 0) : '',
+    way: wayText(line, line, rides.slice(0, -1).map((l) => busName(l.To.StationName))),
     before: '',
-    onward: alightText(rides.at(-1), c.toPlace),
-    tags: j.Limited ? [t('bus.od.limited')] : [],
+    onward: alightText(rides.at(-1), c.place.to),
   }
 }
 
 /** 給 LLM 看的一行中文；時刻、時間、票價都是整趟的 */
-export function cardText(c, at) {
-  const rides = ridesOf(c.Journey)
-  const { sum, board } = wholeTrip(c, at)
-  const est = sum.estFrom || sum.estTo ? '（含推估時刻）' : ''
-  const fare = sum.total === null ? '' : `，$${sum.total}${sum.varies ? ' 起' : ''}`
-  const whole = `全程 ${hm(sum.from)}→${hm(sum.to)}${est}，${sum.minutes} 分，轉乘 ${sum.transfers} 次${fare}${c.CrossDay ? '，跨日' : ''}`
-  if (c.Kind === 'bus') return `公車 ${rides.map((l) => zhName(l)).join('→')}，${whole}，從${zhName({ StationName: rides[0]?.From?.StopName })}上車`
+export function cardText(c) {
+  const { rail, rides, before, after } = splitTrip(c)
+  const edge = edgeEstimates(c)
+  const est = edge.from || edge.to ? '（含推估時刻）' : ''
+  const fare = typeof c.Fare?.Total === 'number' ? `，$${c.Fare.Total}` : ''
+  const whole = `全程 ${hm(c.DepartureMinute)}→${hm(c.ArrivalMinute)}${est}，${c.TravelMinutes} 分，轉乘 ${c.TransferCount} 次${fare}${crossDay(c) ? '，跨日' : ''}`
+  if (!rail) return `公車 ${rides.map((l) => l.LineName?.Zh_tw || '').join('→')}，${whole}，從${zhName(rides[0].From)}上車`
   const sys = rides.map((l) => SYSTEMS[l.System]?.[0]).join('→')
-  const link = (x) => `公車 ${x.Bus.Routes.map((r) => r?.Zh_tw).join('→')} 約 ${x.Bus.Minutes} 分`
-  const before = c.Start.Place && c.Start.Bus ? `先從${c.Start.Place}搭${link(c.Start)}，` : ''
-  const after = c.Goal.Place ? `，坐到${zhName(c.Goal.Station)}站${c.Goal.Bus ? `再轉${link(c.Goal)}` : ''}` : ''
-  return `${before}${sys}，${whole}，從${zhName(c.Station)}站上車（建議班次 ${hm(board.minute)}）${c.mine && c.Meters ? `（離用戶直線約 ${Math.round(c.Meters)} 公尺）` : ''}${after}`
+  const link = (x) => `公車 ${x.routes.map((r) => r?.Zh_tw).join('→')} 約 ${x.minutes} 分`
+  const pre = before?.routes.length ? `先${c.place.from ? `從${c.place.from}` : ''}搭${link(before)}，` : ''
+  const post = !nearby(after, c.place.to) ? `，坐到${zhName(rides.at(-1).To)}站${after.routes.length ? `再轉${link(after)}` : ''}` : ''
+  const walk = c.mine && before && !before.routes.length ? `（離用戶約 ${Math.round(before.meters)} 公尺）` : ''
+  return `${pre}${sys}，${whole}，從${zhName(rides[0].From)}站上車（建議班次 ${hm(rides[0].DepartureMinute)}）${walk}${post}`
 }

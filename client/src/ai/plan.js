@@ -5,39 +5,45 @@
  * env：
  *   now            現在時刻（Date）
  *   text           用戶的原句
- *   form           軌道表單目前的值（stores/search.js 的 form）
- *   searched       畫面上有沒有軌道查詢結果
- *   fromChosen     表單的起站是用戶或助理填過的（不是預設站）
+ *   form           畫面上那個查詢的表單（stores/search.js 的 form；首頁的旅程多了 fromText、toText、use、r、max）
+ *   home           那個查詢是首頁的旅程（接著改條件就留在首頁），否則是軌道運輸
+ *   searched       那個查詢有沒有結果
+ *   planned        剛列出小卡的那次 trip_plan 的條件（plan 的 asked），之後沒有再在網頁上查別的；沒有就是 null
+ *   fromChosen     表單的起點是用戶或助理填過的（不是預設站）
  *   hasBus         公車有沒有開放
  *   maxRange       研究模式最長幾分鐘
  *   stations()     全部軌道車站
  *   stationSearch(q)  後端站名搜尋（支援拼音），本地找不到才用
- *   busRoutes(q)、busStops(q)  搜尋結果（已依 stores/bus.js 的順序排好）
+ *   busRoutes(q)、busStops(q, first)  搜尋結果（已依 stores/bus.js 的順序排好；first：哪些縣市的排前面）
  *   busRoute(uid)  路線明細
  *   routeUid       目前打開的公車路線頁（RouteUID），沒有就是空字串
  *   position       用戶在對話裡已經給過的座標 { lat, lon }，沒有就是 null
  *   nearestMax     離最近的車站、站牌超過幾公尺就不給方案（後端設定 APP_NEAREST_MAX_METERS）
- *   tripPlan(params)  app_trip/plan（一次帶齊條件、一次回方案）→ { Origin, Destination, Goals, Cards, Near, Reason, Missing, Incomplete, At }
+ *   trips(values, scope)  照首頁旅程的表單值查一次（app_trip/trips），回 { data: { From, To, journeys, Reason, Missing, Incomplete }, meta }；scope：文字的起訖在哪個縣市的可能性 { from, to }（areaScope 的寫法）
  *
- * 回傳 { effects, did?, ask?, choices?, options?, cards?, near?, error? }
- *   effects  { type: 'route', path, query }｜{ type: 'railForm', values }｜{ type: 'railSort', value }｜{ type: 'highlight', target }
- *            ｜{ type: 'busLabel', spec, label }｜{ type: 'locale', lang }｜{ type: 'pref', cat, key, value }
+ * 回傳 { effects, did?, ask?, choices?, options?, cards?, asked?, found?, near?, error? }
+ *   effects  { type: 'route', path, query }｜{ type: 'railForm', values }｜{ type: 'railSort', value }｜{ type: 'highlight', target }｜{ type: 'locale', lang }｜{ type: 'pref', cat, key, value }
  *   did      做了什麼（{ key, … }，顯示文字由 stores/assistant.js 依目前語言組）
  *   choices  有好幾個符合時給用戶點的選項 [{ kind, item, step }]，點了就執行 step
  *   ask      { key: 'locate', step }：要用戶按「取得所在位置」，step 是拿到位置後要做的指令；{ key: 'whichRoute', name }：問是哪一條
  *   options  給用戶點的回答（文字），點了就當成他說的話送出
- *   note     地標要告訴用戶的說明 { key: 'goal', goal }（到哪一站、之後怎麼接）或 { key: 'guess', place, station }；moved：LLM 挑的車站被換掉了
- *   cards    方案卡片（app_trip/plan 的 Cards；open 是完整動線頁的網址），trip 是那次查詢的 { params, data }，near 是離用戶最近的站；partial：這次有些資料沒查到，方案可能不完整
+ *   note     要告訴用戶的說明 { key: 'guess', place, station }：找不到那個地標，用的是 LLM 說的車站
+ *   cards    方案卡片：查到的 journeys 挑幾個（open 是首頁旅程的網址，打開就是同一個查詢、同一個方案），near 是離用戶最近的站；partial：這次有些資料沒查到，方案可能不完整；
+ *            asked 是這次查的條件，下一句「改成下午三點」接著改（env.planned）
+ *   found    已經查好的 { values（表單值）, res（回應）, here（用戶的位置） }：旅程打開同一個查詢時不必再查一次
  *   error    { key, name } 做不到的原因
  */
+import { ridesOf, splitTrip, WORTH } from '@/ai/journey'
 import { HERE } from '@/ai/steps'
-import { dateOf } from '@/ai/state'
-import { cityScopes, distance, findStation, nearestStation, norm, routeNameVariants, stopNameVariants, systemInText } from '@/ai/resolve'
-import { formatOdEnd, OD_RADIUS_DEFAULT } from '@/utils/busOd'
+import { dateOf, endZh } from '@/ai/state'
+import { areaScope, cityScopes, distance, findStation, isAmbiguous, nameOf, nearestStation, norm, positionInText, routeNameVariants, saidIn, sameName, stopNameVariants, systemInText } from '@/ai/resolve'
+import { OD_RADIUS_DEFAULT } from '@/utils/busOd'
 import { nextSlot } from '@/utils/nextSlot'
-import { tripLink } from '@/utils/trip'
+import { endQuery, geoCode, isRailEnd } from '@/utils/tripEnd'
 
 const MAX_CHOICES = 6
+/** 最多幾張方案卡片；其他的在旅程頁都看得到 */
+const MAX_CARDS = 6
 /** 首班車：營運日從 04:00 起；末班車：隔天 03:55 以前抵達的最後一班（後端會往前找到末班車） */
 const FIRST_TIME = '04:00'
 const LAST_TIME = '03:55'
@@ -70,12 +76,10 @@ export async function planStep(step, env) {
 }
 
 const PLAN = {
-  rail_search: planRail,
   rail_sort: planRailSort,
   station: planStation,
   bus_route: planBusRoute,
   bus_stop: planBusStop,
-  bus_od: planBusOd,
   trip_plan: planTrip,
   ask_location: planAskLocation,
   ask_options: (p) => ({ effects: [], options: p.options }),
@@ -120,20 +124,24 @@ const toHm = (v) => {
   return `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`
 }
 
-/** 指令參數＋目前表單 → 新的表單值 */
+/** 起訖都換了＝新的查詢，沒說的條件回到預設；只改部分條件、對調起訖（回程）、起訖沒變時是接著改畫面上的那個查詢 */
+function isNew(from, to, { form, searched }) {
+  const samePair = (from === form.from && to === form.to) || (from === form.to && to === form.from)
+  return !!(from && to) && !(samePair && searched)
+}
+
+/** 指令參數（時刻、日期、排除條件）＋目前表單 → 新的表單值 */
 export function railValues(p, from, to, env) {
   const cur = env.form
-  const a = from || cur.from
-  const b = to || cur.to
-  // 起訖都換了＝新的查詢，沒說的條件回到預設；只改部分條件、對調起訖（回程）、起訖沒變時沿用目前的條件
-  const samePair = (a === cur.from && b === cur.to) || (a === cur.to && b === cur.from)
-  const fresh = !!(from && to) && !(samePair && env.searched)
+  const fresh = isNew(from, to, env)
   const slot = nextSlot(env.now)
   const today = env.now.getDay()
 
   const v = {
-    from: a,
-    to: b,
+    // 首頁才有的欄位（HOME_ONLY）
+    ...(env.home && !fresh && { fromText: from ? '' : cur.fromText, toText: to ? '' : cur.toText, use: cur.use, r: cur.r, max: cur.max }),
+    from: from || cur.from,
+    to: to || cur.to,
     mode: p.mode || (fresh ? 'traveler' : cur.mode),
     by: p.by || (fresh ? 'dep' : cur.by),
     extra: fresh ? 0 : cur.extra,
@@ -192,60 +200,207 @@ export function railQuery(v) {
   return q
 }
 
-/** 不知道起站：沒說、畫面上沒有查過的結果、表單的起站也沒人選過。這時表單上的是預設站，不能拿來查 */
-const noOrigin = (p, env) => !p.from && !env.searched && !env.fromChosen
+/** 首頁的表單才有的欄位（stores/tripSearch.js）：起訖不是車站時的名稱、選用的交通工具、站牌範圍、最多轉乘 */
+const HOME_ONLY = { fromText: '', toText: '', use: '', r: OD_RADIUS_DEFAULT, max: '' }
+/** 首頁的網址（和 composables/tripPage.js 同一形狀）：起訖可以是站牌、座標或文字，空的不寫 */
+const homeQuery = (v) => Object.fromEntries(Object.entries({ ...railQuery(v), ...endQuery(v) }).filter(([, x]) => x))
+
+// ---------------------------------------------------------------- 起訖查詢（trip_plan）
+
+/** 起點、終點各自的參數；*_end 是表單或上次查詢已經定好的一端 { code, text } */
+const END = {
+  from: { name: 'from', system: 'from_system', place: 'from_place', area: 'from_area', end: 'from_end' },
+  to: { name: 'to', system: 'to_system', place: 'place', area: 'to_area', end: 'to_end' },
+}
+const SIDES = ['from', 'to']
+const other = { from: 'to', to: 'from' }
+const omit = (p, keys) => Object.fromEntries(Object.entries(p).filter(([k]) => !keys.includes(k)))
+const dropEnd = (p, side) => omit(p, Object.values(END[side]))
+/** 把 p 的 side 那一端拿來當 as */
+const takeEnd = (p, side, as = side) => Object.fromEntries(Object.entries(END[side]).filter(([, k]) => p[k] !== undefined).map(([f, k]) => [END[as][f], p[k]]))
+/** 用戶說的名稱：地標優先（車站只是附近的） */
+const saidOf = (p, side) => p[END[side].place] || p[END[side].name] || ''
+const has = (p, side) => !!(saidOf(p, side) || p[END[side].end])
+const whole = (p) => has(p, 'from') && has(p, 'to')
+const isHere = (name) => name === HERE
+const sameSaid = (a, b) => (isHere(a) || isHere(b) ? a === b : sameName(a, b))
+
+/** 表單的一端（side）當成起點或終點（as）：選好的車站、站牌、座標和打的字原樣沿用 */
+const endOfForm = (form, side, as = side) => ({ [END[as].end]: { code: form[side], text: isRailEnd(form[side]) ? '' : form[`${side}Text`] || '' } })
+
+/** 表單查過的條件 → 指令的參數：用戶只說要改的時沿用 */
+const termsOfForm = ({ form, now }) => ({
+  date: dateOf(form.week, now), time: form.time, by: form.by, no_hsr: !!(form.extra & 2), no_express: !!(form.extra & 1),
+  // 旅程才有的：只選一種交通工具、站牌範圍、最多轉乘
+  use: form.use || '', r: form.r, max_transfers: form.max ? Number(form.max) : undefined,
+})
+/** 用戶改了交通工具：表單原來選的不留 */
+const merge = (old, p) => ({ ...(p.only ? omit(old, ['use', 'only']) : p.no_hsr && old.only === 'hsr' ? omit(old, ['only']) : old), ...p })
 
 /**
- * LLM 有時把地標寫在站名的位置（rail_search 的 to「九份」）：不是車站的改當地點，和 trip_plan 一樣由後端用站牌資料找。
- * 起點是地標時表單填不進去，只有能直接列方案（$direct）而且知道要去哪裡時才改；其他情況照樣說找不到車站
+ * 用戶說的起訖裡，哪幾端是上一次查詢的（old＝{ from, to } 名稱）。對調時（「那回程呢」）swap 是 true。
+ * 說的兩端都相符，或相符的那一端用戶這句話沒說到（「改去高雄」LLM 有時把原來的起站一起寫）才算；否則是新的查詢（「台北到高雄」）。
+ * pinned(side)：那一端不是車站（站牌、座標、打的字），只有名稱找不回來，相符就算
  */
-async function asPlaces(p, direct, env) {
-  const isStation = (name, system) => pickStation(name, system, env).then(() => true, (e) => {
-    if (e instanceof PlanError) return false
-    throw e
+async function sameEnds(p, old, env, pinned = () => false) {
+  const hits = (swap) => SIDES.filter((k) => {
+    const said = saidOf(p, k)
+    return said && !p[END[k].system] && !systemInText(env.text, said) && sameSaid(said, old[swap ? other[k] : k])
   })
-  const q = { ...p }
-  if (p.to && !p.place && !(await isStation(p.to, p.to_system))) Object.assign(q, { place: p.to, to: undefined, to_system: undefined })
-  if (direct && (p.to || p.place || env.searched) && p.from && p.from !== HERE && !(await isStation(p.from, p.from_system))) Object.assign(q, { from_place: p.from, from: undefined, from_system: undefined })
+  const swap = hits(true).length > hits(false).length
+  const same = hits(swap)
+  const list = same.length ? await env.stations() : []
+  const copied = (k) => (isHere(saidOf(p, k)) ? !positionInText(env.text) : !!env.text && !saidIn(env.text, saidOf(p, k), list))
+  return { swap, keep: same.filter((k) => same.length === 2 || pinned(swap ? other[k] : k) || copied(k)) }
+}
+
+/** 上次列小卡的查詢，某一端叫什麼 */
+const askedZh = (p, side, zh) => (isHere(saidOf(p, side)) ? '用戶的位置' : saidOf(p, side) || endZh({ [side]: p[END[side].end]?.code, [`${side}Text`]: p[END[side].end]?.text }, side, zh))
+/** 給 LLM 看的：剛列的小卡是用什麼條件查的（用戶接著改時，它才知道原來是什麼） */
+export function askedRow(p, zh) {
+  const time = p.time && ({ now: '現在', first: '首班車', last: '末班車' }[p.time] || p.time)
+  const terms = [
+    p.date, time && `${time}${p.by === 'arr' ? ' 前抵達' : ''}`, { rail: '只搭鐵路', bus: '只搭公車', hsr: '搭高鐵' }[p.only],
+    { fastest: '最早到', shortest: '車程最短', transfers: '轉乘最少', cheapest: '最便宜' }[p.prefer],
+    p.no_hsr && '不搭高鐵', p.no_express && '不搭對號車', p.max_transfers !== undefined && `最多轉 ${p.max_transfers} 次`,
+  ].filter(Boolean)
+  return `查詢條件：${askedZh(p, 'from', zh)} → ${askedZh(p, 'to', zh)}${terms.length ? `，${terms.join('，')}` : ''}`
+}
+
+/** 接著改剛列出小卡的那次查詢 → 完整的條件；起訖都是新說的回 null */
+async function followCards(p, env) {
+  const old = env.planned
+  const zh = await namesOf(env)
+  const names = Object.fromEntries(SIDES.map((k) => [k, isHere(saidOf(old, k)) ? HERE : askedZh(old, k, zh)]))
+  const { swap, keep } = await sameEnds(p, names, env)
+  if (whole(p) && !keep.length) return null
+  const ends = SIDES.map((k) => (has(p, k) && !keep.includes(k) ? takeEnd(p, k) : takeEnd(old, swap ? other[k] : k, k)))
+  const terms = (x) => dropEnd(dropEnd(x, 'from'), 'to')
+  return { ...merge(terms(old), terms(p)), ...ends[0], ...ends[1] }
+}
+const namesOf = async (env) => {
+  const list = await env.stations()
+  return (uid) => nameOf(list.find((s) => s.StationUID === uid))
+}
+
+/**
+ * 起訖查詢。分成三種：
+ *   接著改（只說了要改的條件，或說的是上一次的起訖）：剛列過小卡就再列一次小卡；畫面上是查詢結果就直接改那一頁
+ *   新的查詢：在聊天室列小卡，點了才開旅程
+ *   看一段時間的所有班次（research）、只填表單（submit＝false）：直接開旅程
+ */
+async function planTrip(step, env) {
+  if (step.only === 'bus') needBus(env)
+  let p = { ...step }
+  // 這句話就是座標（按了「取得所在位置」）：從那裡出發
+  if (!has(p, 'from') && !isHere(saidOf(p, 'to')) && env.position && positionInText(env.text)) p.from = HERE
+  if (env.planned) p = (await followCards(p, env)) || p
+  else {
+    const zh = await namesOf(env)
+    const { swap, keep } = await sameEnds(p, { from: endZh(env.form, 'from', zh), to: endZh(env.form, 'to', zh) }, env, (k) => !isRailEnd(env.form[k]))
+    // 沒查過時，表單上的車站不算；選好的站牌、座標才算
+    const kept = keep.filter((k) => env.searched || !isRailEnd(env.form[swap ? other[k] : k]))
+    const form = swap && kept.length ? turned(env.form) : env.form
+    if (env.searched && (kept.length || !whole(p))) return editPage(kept.reduce(dropEnd, p), { ...env, form })
+    for (const k of kept) p = { ...dropEnd(p, k), ...endOfForm(form, k) }
+  }
+  if (p.submit === false || !has(p, 'to')) return fillForm(p, env)
+  if (!has(p, 'from')) {
+    // 沒說從哪裡出發：給過位置就從那裡；表單上選過起點就用它；都沒有就先問，不拿表單的預設站去查
+    if (env.position) p.from = HERE
+    else if (env.fromChosen) p = { ...p, ...endOfForm(env.form, 'from') }
+    else return planAskLocation(p, env)
+  }
+  return p.mode === 'research' ? openRange(p, env) : planCards(p, env)
+}
+const turned = (f) => ({ ...f, from: f.to, to: f.from, fromText: f.toText, toText: f.fromText })
+
+/** LLM 有時把地標寫在站名的位置（to「九份」）：不是車站的改當地點，由後端用站牌資料找 */
+async function asPlaces(p, env) {
+  let q = p
+  for (const k of SIDES) {
+    const { name, system, place } = END[k]
+    if (!p[name] || p[place] || isHere(p[name])) continue
+    const station = await pickStation(p[name], p[system], env).catch((e) => {
+      if (e instanceof PlanError) return null
+      throw e
+    })
+    if (!station) q = { ...omit(q, [name, system]), [place]: p[name] }
+  }
   return q
 }
 
-async function planRail(step, env) {
-  let p = step
-  // 只說要去哪裡：和 ask_location 一樣，先問能不能用目前的位置
-  if ((p.to || p.place) && p.submit !== false && p.mode !== 'research' && noOrigin(p, env)) {
-    const { submit: _a, mode: _b, end: _c, ...trip } = p
-    return planAskLocation(trip, env)
+/** 搭乘工具、最多轉乘 → 旅程表單的欄位；沒說的不動 */
+const usesOf = (p) => ({ ...(p.only && { use: { bus: 'bus', all: '' }[p.only] ?? 'rail' }), ...(p.max_transfers !== undefined && { max: String(p.max_transfers) }) })
+const whenOf = (p) => (p.time === 'first' || p.time === 'last' ? p.time : '')
+
+/** 畫面上有查詢結果，接著改：直接改那一頁（旅程或軌道運輸）。p 只有要改的，沒說的沿用表單 */
+async function editPage(given, env) {
+  const p = await asPlaces(given, env)
+  const asks = p.submit !== false
+  const research = p.mode === 'research' || (p.mode !== 'traveler' && env.form.mode === 'research')
+  const all = () => ({ ...SIDES.reduce((o, k) => ({ ...o, ...(has(p, k) ? null : endOfForm(env.form, k)) }), {}), ...merge(termsOfForm(env), p) })
+  // 那一頁沒有的條件（地標要找車站和公車、只搭高鐵；軌道運輸沒有公車和轉乘次數）：列小卡
+  const landmark = !!(p.from_place || p.place)
+  if (asks && !research && (landmark || p.only === 'hsr' || (!env.home && (p.only === 'bus' || p.max_transfers !== undefined)))) return planCards(all(), env)
+  const home = env.home || landmark
+  const ends = {}
+  for (const k of SIDES) if (has(p, k)) ends[k] = await tripEnd(p, k, env, { exact: !home || research || !asks })
+  let codes = SIDES.map((k) => ends[k] && (ends[k].code || ends[k].text))
+  if (asks && SIDES.some((k) => ends[k] && !ends[k].code)) {
+    // 只有名稱、不確定是哪一個：先查一次，用後端找到的
+    const got = await askTrip({ ...omit(all(), ['mode', 'end']), ...(home ? null : { only: 'rail' }) }, env)
+    if (got.error?.key === 'placeNotFound') return { effects: [], error: got.error }
+    if (home && !research) return openPage('/', got.values, p, { found: { values: got.values, res: got.res, here: got.at } })
+    for (const k of SIDES) if (ends[k]) ends[k] = { code: got.values[k], text: got.values[`${k}Text`] }
+    codes = SIDES.map((k) => ends[k]?.code)
   }
-  const direct = p.submit !== false && p.mode !== 'research'
-  p = await asPlaces(p, direct, env)
-  // 起點是地標：查詢頁沒有地標可以選，直接列方案；沒說的條件和目的地沿用表單
-  if (p.from_place) return planTrip(p.to || p.place ? p : { ...tripOfForm(env), to: env.form.to, ...p }, env)
-  // 目的地是地標：直接列方案（查詢頁顯示不出下車後的公車）；只要填表單、看一段時段的班次時，用同一支查詢挑出下車的車站再往下做
-  if (p.place && direct && (p.from || !env.searched || env.form.mode !== 'research')) return planTrip(p.from ? p : { ...tripOfForm(env), ...p }, env)
-  const from = p.from ? await pickStation(p.from, p.from_system, env) : null
-  const end = p.place ? await landmarkGoal(p, from, env) : null
-  const to = end ? end.station : p.to ? await pickStation(p.to, p.to_system, env) : null
-  const { note = null, moved = false } = end || {}
-  const v = railValues(p, from?.StationUID, to?.StationUID, env)
-  // 起訖沒說完整、畫面上也沒有查過的結果可以沿用：只填表單，不拿表單的預設站去查
-  const known = (from && to) || env.searched
-  const submit = p.submit !== false && !!known
-  const did = { key: submit ? 'railSearch' : 'railFill', values: v, when: p.time === 'first' || p.time === 'last' ? p.time : '' }
-  if (v.from === v.to) {
-    return { effects: [{ type: 'railForm', values: v }, { type: 'route', path: '/search', query: {} }], error: { key: 'sameStation', name: p.to || p.from || '' } }
+  const v = { ...(home && HOME_ONLY), ...railValues(p, ...codes, env), ...(home && usesOf(p)) }
+  for (const k of SIDES) if (ends[k]) Object.assign(v, { [k]: ends[k].code }, home && { [`${k}Text`]: ends[k].text })
+  const path = home ? '/' : '/search'
+  if (v.from === v.to && (v.fromText || '') === (v.toText || '')) {
+    return { effects: [{ type: 'railForm', values: v }, { type: 'route', path, query: {} }], error: { key: 'sameStation', name: saidOf(p, 'to') || saidOf(p, 'from') } }
   }
-  if (!submit) {
-    return { effects: [{ type: 'railForm', values: v }, { type: 'route', path: '/search', query: {} }, { type: 'highlight', target: 'railForm' }], did, note, moved }
+  return asks ? openPage(path, v, p) : filled(path, v, p)
+}
+
+/** 打開旅程或軌道運輸並查詢 */
+function openPage(path, v, p, more = {}) {
+  const research = v.mode === 'research'
+  const effects = [{ type: 'route', path, query: path === '/' ? homeQuery(v) : railQuery(v) }]
+  if (p.prefer && research) effects.unshift({ type: 'railForm', values: { sort: v.sort } })
+  else if (p.prefer) effects.push({ type: 'railSort', value: QUICK[p.prefer] })
+  return { effects, did: { key: 'railSearch', values: v, when: whenOf(p) }, ...more }
+}
+const filled = (path, v, p) => ({ effects: [{ type: 'railForm', values: v }, { type: 'route', path, query: {} }, { type: 'highlight', target: 'railForm' }], did: { key: 'railFill', values: v, when: whenOf(p) } })
+
+/** 只填表單、等用戶按「尋找」：起訖都說了開旅程；只說了一部分就填在畫面上的那個表單，沒說的那一端不動 */
+async function fillForm(given, env) {
+  const p = await asPlaces(given, env)
+  const ends = {}
+  for (const k of SIDES) if (has(p, k)) ends[k] = await tripEnd(p, k, env, { exact: true })
+  const home = env.home || whole(p) || SIDES.some((k) => ends[k]?.text)
+  const v = { ...(home && whole(p) && HOME_ONLY), ...railValues(p, ...SIDES.map((k) => ends[k] && (ends[k].code || ends[k].text)), env), ...(home && usesOf(p)) }
+  for (const k of SIDES) {
+    if (ends[k]) Object.assign(v, { [k]: ends[k].code }, home && { [`${k}Text`]: ends[k].text })
+    else if (home && !env.home) delete v[k]
   }
-  const effects = []
-  if (v.mode === 'research' && p.prefer) effects.push({ type: 'railForm', values: { sort: v.sort } })
-  effects.push({ type: 'route', path: '/search', query: railQuery(v) })
-  if (v.mode !== 'research' && p.prefer) effects.push({ type: 'railSort', value: QUICK[p.prefer] })
-  return { effects, did, note, moved }
+  return filled(home ? '/' : '/search', v, p)
+}
+
+/** 看一段時間的所有班次：開旅程的研究模式。有一端只有名稱時，先查一次把它是哪一個地方定下來 */
+async function openRange(given, env) {
+  const p = await asPlaces(given, env)
+  const [from, to] = await Promise.all(SIDES.map((k) => tripEnd(p, k, env, { exact: true })))
+  const got = from.code && to.code ? { values: { ...HOME_ONLY, from: from.code, to: to.code } } : await askTrip(omit(p, ['mode', 'end']), env)
+  if (got.error?.key === 'placeNotFound') return { effects: [], error: got.error }
+  const fresh = railValues(p, 'from', 'to', { ...env, home: false, searched: false })
+  return openPage('/', { ...got.values, ...omit(fresh, SIDES), ...usesOf(p) }, p)
 }
 
 function planRailSort(p, env) {
+  // 剛列的是小卡：照要的順序再列一次
+  if (env.planned) return planTrip({ prefer: p.by === 'default' ? 'fastest' : p.by }, env)
   if (!env.searched) throw new PlanError('noResult')
   return { effects: [{ type: 'railSort', value: QUICK[p.by] }] }
 }
@@ -315,7 +470,7 @@ async function boardStop(uid, name, env) {
   const names = stopNameVariants(name).map(norm)
   let loose = ''
   for (const sub of detail?.SubRoutes || []) {
-    const stops = (sub.Stops || []).slice(0, -1).filter((s) => s.StopBoarding !== -1)
+    const stops = (sub.Stops || []).slice(0, -1).filter((s) => s.BoardLimit !== -1)
     const hit = stops.find((s) => names.includes(norm(s.StopName?.Zh_tw)))
     if (hit) return hit.StopUID
     if (!loose) loose = stops.find((s) => norm(s.StopName?.Zh_tw).includes(names[0]))?.StopUID || ''
@@ -323,169 +478,191 @@ async function boardStop(uid, name, env) {
   return loose
 }
 
-/** 站牌名稱的搜尋：依序試幾種寫法，第一個有「完全相同」的就用它；都沒有完全相同時用第一個有結果的 */
-async function searchStops(name, city, env) {
-  let first = null
+/** 站牌名稱的搜尋：依序試幾種寫法，第一個有「完全相同」的就用它；都沒有完全相同時用第一個有結果的。first：哪些縣市的排前面；only：只要那些縣市的（一個都沒有時放寬到全部） */
+async function searchStops(name, first, only, env) {
+  let found = null
   for (const q of stopNameVariants(name)) {
-    const list = inCity(await env.busStops(q), city)
+    const all = await env.busStops(q, first.join(','))
+    const inside = only ? all.filter((g) => first.includes(g.City || g.Scope)) : []
+    const list = inside.length ? inside : all
     const exact = list.filter((g) => isExact(g, 'StationName', [q]))
     if (exact.length) return { q, list, exact }
-    if (list.length && !first) first = { q, list, exact: [] }
+    if (list.length && !found) found = { q, list, exact: [] }
   }
-  return first
+  return found
 }
+
+/** 可能性到這麼高就當成確定在那個縣市 */
+const SURE = 0.9
 
 async function planBusStop(p, env) {
   needBus(env)
-  const r = await searchStops(p.name, p.city, env)
+  const first = Object.keys(p.area || {})
+  const listOf = (q) => ({ type: 'route', path: '/bus', query: { m: 'stop', q, ...(first.length && { c: first.join(',') }) } })
+  const r = await searchStops(p.name, first, (p.area?.[first[0]] || 0) >= SURE, env)
   if (!r) {
     const e = new PlanError('busStopNotFound', p.name)
-    e.effects = [{ type: 'route', path: '/bus', query: { m: 'stop', q: p.name } }]
+    e.effects = [listOf(p.name)]
     throw e
   }
   if (r.exact.length === 1) {
     const g = r.exact[0]
     return { effects: [{ type: 'route', path: `/bus/stop/${g.StopUIDs[0]}`, query: {} }], did: { key: 'busStop', stop: g } }
   }
-  return { effects: [{ type: 'route', path: '/bus', query: { m: 'stop', q: r.q } }], did: { key: 'busStopList', name: r.q } }
-}
-
-const posOf = (g) => ({ lat: g.Position.Lat, lon: g.Position.Lon })
-
-/**
- * 站名 → 候選地點：同名的站位在馬路兩側、不同業者各有一個，用「座標＋半徑」把附近的一起算進來，
- * 直達的公車才不會因為站在對面而漏掉。相距 300 公尺內的同名站位算同一個地點
- */
-async function odPlaces(name, city, env) {
-  const r = await searchStops(name, city, env)
-  if (!r) throw new PlanError('busStopNotFound', name)
-  const pool = (r.exact.length ? r.exact : r.list.slice(0, 20)).filter((g) => g.Position)
-  const places = []
-  for (const g of pool) {
-    const at = places.find((x) => distance(x.pos, posOf(g)) <= OD_RADIUS_DEFAULT)
-    if (at) at.count += g.StopUIDs?.length || 1
-    else places.push({ pos: posOf(g), label: g.StationName, group: g, count: g.StopUIDs?.length || 1 })
-  }
-  if (!places.length) throw new PlanError('busStopNotFound', name)
-  return places
-}
-
-async function planBusOd(p, env) {
-  needBus(env)
-  const side = async (name) => {
-    if (!name) return null
-    if (name === HERE) return [{ pos: here(env), here: true }]
-    return odPlaces(name, p.city, env)
-  }
-  // 一端找不到時，找得到的那一端照樣填，另一端留給用戶自己選
-  let missing = null
-  const attempt = async (name) => {
-    try {
-      return await side(name)
-    } catch (e) {
-      if (!(e instanceof PlanError)) throw e
-      missing = missing || e
-      return null
-    }
-  }
-  const from = await attempt(p.from)
-  const to = await attempt(p.to)
-  // 同名的地方在好幾個縣市：挑兩端離得最近的那一組
-  let a = from?.[0] || null
-  let b = to?.[0] || null
-  if (from && to) {
-    let best = Infinity
-    for (const x of from) {
-      for (const y of to) {
-        const d = distance(x.pos, y.pos)
-        if (d < best) [best, a, b] = [d, x, y]
-      }
-    }
-  }
-  const effects = []
-  const query = { m: 'od' }
-  for (const [k, x] of [['from', a], ['to', b]]) {
-    if (!x) continue
-    query[k] = formatOdEnd({ kind: 'geo', lat: x.pos.lat, lon: x.pos.lon, r: OD_RADIUS_DEFAULT })
-    effects.push({ type: 'busLabel', spec: query[k], label: x.label || null })
-  }
-  effects.push({ type: 'route', path: '/bus', query })
-  if (missing) {
-    missing.effects = effects
-    throw missing
-  }
-  return { effects, did: { key: a && b ? 'busOd' : 'busOdHalf', from: a, to: b } }
+  return { effects: [listOf(r.q)], did: { key: 'busStopList', name: r.q } }
 }
 
 // ---------------------------------------------------------------- 方案卡片
 
-const isHere = (name) => !name || name === HERE
-
-/** 目前表單的條件 → trip_plan 的參數：用戶只說「改去某地標」時沿用起站和時刻；只選了起站、還沒查過時只用起站 */
-function tripOfForm({ form, now, searched }) {
-  if (!searched) return { from: form.from }
-  return { from: form.from, date: dateOf(form.week, now), time: form.time, by: form.by, no_hsr: !!(form.extra & 2), no_express: !!(form.extra & 1) }
+/** 說到首頁選的站牌、座標時換成那一端的代碼（只有名稱找不回來） */
+function pinned(p, { form }) {
+  let out = p
+  for (const as of SIDES) {
+    const side = SIDES.find((k) => !isRailEnd(form[k]) && sameName(saidOf(p, as), endZh(form, k, () => '')))
+    if (side) out = { ...dropEnd(out, as), ...endOfForm(form, side, as) }
+  }
+  return out
 }
 
-/** 起點或終點 → app_trip/plan 的參數。站名換成站碼；站名找不到時當成地點名稱（LLM 有時把地標寫在站名的位置），由後端用站牌資料找 */
-async function endParams(key, { name, system, place, city }, env) {
+/**
+ * p 的一端 → { code, text, scope, station, name }：code、text 是首頁表單的欄位；scope 是地點在哪個縣市的可能性；station 是 LLM 說的車站，name 是說給用戶聽的名稱。
+ * 站名找不到時當成地點名稱（LLM 有時把地標寫在站名的位置）。地點由後端用車站與站牌資料找（兩端一起挑）；
+ * 車站也可能和別的縣市的地點同名（龍山寺：台北的捷運站、台南的站牌），LLM 說了在哪個縣市時一樣送名稱（byName）。
+ * exact：能直接定下來的車站就用代碼，只有同名車站散在不同城市時才送名稱
+ */
+async function tripEnd(p, side, env, { exact = false } = {}) {
+  const keys = END[side]
+  const [end, name, system, place, area] = [p[keys.end], p[keys.name], p[keys.system], p[keys.place], p[keys.area]]
+  if (end) return { ...end, station: null, name: end.text }
+  if (isHere(place || name)) {
+    const at = here(env)
+    return { code: geoCode(at.lat, at.lon), text: '', station: null, name: '' }
+  }
   const station = name && (await pickStation(name, system, env).catch((e) => {
     if (!(e instanceof PlanError)) throw e
     return null
   }))
   const word = place || (station ? '' : name)
   if (!station && !word) throw new PlanError('placeNotFound', '')
-  return { station: station || null, word: word || '', params: { [key]: station?.StationUID, [`${key}_place`]: word || undefined, [`${key}_scope`]: (word && cityScopes(city).join(',')) || undefined } }
+  const scope = areaScope(area)
+  const zh = station ? String(station.StationName?.Zh_tw || '').replace(/臺/g, '台') : ''
+  // 地標寫的就是那個車站（「台中車站」）：用車站查
+  if (word && !(station && sameName(word, zh))) return { code: '', text: word, scope, station: station || null, name: word }
+  const byName = !system && !systemInText(env.text, zh) && sameName(name, zh) && ((scope && !exact) || isAmbiguous(await env.stations(), zh))
+  return byName ? { code: '', text: zh, scope, station, name: zh, byName } : { code: station.StationUID, text: '', station, name: zh }
+}
+/** 地標就在站名裡（「台北車站」），或站名就在地標裡：把那一站當成地標不算推測 */
+const nameInside = (place, station) => {
+  const [a, b] = [norm(place), norm(station.StationName?.Zh_tw)]
+  return !!a && !!b && (a.includes(b) || b.includes(a))
 }
 
-/** trip_plan 的條件 → 查一次 app_trip/plan。回傳 { params（查詢參數）, data, here（從用戶的位置出發）, said（LLM 說的車站）, error } */
-async function askTrip(p, env) {
-  if (p.only === 'bus') needBus(env)
-  const mineNow = isHere(p.from) && !p.from_place
-  const pos = mineNow ? here(env) : null
-  const start = mineNow ? null : await endParams('from', { name: isHere(p.from) ? '' : p.from, system: p.from_system, place: p.from_place, city: p.from_city }, env)
-  const end = await endParams('to', { name: p.to, system: p.to_system, place: p.place, city: p.city }, env)
-  const params = {
-    ...(pos ? { from_lat: pos.lat, from_lon: pos.lon } : start.params), ...end.params,
-    date: p.date, time: p.time, by: p.by, prefer: p.prefer, max_transfers: p.max_transfers,
-    // 「只搭區間車」也就不要公車
-    only: p.only || (p.no_express ? 'rail' : undefined),
-    no_hsr: p.no_hsr && p.only !== 'hsr' ? 1 : undefined, no_express: p.no_express ? 1 : undefined,
+/**
+ * 完整的條件 → 查一次旅程。回傳
+ * { values（首頁表單的值，起訖換成後端找到的）, res（回應）, journeys（合條件的 [{ j, i }]，i 是第幾筆）, from, to（tripEnd）, mine（從用戶的位置出發）, note, error }
+ */
+async function askTrip(step, env) {
+  const p = pinned(step, env)
+  const mine = isHere(saidOf(p, 'from'))
+  const at = mine || isHere(saidOf(p, 'to')) ? here(env) : null
+  const from = await tripEnd(p, 'from', env)
+  const to = await tripEnd(p, 'to', env)
+  // 指名高鐵時不帶「不搭高鐵」；「只搭區間車」也就不要公車
+  const terms = { date: p.date, time: p.time, by: p.by, no_hsr: p.no_hsr && p.only !== 'hsr', no_express: p.no_express }
+  const railOnly = p.only === 'rail' || p.only === 'hsr' || !!p.no_express
+  // 地標不在車站旁邊，只搭火車也要接公車：查的時候都選，再挑有搭火車的
+  const landmark = (x) => !!x.text && !x.byName
+  const onward = railOnly && (landmark(from) || landmark(to))
+  const values = {
+    ...HOME_ONLY,
+    ...railValues(terms, 'from', 'to', { ...env, home: false, searched: false }),
+    use: p.only === 'bus' ? 'bus' : railOnly ? (onward ? '' : 'rail') : p.use || '',
+    r: p.r || HOME_ONLY.r,
+    max: p.max_transfers === undefined ? '' : String(p.max_transfers),
   }
-  const data = await env.tripPlan(params)
-  const nameOfEnd = (x) => x.word || String(x.station?.StationName?.Zh_tw || '').replace(/臺/g, '台')
-  const error = data.Reason && { key: data.Reason, name: nameOfEnd(data.Missing === 'from' ? start : end), km: Math.round(env.nearestMax / 1000) }
-  return { params, data, here: mineNow, said: end.station, error }
+  const ends = { from, to }
+  const ask = (more) => {
+    for (const k of SIDES) Object.assign(values, { [k]: ends[k].code, [`${k}Text`]: ends[k].text })
+    return env.trips(Object.assign(values, more), { from: from.scope, to: to.scope })
+  }
+  let res = await ask()
+  let note = null
+  // 地標不在站牌資料裡：改用 LLM 說的車站，要告訴用戶那是推測的
+  const lost = res.data.Reason === 'placeNotFound' && ends[res.data.Missing]
+  if (lost?.station) {
+    if (!nameInside(lost.text, lost.station)) note = { key: 'guess', place: lost.text, station: lost.station }
+    ends[res.data.Missing] = { ...lost, code: lost.station.StationUID, text: '' }
+    res = await ask()
+  }
+  const stations = mine ? await env.stations() : []
+  // 用戶離上車的地方太遠，又沒有車接得過去：不叫他自行前往幾十公里
+  const beyond = (j) => {
+    const [walk, ride] = [j.Legs[0], ridesOf(j)[0]]
+    if (!mine || !walk.Far) return false
+    const stop = stations.find((s) => s.StationUID === ride.From.StationUID)?.Position
+    return (stop ? distance(at, { lat: stop.Lat, lon: stop.Lon }) : walk.Meters) > env.nearestMax
+  }
+  const fits = (j) => (!railOnly || (p.only === 'hsr' ? ridesOf(j).some((l) => l.System === 'THSR') : splitTrip(j).rail)) && !beyond(j)
+  const pick = () => (res.data.journeys || []).map((j, i) => ({ j, i })).filter((x) => fits(x.j))
+  if (!pick().length && onward && !res.data.Reason) res = await ask({ use: 'rail' })
+  const journeys = pick()
+  for (const [k, end] of [['from', res.data.From], ['to', res.data.To]]) if (!values[k] && end) values[k] = end.StationUID
+  let reason = journeys.length ? '' : res.data.Reason || 'noPlan'
+  // 附近連一站都沒有：不是這個時間沒車，是離得太遠
+  const closest = mine && Math.min(nearestStation(stations, at)?.meters ?? Infinity, res.data.From?.StopMeters ?? Infinity)
+  if (reason === 'noPlan' && mine && closest > env.nearestMax) reason = 'tooFar'
+  const error = reason && { key: reason, name: ends[res.data.Missing === 'from' ? 'from' : 'to'].name, km: Math.round(env.nearestMax / 1000) }
+  return { values, res, journeys, from, to, mine, at, note, error }
 }
-const guessNote = (end) => (end?.Guess ? { key: 'guess', place: end.Place, station: end.Station } : null)
 
-async function planTrip(p, env) {
-  const { params, data, here: mine, error } = await askTrip(p, env)
+/** 查到的方案 → 要列的幾張：依說的偏好排；鐵路、公車都有時兩種都要看得到 */
+function pickCards(list, prefer) {
+  const worth = WORTH[prefer]
+  const sorted = worth ? [...list].sort((a, b) => worth(a.j) - worth(b.j) || a.i - b.i) : list
+  const out = sorted.slice(0, MAX_CARDS)
+  for (const rail of [true, false]) {
+    const first = sorted.find((x) => splitTrip(x.j).rail === rail)
+    if (first && !out.includes(first)) out[MAX_CARDS - 1] = first
+  }
+  return out
+}
+
+/** 離用戶最近的車站；列的都是公車時是上車的站牌 */
+async function nearOf(shown, at, env) {
+  if (shown.some((x) => splitTrip(x.j).rail)) {
+    const near = nearestStation(await env.stations(), at)
+    return near && { Kind: 'rail', Station: near.station, Meters: Math.round(near.meters) }
+  }
+  const [walk, ride] = [shown[0].j.Legs[0], ridesOf(shown[0].j)[0]]
+  return walk.Type === 'ride' ? null : { Kind: 'bus', Stop: { StationName: ride.From.StationName }, Meters: walk.Meters }
+}
+
+async function planCards(p, env) {
+  const { values, res, journeys, from, to, mine, at, note, error } = await askTrip(p, env)
+  if (values.from && values.from === values.to) return { effects: [], error: { key: 'sameStation', name: to.name } }
   if (error) return { effects: [], error }
+  const shown = pickCards(journeys, p.prefer)
+  const query = homeQuery(values)
+  // 接著改條件時起訖就是這次找到的地方，不再用名稱找一次；車站是推測的時候留著原來說的，下次照樣說明
+  const settled = (k) => (isHere(saidOf(p, k)) ? { [END[k].name]: HERE } : { [END[k].end]: { code: values[k], text: isRailEnd(values[k]) ? '' : values[`${k}Text`] } })
   return {
     effects: [],
-    near: mine ? data.Near : null,
+    near: mine ? await nearOf(shown, at, env) : null,
     // 只列公車時沒有用到車站，不必說明
-    note: data.Cards.some((c) => c.Kind === 'rail') ? guessNote(data.Destination) || guessNote(data.Origin) : null,
-    partial: data.Incomplete.length > 0,
-    // 完整動線頁可以直接用這次查到的，不必再查一次
-    trip: { params, data },
-    // mine：從用戶的位置出發（卡片寫「離你約…」）。點卡片開完整動線頁，條件和這次查的一樣，標出那一個方案
-    cards: data.Cards.map((c, i) => ({ ...c, mine, toPlace: data.Destination.Kind === 'place' ? data.Destination.Place : '', open: tripLink(params, data.At, i + 1) })),
+    note: shown.some((x) => splitTrip(x.j).rail) ? note : null,
+    partial: (res.data.Incomplete || []).length > 0,
+    asked: note ? p : { ...dropEnd(dropEnd(p, 'from'), 'to'), ...settled('from'), ...settled('to') },
+    // 旅程頁可以直接用這次查到的，不必再查一次
+    found: { values, res, here: at },
+    // mine：從用戶的位置出發（卡片寫「離你約…」）；last：查末班車（查的是隔天凌晨抵達）；place：起點、終點的名稱，車站是 null。點卡片開旅程：條件和這次查的一樣，打開那一個方案
+    cards: shown.map(({ j, i }) => ({ ...j, mine, last: p.time === 'last', by: values.by, place: { from: isRailEnd(values.from) ? null : from.text, to: isRailEnd(values.to) ? null : to.text }, open: { path: '/', query: { ...query, card: String(i + 1) } } })),
   }
 }
 
-/** 地標 → 填表單要用的下車站：方案裡最合適的那一站。不知道起站時從用戶的位置算，沒有位置就先問 */
-async function landmarkGoal(p, from, env) {
-  const { data, said, error } = await askTrip({ ...p, from: from ? from.StationUID : noOrigin(p, env) ? HERE : env.form.from, from_system: undefined }, env)
-  const goal = data.Cards.find((c) => c.Kind === 'rail')?.Goal || data.Goals[0]
-  if (!goal) throw new PlanError(error?.key || 'noPlan', error?.name || p.place)
-  return { station: goal.Station, note: guessNote(data.Destination) || (goal.Place ? { key: 'goal', goal } : null), moved: !!said && said.StationUID !== goal.Station.StationUID }
-}
-
-/** 位置已經有了就直接整理方案，不再問一次 */
+/** 從用戶的位置出發：給過位置就直接列小卡，沒有就先請他提供 */
 function planAskLocation(p, env) {
-  return env.position && (p.to || p.place) ? planTrip(p, env) : askLocate({ method: 'trip_plan', params: p })
+  const step = { ...omit(p, ['submit']), from: HERE }
+  return env.position && has(p, 'to') ? planTrip(step, env) : askLocate({ method: 'trip_plan', params: step })
 }
 
 // ---------------------------------------------------------------- 其他
@@ -495,7 +672,7 @@ function planPage(p, env) {
   const query = {}
   if (p.page === 'about' && p.section) query.s = p.section
   if (p.page === 'bus' && p.tab && p.tab !== 'route') query.m = p.tab
-  return { effects: [{ type: 'route', path: p.page === 'search' ? '/search' : `/${p.page}`, query }] }
+  return { effects: [{ type: 'route', path: p.page === 'home' ? '/' : `/${p.page}`, query }] }
 }
 
 function planPreference(p, env) {

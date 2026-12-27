@@ -627,7 +627,7 @@ function busDbBrowseDocs()
             'relations' => ['route_uid' => ['route', 'route_uid']]],
         'seq' => ['desc' => $d('seq'), 'columns' => $sub + [
             'seq' => '站序號（StopSequence 原值，不一定連號）', 'stop_uid' => 'StopUID',
-            'boarding' => 'StopBoarding 原值（0 可上下車、1 只可上車、-1 只可下車；沒有為空）'],
+            'boarding' => 'StopBoarding 原值（0 可上下車、1 只可上車、-1 只可下車；沒有為空）。只有國道客運要看，查詢用 appBusLimitSql 判斷'],
             'relations' => $subRel + ['stop_uid' => ['stop', 'stop_uid']]],
         'stop' => ['desc' => $d('stop'), 'columns' => [
             'stop_uid' => 'StopUID', 'scope' => '範圍代碼', 'stop_id' => 'StopID', 'station_id' => 'StationID（同站位的站牌相同；LIE 沒有）',

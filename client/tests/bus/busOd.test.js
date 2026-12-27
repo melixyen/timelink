@@ -4,7 +4,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  formatOdEnd, odChartBlocks, odFareTotal, odKey, odLegFare, odLegRoute, odPartRoute, odParams, odRouteText, odServiceText, parseOdEnd, sortOdJourneys,
+  formatOdEnd, mergeStops, odChartBlocks, odCodes, odFareTotal, odKey, odLegFare, odLegRoute, odParams, odRouteText, odServiceText, parseOdEnd, placeOfStop, sortOdJourneys, stopSpec,
 } from '../../src/utils/busOd.js'
 
 test('端點字串：站位、站牌、座標來回轉換', () => {
@@ -30,6 +30,26 @@ test('API 參數：三種寫法各對到 from_／to_ 參數，任一端不對回
   })
   assert.equal(odParams('s:TPE:2219', ''), null)
   assert.equal(odKey('a', 'b', 10), 'a|b|10')
+})
+
+test('同名站位併成一筆：選了要把後端從第一個帶不到的也算進去', () => {
+  // 捷運西門站的一部分：台北市、新北市各登記一次，另有公路客運；50041 離第一個 190 公尺
+  const g = (Scope, StationID, Lat, Lon, name = '捷運西門站') => ({ Scope, StationID, StationName: { Zh_tw: name }, Position: { Lat, Lon }, StopUIDs: [`${Scope}${StationID}`] })
+  const list = mergeStops([
+    g('TPE', '1793', 25.04173, 121.50829), g('TPE', '1000079', 25.04252, 121.50827), g('NWT', '1793', 25.04173, 121.50829),
+    g('NWT', '50041', 25.03999, 121.50788), g('THB', '122741', 25.04243, 121.50822), g('NWT', '9', 25.0417, 121.5083, '西門站'),
+    g('NWT', '77', 25.06, 121.5083),
+  ])
+  assert.deepEqual(list.map((x) => [x.Scope, x.StationID, x.Same.length]), [['TPE', '1793', 4], ['THB', '122741', 1], ['NWT', '9', 1], ['NWT', '77', 1]])
+  assert.equal(stopSpec(list[0]), 's:TPE:1793,TPE:1000079,NWT:50041')
+  assert.equal(stopSpec(list[1]), 's:THB:122741')
+  // 沒有站位代碼的用站牌
+  assert.equal(stopSpec({ Scope: 'TNN', StationID: null, StopUIDs: ['TNN5'] }), 'p:TNN5')
+  const spec = 's:TPE:1793,NWT:50041'
+  assert.deepEqual(parseOdEnd(spec), { kind: 'station', scope: 'TPE', station: '1793', key: 'TPE:1793', more: ['NWT:50041'] })
+  assert.equal(formatOdEnd(parseOdEnd(spec)), spec)
+  assert.deepEqual(odParams(spec, 's:TPE:2219'), { from_station: 'TPE:1793,NWT:50041', to_station: 'TPE:2219' })
+  for (const bad of ['s:TPE:1793,', 's:TPE:1793,x', 's:TPE:1793,NWT:0']) assert.equal(parseOdEnd(bad), null, bad)
 })
 
 const leg = (name, o = {}) => ({
@@ -83,10 +103,20 @@ test('圖表區段：乘車段用估計分鐘、步行段用分鐘，至少 1', 
   ])
 })
 
-test('odPartRoute：整個方案 → 起訖查詢頁，用第一段上車、最後一段下車的站位；沒有站位代碼的用站牌', () => {
-  const at = (Scope, StationID, StopUID) => ({ Scope, StationID, StopUID })
-  const legs = [{ Type: 'walk' }, { Type: 'ride', From: at('THB', '121911', 'THB1'), To: at('THB', '5', 'THB2') }, { Type: 'ride', From: at('NWT', '6', 'NWT3'), To: at('NWT', '0', 'NWT4') }, { Type: 'walk' }]
-  const { path, query } = odPartRoute({ Legs: legs })
-  assert.deepEqual([path, query], ['/bus', { m: 'od', from: 's:THB:121911', to: 'p:NWT4' }])
-  assert.ok(odParams(query.from, query.to))
+test('起訖欄位用的代碼：站牌（併起來的全部寫進去）、只有站牌代碼的、座標', () => {
+  assert.equal(odCodes.stop({ Scope: 'NWT', StationID: '60077', StopUIDs: ['NWT1'] }), 's:NWT:60077')
+  assert.equal(odCodes.stop({ Scope: 'TTT', StationID: '0', StopUIDs: ['TTT77'] }), 'p:TTT77')
+  assert.equal(odCodes.point(25.0143, 121.4638), 'g:25.01430,121.46380,300')
+  for (const spec of ['s:NWT:60077', 's:TPE:1793,NWT:50041', 'p:TTT77', 'g:25.01430,121.46380,300']) assert.ok(odCodes.parse(spec), spec)
+  // 旅程的代碼在公車客運不算選定
+  for (const code of ['TRA-1000', 'BUS-TPE-1793', 'STOP-TPE1', 'GEO-2501430-12146380', '板橋']) assert.equal(odCodes.parse(code), null, code)
+})
+
+test('placeOfStop：路線上的一支站牌 → 同一個地方的同名站牌全部算進去，自己排第一個；搜尋結果沒有它時只有這一支', () => {
+  const g = (Scope, StationID, stop, Lat, Zh_tw = '捷運西門站') => ({ Scope, StationID, StopUIDs: [stop], StationName: { Zh_tw }, Position: { Lat, Lon: 121.5 } })
+  const groups = [g('TPE', '1793', 'TPE1', 25.042), g('NWT', '50041', 'NWT1', 25.044), g('TPE', '9', 'TPE9', 25.2), g('THB', '5', 'THB1', 25.042)]
+  assert.equal(stopSpec(placeOfStop(groups, { StopUID: 'NWT1', StationID: '50041' })), 's:NWT:50041,TPE:1793')
+  assert.equal(stopSpec(placeOfStop(groups, { StopUID: 'TPE9', StationID: '9' })), 's:TPE:9')
+  assert.equal(stopSpec(placeOfStop(groups, { StopUID: 'TPE7', StationID: '7' })), 's:TPE:7')
+  assert.equal(stopSpec(placeOfStop(undefined, { StopUID: 'TPE7', StationID: '' })), 'p:TPE7')
 })

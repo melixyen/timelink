@@ -76,6 +76,10 @@ export const envConfig = {
   devPort: num('VITE_DEV_PORT', 5173),
   devProxyTarget: str('VITE_DEV_PROXY_TARGET', 'https://tdx.jiapi.net'),
 
+  // 街道地圖：整站用哪一家（maps/index.js 的 PROVIDERS），以及那一家的金鑰
+  mapProvider: str('VITE_MAP_PROVIDER', 'google'),
+  googleMapsKey: str('VITE_GOOGLE_MAPS_KEY', ''),
+
   // 選用
   gaId: str('VITE_GA_ID', ''),
 }

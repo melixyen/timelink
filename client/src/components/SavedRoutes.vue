@@ -6,14 +6,15 @@
 import { useI18n } from 'vue-i18n'
 import V3Icon from '@/components/V3Icon.vue'
 import { usePublicStationStore } from '@/stores/publicStation'
-import { useSavedRoutes } from '@/composables/useSavedRoutes'
+import { useSearchPage } from '@/composables/useSearchPage'
 
 defineProps({ variant: { type: String, default: 'sheet' } })
 const emit = defineEmits(['pick'])
 const { t } = useI18n()
 const stationStore = usePublicStationStore()
-const { favs, recentOnly, toggleFav, clearRecent } = useSavedRoutes()
-const name = (uid) => (stationStore.loaded ? stationStore.stationName(uid) || uid : '…')
+const page = useSearchPage()
+const { favs, recentOnly, toggleFav, clearRecent } = page.saved()
+const name = (r, side) => (stationStore.loaded ? page.endName(r, side) : '…')
 </script>
 
 <template>
@@ -25,9 +26,9 @@ const name = (uid) => (stationStore.loaded ? stationStore.stationName(uid) || ui
           <button v-if="group.key === 'recent'" type="button" class="v3-saved__clear" @click="clearRecent">{{ t('v3.saved.clear') }}</button>
         </div>
         <ul>
-          <li v-for="r in group.list" :key="`${r.from}>${r.to}`">
+          <li v-for="r in group.list" :key="[r.from, r.fromText, r.to, r.toText].join('|')">
             <button type="button" class="v3-saved__go" @click="emit('pick', r)">
-              <span>{{ name(r.from) }}</span><span class="arw" aria-hidden="true">▶</span><span>{{ name(r.to) }}</span>
+              <span>{{ name(r, 'from') }}</span><span class="arw" aria-hidden="true">▶</span><span>{{ name(r, 'to') }}</span>
             </button>
             <button
               type="button"
@@ -36,7 +37,7 @@ const name = (uid) => (stationStore.loaded ? stationStore.stationName(uid) || ui
               :aria-pressed="group.key === 'fav'"
               :aria-label="t(group.key === 'fav' ? 'v3.saved.unstar' : 'v3.saved.star')"
               :title="t(group.key === 'fav' ? 'v3.saved.unstar' : 'v3.saved.star')"
-              @click="toggleFav(r.from, r.to)"
+              @click="toggleFav(r)"
             >
               <V3Icon :name="group.key === 'fav' ? 'starf' : 'star'" :size="16" />
             </button>

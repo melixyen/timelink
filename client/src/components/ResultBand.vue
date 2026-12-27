@@ -10,21 +10,17 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import SortChips from '@/components/SortChips.vue'
 import V3Icon from '@/components/V3Icon.vue'
-import { usePublicStationStore } from '@/stores/publicStation'
-import { useSearchStore } from '@/stores/search'
+import { useSearchPage } from '@/composables/useSearchPage'
 import { useSearchText } from '@/composables/useSearchText'
 
 defineProps({ fav: { type: Boolean, default: false } })
 const emit = defineEmits(['edit', 'filter', 'back', 'fav'])
 const { t } = useI18n()
-const search = useSearchStore()
-const stationStore = usePublicStationStore()
+const page = useSearchPage()
+const search = page.store()
 const { line, count } = useSearchText()
 
-const od = computed(() => {
-  const name = (uid) => stationStore.stationName(uid) || uid
-  return { from: name(search.form.from), to: name(search.form.to) }
-})
+const od = computed(() => ({ from: page.endName(search.form, 'from'), to: page.endName(search.form, 'to') }))
 const by = computed(() => (search.meta?.by === 'arr' ? 'arr' : 'dep'))
 
 /** 篩選的數字：不搭的列車勾了幾項＋指定路由 */

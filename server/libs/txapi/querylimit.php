@@ -136,6 +136,7 @@ function queryLimitCheck($action)
  *   REQUEST_DOWNLOAD__DOWNLOAD_LIMIT_IP        download 的 download（公開的離線資料檔案下載；每個檔案各算一次）；
  *                                              比照 mirror（使用者規則 2026-12），後臺身分也受限
  *   REQUEST_APP_TRIP__PLAN_LIMIT_IP            app_trip 的 plan（一次做好幾組班次與公車查詢，比一般查詢重）；後臺身分不受限
+ *   REQUEST_APP_TRIP__TRIPS_LIMIT_IP           app_trip 的 trips（首頁的旅程查詢，同 plan 一次查好幾組）；後臺身分不受限
  *   REQUEST_APP_AI__CHAT_LIMIT_IP、REQUEST_APP_AI__CHAT_DAY_LIMIT_IP
  *                                              app_ai 的 chat（每次都用到 LLM）；短時間與一天各一道，後臺身分不受限
  */
@@ -144,6 +145,7 @@ const QUERY_LIMIT_MARKS = [
     'REQUEST_ADMIN_DOWNLOAD__MIRROR_LIMIT_IP' => ['QUERY_MIRROR_IP_SECONDS', 'QUERY_MIRROR_IP_TIMES', 'mirror', false],
     'REQUEST_DOWNLOAD__DOWNLOAD_LIMIT_IP'     => ['QUERY_DOWNLOAD_IP_SECONDS', 'QUERY_DOWNLOAD_IP_TIMES', 'download', false],
     'REQUEST_APP_TRIP__PLAN_LIMIT_IP'         => ['QUERY_PLAN_IP_SECONDS', 'QUERY_PLAN_IP_TIMES', 'plan', true],
+    'REQUEST_APP_TRIP__TRIPS_LIMIT_IP'        => ['QUERY_TRIPS_IP_SECONDS', 'QUERY_TRIPS_IP_TIMES', 'trips', true],
     'REQUEST_APP_AI__CHAT_LIMIT_IP'           => ['QUERY_AI_CHAT_IP_SECONDS', 'QUERY_AI_CHAT_IP_TIMES', 'AI', true],
     'REQUEST_APP_AI__CHAT_DAY_LIMIT_IP'       => ['QUERY_AI_CHAT_DAY_SECONDS', 'QUERY_AI_CHAT_DAY_TIMES', 'AI', true],
 ];

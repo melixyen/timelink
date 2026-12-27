@@ -11,8 +11,8 @@
  *   分頁隱藏時不打，回到分頁立刻補一次；某機關失敗保留它上一份，超過 1 分鐘沒更新成功的機關清掉；429 暫停並倒數
  * - 收藏與最近看過（composables/useBusSaved.js，以站位為單位）：標題列右邊星號切換收藏，載入成功時記入最近看過；
  *   站牌找不到（資料更新後消失）且收藏或最近看過有它時，在「找不到」訊息旁提供移除
- * - 地圖：有地圖金鑰時用內嵌地圖 BusStopMap（只畫這個站位自己的站牌），開著時網址帶 map=1：打開是 push、關掉是上一頁，
- *   重新整理或上一頁回到 map=1 的網址時地圖還在；沒有金鑰時維持外連清單 BusMapPopup（不記網址）
+ * - 地圖：地圖能用時是內嵌地圖 BusStopMap（只畫這個站位自己的站牌），開著時網址帶 map=1：打開是 push、關掉是上一頁，
+ *   重新整理或上一頁回到 map=1 的網址時地圖還在；不能用時（沒設金鑰）是外連清單 BusMapPopup（不記網址）
  */
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
@@ -28,7 +28,7 @@ import { loadStationEta, pickRouteEta } from '@/stores/busRealtime'
 import { apiErrorText } from '@/utils/apiError'
 import { toTai } from '@/utils/tai'
 import { busStationKey, useBusSaved } from '@/composables/useBusSaved'
-import { hasMapsKey } from '@/utils/googleMaps'
+import { hasMap } from '@/maps'
 import { closeMapQuery } from '@/utils/busMapRoute'
 import '@/assets/bus.css'
 
@@ -59,7 +59,6 @@ async function load() {
   }
   if (data.value) loadSameName()
 }
-load()
 
 const poles = computed(() => data.value?.Stops || [])
 const scope = computed(() => data.value?.Scope || scopeOf(props.stopUid))
@@ -88,6 +87,7 @@ const savedItem = computed(() => {
     id: busStationKey(scope.value, data.value.StationID, props.stopUid),
     stop: props.stopUid,
     scope: scope.value,
+    city: p?.City || '',
     name: p?.StopName || null,
     n: poles.value.length,
   }
@@ -134,7 +134,7 @@ function routeSub(r) {
   return h ? t('bus.toward', { name: h }) : ''
 }
 function routeNote(r) {
-  return r.StopBoarding === 1 ? t('bus.boardOnly') : r.StopBoarding === -1 ? t('bus.alightOnly') : ''
+  return r.BoardLimit === 1 ? t('bus.boardOnly') : r.BoardLimit === -1 ? t('bus.alightOnly') : ''
 }
 const routeTo = (r) => ({
   path: `/bus/route/${r.RouteUID}`,
@@ -299,14 +299,15 @@ async function loadSameName() {
     sameLoading.value = false
   }
 }
+load() // 有快取時會直接做到 loadSameName，要在它用到的都宣告之後
 
 const qrOpen = ref(false)
-const mapOpen = ref(false) // 沒有金鑰時的外連清單（不記網址）
-// 有金鑰時的內嵌地圖：網址帶 map=1（同路線頁）
-const useGmap = hasMapsKey()
-const gmapOpen = computed(() => useGmap && route.query.map === '1')
+const mapOpen = ref(false) // 地圖不能用時的外連清單（不記網址）
+// 內嵌地圖：網址帶 map=1（同路線頁）
+const canMap = hasMap()
+const mapInline = computed(() => canMap && route.query.map === '1')
 function openMap() {
-  if (!useGmap) {
+  if (!canMap) {
     mapOpen.value = true
     return
   }
@@ -419,8 +420,8 @@ function goBack() {
       </div>
       <BusQrPopup v-model="qrOpen" :title="title" />
       <BusStopMap
-        v-if="useGmap"
-        :alive="gmapOpen"
+        v-if="canMap"
+        :alive="mapInline"
         :title="t('bus.map.stopTitle', { name: title })"
         :poles="poles"
         :current="stopUid"

@@ -120,7 +120,7 @@ async function checkFare() {
       for (const bi of [...new Set([0, Math.floor(stops.length / 3)])]) {
         if (bi >= stops.length - 1) continue;
         const b = stops[bi];
-        if (b.StopBoarding === -1) continue; // 只可下車的站不能當上車站（fare/from 回 40020）
+        if (b.BoardLimit === -1) continue; // 只可下車的站不能當上車站（fare/from 回 40020）
         const params = { subroute: sub.SubRouteUID, direction: sub.Direction, from: b.StopUID, variant: sub.Variant, seq: b.StopSequence };
         const from = await api('public_bus_fare/from', params);
         const label = `${scope} ${r.RouteName?.Zh_tw || r.RouteUID} ${sub.SubRouteUID}/${sub.Direction}/${sub.Variant} 從第 ${b.StopSequence} 站`;
@@ -130,7 +130,7 @@ async function checkFare() {
           continue;
         }
         boards++;
-        const want = stops.slice(bi + 1).filter((s) => s.StopSequence > b.StopSequence && s.StopBoarding !== 1).map((s) => s.StopUID);
+        const want = stops.slice(bi + 1).filter((s) => s.StopSequence > b.StopSequence && s.BoardLimit !== 1).map((s) => s.StopUID);
         ok(same(from.Stops.map((s) => s.StopUID), want), `${label}：fare/from 的站和路線站序（同一變體、上車站之後、可下車）不同`);
         for (const s of from.Stops) {
           const p = await api('public_bus_fare/pair', { subroute: sub.SubRouteUID, direction: sub.Direction, from: b.StopUID, to: s.StopUID });
@@ -470,8 +470,8 @@ async function checkOd() {
         const f = await onRoute(l, 'From');
         const t = await onRoute(l, 'To');
         ok(f && t && l.From.StopSequence < l.To.StopSequence, `${name}：${l.RouteName.Zh_tw} ${l.From.StopUID}→${l.To.StopUID} 不在同一子路線或順序錯`);
-        ok(!f || f.StopBoarding !== -1, `${name}：${l.RouteName.Zh_tw} 在只下車的站上車`);
-        ok(!t || t.StopBoarding !== 1, `${name}：${l.RouteName.Zh_tw} 在只上車的站下車`);
+        ok(!f || f.BoardLimit !== -1, `${name}：${l.RouteName.Zh_tw} 在只下車的站上車`);
+        ok(!t || t.BoardLimit !== 1, `${name}：${l.RouteName.Zh_tw} 在只上車的站下車`);
         // 票價＝public_bus_fare/pair（取 0 以上的最低價）
         const seg = j.Fare.Segments[l.FareSegment];
         const p = await call(base, 'public_bus_fare/pair', { subroute: l.SubRouteUID, direction: l.Direction, from: l.From.StopUID, to: l.To.StopUID });

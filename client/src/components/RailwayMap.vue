@@ -1,87 +1,60 @@
 <script setup>
 /**
- * 路網圖選站：滿版的 canvasTaiwanRailwayMap。
+ * 路網圖選站：canvasTaiwanRailwayMap＋下面一排操作列，填滿所在的容器（選站視窗 StationPicker）；卸載時釋放圖占的記憶體。
  *
- * - 右上角的 X：關閉，不選任何車站。
- * - 最下面一排操作列：左邊是「切換地區」大按鈕（吃滿操作列高度、深藍靛到黑呼吸、黃字），
- *   按下去從底部浮出地區選單（全國一列；西部各組一列、東部直排一欄佔滿高度，寬 3:1）；右邊是選到的車站與「確定」。
- * - 圖在 div 範圍內捲動：桌機用捲軸／滑鼠滾輪，手機用拖曳。
+ * - 圖是整個台灣，在 div 範圍內捲動：桌機用捲軸／滑鼠滾輪，手機用拖曳。
+ * - 操作列：六個生活圈，點一下就跳過去，標著的是現在看到的那一個；右邊是「確定」，放得下時前面寫選到的車站。手機整排都是生活圈，「確定」在小卡上。
  * - 點了車站或站名：在那一站旁邊空白最多的一側顯示選站小卡（站名＋路線＋確定）。
  *   轉乘站（大圈圈起來的車站）可以在小卡上左右滑動切換，左右露出鄰站約 1/5 的殘影，兩側有雙箭頭按鈕；
  *   按小卡的確定就設定為出發站／到達站並關閉。站名不再「再點一次換下一站」（路網圖 library 2.1.0）。
  */
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { usePublicStationStore } from '@/stores/publicStation'
 import { usePublicInfoStore } from '@/stores/publicInfo'
 import { resolveOperatorId } from '@/config'
 import { nameOf, textOn } from '@/utils/format'
+import { useReducedMotion } from '@/utils/media'
 import { trainTextOn } from '@/train_ui_frame/utils'
 
 const props = defineProps({
-  modelValue: { type: Boolean, default: false },
+  /** 目前選定的車站：打開時就標示出來 */
   selected: { type: String, default: '' },
+  /**
+   * 圖要停在哪裡：{ uids }，一站、或一條線的車站。
+   * 每給一個新的就移過去；沒給（或圖上沒有）就從第一個生活圈開始
+   */
+  focus: { type: Object, default: null },
 })
 
-const emit = defineEmits(['update:modelValue', 'confirm'])
+/** pick：點了哪一站（點空白是空字串）；confirm：按了確定 */
+const emit = defineEmits(['pick', 'confirm'])
 
 const { t, locale } = useI18n()
 const stationStore = usePublicStationStore()
 const infoStore = usePublicInfoStore()
 
-/** 地區組合：value 是選項值，regions 是路網圖的生活圈代碼（沒有資料的生活圈會自動略過） */
-const AREAS = [
-  { value: 'all', labelKey: 'station.map.all', regions: 'all' },
-  { value: 'r1', labelKey: 'station.map.r1', regions: ['taipei', 'taoyuan', 'yilan'] },
-  { value: 'r2', labelKey: 'station.map.r2', regions: ['taoyuan', 'hsinchu', 'miaoli'] },
-  { value: 'r3', labelKey: 'station.map.r3', regions: ['miaoli', 'taichung', 'changhua', 'nantou'] },
-  { value: 'r4', labelKey: 'station.map.r4', regions: ['yunlin', 'chiayi', 'tainan'] },
-  { value: 'r5', labelKey: 'station.map.r5', regions: ['kaohsiung', 'pingtung'] },
-  { value: 'r6', labelKey: 'station.map.r6', regions: ['hualien', 'taitung'] },
+/**
+ * 生活圈，由北到南，東部在最後。按鈕的字是 station.map.<key>：繁中寫縣市簡稱，其他語言寫第一個主要車站的城市
+ *   at       主要車站：跳過去時第一個一定在畫面裡，其他的依序盡量放進來
+ *   regions  路網圖資料的生活圈代碼
+ */
+const CIRCLES = [
+  { key: 'r1', at: ['TRA-1000', 'TRA-0900'], regions: ['taipei'] },
+  { key: 'r2', at: ['TRA-1080', 'TRA-1210', 'TRA-3160'], regions: ['taoyuan', 'hsinchu', 'miaoli'] },
+  { key: 'r3', at: ['TRA-3300', 'TRA-3360', 'TRA-3434'], regions: ['taichung', 'changhua'] },
+  { key: 'r4', at: ['TRA-4220', 'TRA-4080', 'TRA-3470'], regions: ['yunlin', 'chiayi', 'tainan'] },
+  { key: 'r5', at: ['TRA-4400', 'TRA-5000'], regions: ['kaohsiung', 'pingtung'] },
+  { key: 'r6', at: ['TRA-7000', 'TRA-7190', 'TRA-6000'], regions: ['yilan', 'hualien', 'taitung'] },
 ]
-const DEFAULT_AREA = 'r1'
-
-const area = ref(DEFAULT_AREA)
+/** 現在看到的生活圈 */
+const place = ref(CIRCLES[0].key)
 const picked = ref('')
 const box = ref(null)
 const loading = ref(true)
 const failed = ref('')
 /** 路網圖 library 載入了沒有：window 上的 library 不是 reactive，用到它的 computed 要靠這個在載入後重算 */
 const libReady = ref(false)
-
-const areaLabel = computed(() => t((AREAS.find((a) => a.value === area.value) || AREAS[0]).labelKey))
-/** 選單裡西部各組：每兩個生活圈名換一行 */
-const westAreas = computed(() => AREAS.filter((a) => /^r[1-5]$/.test(a.value)).map((a) => ({ ...a, lines: pairLines(t(a.labelKey)) })))
-const eastArea = AREAS.find((a) => a.value === 'r6')
-const menuOpen = ref(false)
-
-/** 地區名稱拆成每兩個生活圈一行：有分隔號（· ・）照分隔號拆；中文沒有分隔號就兩個字一個生活圈 */
-function pairLines(label) {
-  const text = String(label)
-  const sep = /s*[·・]s*/
-  let names = text.split(sep)
-  let join = text.includes('・') ? '・' : ' · '
-  if (names.length < 2 && /^[一-鿿]+$/.test(text)) {
-    names = text.match(/.{1,2}/g) || [text]
-    join = ''
-  }
-  const out = []
-  for (let i = 0; i < names.length; i += 2) out.push(names.slice(i, i + 2).join(join))
-  return out
-}
-
-/** 全部是漢字／假名：直排時一個字一個字立著排 */
-function isCjk(text) {
-  return /^[぀-ヿ一-鿿・]+$/.test(String(text))
-}
-
-function pickArea(value) {
-  menuOpen.value = false
-  if (area.value === value) return
-  area.value = value
-  changeArea()
-}
-const currentRegions = computed(() => (AREAS.find((a) => a.value === area.value) || AREAS[0]).regions)
 
 /** 營運系統名稱（後端還沒載入時先用預設） */
 const SYSTEM_NAMES = {
@@ -153,6 +126,94 @@ function loadLibrary() {
 }
 
 let map = null
+const calm = useReducedMotion()
+
+/** 圖上有的車站 */
+const onMap = (uids) => uids.filter((u) => window.canvasTaiwanRailwayMap.data.stations[u])
+
+const circleOf = (uid) => CIRCLES.find((c) => c.regions.includes(window.canvasTaiwanRailwayMap.data.stations[uid].r))?.key
+
+/**
+ * 按了生活圈、選了車站或路線，正要移過去或已經移過去的地方：{ left, top, row, there }，row＝看的那一點在畫面裡的高度，there＝到了。
+ * 到了以後，那個高度還在這個生活圈裡就一直標它：寬螢幕同時看得到東西兩岸，按了東部就是在看東岸。
+ * 還沒到就動手捲圖時不算。null＝自己捲到這裡的
+ */
+let aim = null
+function letGo() {
+  if (!aim?.there) aim = null
+}
+
+/** 把圖上的 { x, y } 移到畫面中間，去看 uid 這一站；兩個畫面以內滑過去，更遠的直接到 */
+function moveTo({ x, y }, uid, smooth) {
+  const el = box.value
+  const left = Math.max(0, Math.min(x - el.clientWidth / 2, el.scrollWidth - el.clientWidth))
+  const top = Math.max(0, Math.min(y - el.clientHeight / 2, el.scrollHeight - el.clientHeight))
+  const near = Math.abs(el.scrollLeft - left) < el.clientWidth * 2 && Math.abs(el.scrollTop - top) < el.clientHeight * 2
+  aim = { left, top, row: y - top, there: false }
+  place.value = circleOf(uid)
+  el.scrollTo({ left, top, behavior: smooth && near && !calm.value ? 'smooth' : 'auto' })
+  spot()
+}
+
+/** 移到 focus 的車站；一條線就停在中間的那一站，這條線經過正在看的生活圈時是那一段的中間 */
+function goTo(smooth) {
+  if (!map || !props.focus) return
+  const all = onMap(props.focus.uids)
+  const here = all.filter((u) => circleOf(u) === place.value)
+  const uids = here.length ? here : all
+  const uid = uids[(uids.length - 1) >> 1]
+  if (!uid) return
+  moveTo(map.locate(uid), uid, smooth)
+}
+watch(() => props.focus, () => goTo(true))
+
+/** 跳到生活圈 */
+function jump(c, smooth) {
+  closeCard()
+  const el = box.value
+  let view = null
+  for (const uid of c.at) {
+    const p = map.locate(uid)
+    // 車站四周留位置給站名
+    const b = [p.x - 90, p.y - 40, p.x + 90, p.y + 40]
+    const both = view ? [Math.min(view[0], b[0]), Math.min(view[1], b[1]), Math.max(view[2], b[2]), Math.max(view[3], b[3])] : b
+    if (!view || (both[2] - both[0] <= el.clientWidth && both[3] - both[1] <= el.clientHeight)) view = both
+  }
+  moveTo({ x: (view[0] + view[2]) / 2, y: (view[1] + view[3]) / 2 }, c.at[0], smooth)
+}
+
+/** 操作列標現在看到的生活圈：離畫面正中間越近的車站算越多，加起來最多的那一個 */
+function spot() {
+  if (!map) return
+  const el = box.value
+  if (aim && !aim.there) {
+    if (Math.abs(el.scrollLeft - aim.left) > 2 || Math.abs(el.scrollTop - aim.top) > 2) return
+    aim.there = true
+  }
+  const view = el.getBoundingClientRect()
+  const at = map.canvas.getBoundingClientRect()
+  const w = el.clientWidth / 2
+  const h = el.clientHeight / 2
+  const x = view.left + w - at.left
+  const y = view.top + h - at.top
+  const row = aim ? y - h + aim.row : 0
+  const sum = {}
+  let above = false
+  let below = false
+  for (const uid in window.canvasTaiwanRailwayMap.data.stations) {
+    const p = map.locate(uid)
+    const key = circleOf(uid)
+    const dx = (p.x - x) / w
+    const dy = (p.y - y) / h
+    sum[key] = (sum[key] || 0) + Math.exp(-3 * (dx * dx + dy * dy))
+    if (key !== place.value || Math.abs(dx) > 1) continue
+    if (p.y <= row) above = true
+    if (p.y >= row) below = true
+  }
+  if (aim && above && below) return
+  aim = null
+  place.value = Object.keys(sum).reduce((a, b) => (sum[b] > sum[a] ? b : a))
+}
 
 async function openMap() {
   loading.value = true
@@ -164,26 +225,23 @@ async function openMap() {
     await nextTick()
     if (!box.value) return
     map = lib.setup(box.value, {
-      regions: currentRegions.value,
       selected: props.selected || null,
-      selectOnClick: true,
+      scrollToSelected: false,
       onClick: (e) => {
         picked.value = e.station ? e.station.StationUID : ''
+        emit('pick', picked.value)
         if (e.station) openCard(e.ring && e.ring.length ? e.ring : [e.station.StationUID], e.station.StationUID)
         else closeCard()
       },
     })
     if (box.value) box.value.addEventListener('scroll', onBoxScroll, { passive: true })
     loading.value = false
+    if (props.focus && onMap(props.focus.uids).length) goTo(false)
+    else jump(CIRCLES[0], false)
   } catch (err) {
     failed.value = err?.message || String(err)
     loading.value = false
   }
-}
-
-function changeArea() {
-  closeCard()
-  if (map) map.setRegions(currentRegions.value)
 }
 
 function destroyMap() {
@@ -195,31 +253,24 @@ function destroyMap() {
   }
 }
 
-function close() {
-  emit('update:modelValue', false)
-}
-
 function confirm() {
-  if (!picked.value) return
-  emit('confirm', picked.value)
-  close()
+  if (picked.value) emit('confirm', picked.value)
 }
 
+// 外面把選定的車站清掉或換掉：圖上的標示跟著換
 watch(
-  () => props.modelValue,
-  (v) => {
-    if (v) {
-      area.value = DEFAULT_AREA
-      menuOpen.value = false
-      openMap()
-    } else {
-      destroyMap()
-    }
+  () => props.selected,
+  (uid) => {
+    closeCard()
+    picked.value = uid
+    if (map) map.select(uid || null)
   },
 )
 
+onMounted(openMap)
 onBeforeUnmount(destroyMap)
 
+/** 這一站圖上有沒有（圖還沒載入時當作沒有） */
 // ---------------------------------------------------------------- 選站小卡
 
 const wrapEl = ref(null)
@@ -346,12 +397,13 @@ function placeCard() {
   card.value = { ...card.value, left, top }
 }
 
-/** 捲動路網圖時小卡跟著車站移動 */
+/** 捲動路網圖時小卡跟著車站移動、操作列標出看到的生活圈 */
 function onBoxScroll() {
-  if (!card.value.show || boxScrollFrame) return
+  if (boxScrollFrame) return
   boxScrollFrame = requestAnimationFrame(() => {
     boxScrollFrame = 0
     placeCard()
+    spot()
   })
 }
 
@@ -368,6 +420,7 @@ function setCardIndex(i) {
   if (i < 0 || i >= card.value.ring.length) return
   card.value = { ...card.value, index: i }
   picked.value = card.value.ring[i]
+  emit('pick', picked.value)
   if (map) map.select(picked.value)
 }
 
@@ -441,14 +494,7 @@ function onClickCapture(e) {
 </script>
 
 <template>
-  <train-modal
-    :model-value="modelValue"
-    fullscreen
-    :title="t('station.map')"
-    :close-label="t('common.close')"
-    body-class="railway-map__body"
-    @update:model-value="close"
-  >
+  <div class="railway-map">
     <div ref="wrapEl" class="railway-map__wrap">
       <div
         ref="box"
@@ -456,6 +502,9 @@ function onClickCapture(e) {
         @touchstart.passive="onTouchStart"
         @touchmove.passive="onTouchMove"
         @touchend.passive="onTouchEnd"
+        @pointerdown.passive="letGo"
+        @wheel.passive="letGo"
+        @keydown="letGo"
         @click.capture="onClickCapture"
       ></div>
       <!-- 選站小卡：站名＋路線，轉乘站可以左右滑動切換；下面是確定 -->
@@ -520,45 +569,6 @@ function onClickCapture(e) {
         </button>
       </div>
 
-      <!-- 地區選單：從底部浮出，按一下就切換 -->
-      <Transition name="railway-map-menu">
-        <div v-if="menuOpen" class="railway-map__menu-mask" @click.self="menuOpen = false">
-          <div class="railway-map__menu" role="menu">
-            <button
-              type="button"
-              role="menuitem"
-              class="railway-map__menu-btn is-all"
-              :class="{ 'is-current': area === 'all' }"
-              @click="pickArea('all')"
-            >
-              {{ t('station.map.all') }}
-            </button>
-            <div class="railway-map__menu-west">
-              <button
-                v-for="a in westAreas"
-                :key="a.value"
-                type="button"
-                role="menuitem"
-                class="railway-map__menu-btn"
-                :class="{ 'is-current': area === a.value }"
-                @click="pickArea(a.value)"
-              >
-                <span v-for="(ln, i) in a.lines" :key="i" class="railway-map__menu-line">{{ ln }}</span>
-              </button>
-            </div>
-            <button
-              type="button"
-              role="menuitem"
-              class="railway-map__menu-btn is-east"
-              :class="{ 'is-current': area === eastArea.value, 'is-cjk': isCjk(t(eastArea.labelKey)) }"
-              @click="pickArea(eastArea.value)"
-            >
-              {{ t(eastArea.labelKey) }}
-            </button>
-          </div>
-        </div>
-      </Transition>
-
       <div v-if="loading" class="railway-map__overlay">
         <train-spinner :text="t('common.loading')" />
       </div>
@@ -567,46 +577,52 @@ function onClickCapture(e) {
       </div>
     </div>
 
-    <template #footer>
-      <div class="railway-map__bar">
-        <button
-          type="button"
-          class="railway-map__area-btn"
-          :aria-expanded="menuOpen ? 'true' : 'false'"
-          @click="menuOpen = !menuOpen"
-        >
-          {{ t('station.map.switchArea', { name: areaLabel }) }}
-        </button>
-        <div class="railway-map__result">
+    <!-- 操作列：生活圈｜選到的車站｜確定 -->
+    <div class="railway-map__bar">
+      <div class="railway-map__lead">
+        <nav class="v3-seg railway-map__circles" :aria-label="t('station.map.area')">
+          <button
+            v-for="c in CIRCLES"
+            :key="c.key"
+            type="button"
+            :disabled="loading || !!failed"
+            :class="{ 'is-on': place === c.key }"
+            :aria-current="place === c.key ? 'true' : null"
+            @click="jump(c, true)"
+          >
+            {{ t(`station.map.${c.key}`) }}
+          </button>
+        </nav>
+        <div v-if="pickedInfo" class="railway-map__result">
           <span
-            v-if="pickedInfo"
             class="railway-map__system"
             :style="pickedInfo.color ? { background: pickedInfo.color, color: textOn(pickedInfo.color) } : null"
           >
             {{ pickedInfo.name }}
           </span>
-          <span v-if="pickedInfo" class="railway-map__station">{{ pickedInfo.station }}</span>
-          <train-button type="primary" :disabled="!picked" @click="confirm">
-            {{ t('station.map.confirm') }}
-          </train-button>
+          <span class="railway-map__station">{{ pickedInfo.station }}</span>
         </div>
       </div>
-    </template>
-  </train-modal>
+      <train-button class="railway-map__ok" type="primary" :disabled="!picked" @click="confirm">
+        {{ t('station.map.confirm') }}
+      </train-button>
+    </div>
+  </div>
 </template>
 
 <style>
-/* 這支元件的樣式沒有 scoped：train-modal 會把內容 Teleport 到 body，
-   而且樣式要套在 train-modal 自己的元素上（body-class），所以不能加 scoped。 */
-.railway-map__body {
-  padding: 0 !important;
-  overflow: hidden !important;
+/* 沒有 scoped：canvas 與標示是 library 建立的，放這張圖的視窗也要能調整操作列 */
+.railway-map {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
 }
 
 .railway-map__wrap {
   position: relative;
-  width: 100%;
-  height: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
   background: #fff;
 }
 
@@ -633,170 +649,55 @@ function onClickCapture(e) {
 }
 
 .railway-map__bar {
+  flex: none;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  width: 100%;
-  flex-wrap: wrap;
+  gap: 10px;
+  padding: 0 20px env(safe-area-inset-bottom) 0;
+  border-top: 1px solid var(--train-ui-border-color-lighter);
+  background: var(--train-ui-fill-color-light);
 }
 
-/* 操作列：左邊的切換地區按鈕吃滿整個操作列的高度（footer 的上下左邊留白拿掉，改由右邊自己留） */
-.train-modal__footer:has(> .railway-map__bar) {
-  padding-top: 0;
-  padding-bottom: env(safe-area-inset-bottom);
-  padding-left: 0;
-}
-
-.railway-map__bar {
-  align-self: stretch;
-  align-items: stretch;
-  flex-wrap: nowrap;
-}
-
-.railway-map__result {
-  padding: 10px 0;
-}
-
-/* 切換地區：深藍靛色到黑色之間呼吸、黃字 */
-.railway-map__area-btn {
-  flex: 0 1 auto;
+/* 生活圈和選到的車站排得進一排才寫車站；排不進時車站會換到第二排、切掉看不見（小卡上有），「確定」不會被擠出畫面 */
+.railway-map__lead {
+  flex: 1 1 0;
   min-width: 0;
-  min-height: 56px;
-  padding: 0 18px;
-  border: 0;
-  background: #283593;
-  color: #ffd83d;
-  font-family: inherit;
-  font-size: var(--train-ui-font-size-base);
-  font-weight: 700;
-  line-height: 1.3;
-  text-align: left;
-  cursor: pointer;
-  animation: railway-map-breathe 3.2s ease-in-out infinite;
-}
-
-.railway-map__area-btn:hover {
-  filter: brightness(1.15);
-}
-
-@keyframes railway-map-breathe {
-  0%,
-  100% {
-    background-color: #283593;
-  }
-  50% {
-    background-color: #05060f;
-  }
-}
-
-/* 地區選單：從底部浮出 */
-.railway-map__menu-mask {
-  position: absolute;
-  inset: 0;
-  z-index: 8;
+  height: 56px;
   display: flex;
-  align-items: flex-end;
-  background: rgba(10, 14, 30, 0.35);
+  flex-wrap: wrap;
+  column-gap: 12px;
+  overflow: hidden;
 }
 
-.railway-map__menu {
-  width: 100%;
-  max-width: 640px;
-  box-sizing: border-box;
-  display: grid;
-  grid-template-columns: 3fr 1fr;
-  gap: 8px;
-  padding: 12px;
-  background: #0d1030;
-  border-radius: 12px 12px 0 0;
-  box-shadow: 0 -6px 22px rgba(0, 0, 0, 0.3);
+.railway-map__ok {
+  flex: none;
+  align-self: center;
 }
 
-.railway-map__menu-west {
+/* 生活圈：一排全部看得到，寬度不夠時一起縮 */
+.railway-map__circles {
+  flex: 0 1 540px;
+  min-width: 0;
+  height: calc(100% - 12px);
+  margin: 6px 0 6px 16px;
   display: flex;
-  flex-direction: column;
-  gap: 8px;
 }
 
-.railway-map__menu-btn {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-height: 52px;
-  padding: 6px 10px;
-  border: 1px solid #3d2a1a;
-  border-radius: 8px;
-  background: #24160b;
-  color: #ffd83d;
-  font-family: inherit;
-  font-size: calc(var(--train-ui-font-size-base) * 1.3);
-  font-weight: 700;
-  line-height: 1.3;
-  cursor: pointer;
-}
-
-.railway-map__menu-btn:hover {
-  filter: brightness(1.2);
-}
-
-.railway-map__menu-btn.is-current {
-  background: #ffd83d;
-  border-color: #ffd83d;
-  color: #24160b;
-}
-
-.railway-map__menu-btn.is-all {
-  grid-column: 1 / -1;
-  font-size: calc(var(--train-ui-font-size-base) * 2);
-}
-
-/* 東部：直排，高度跟西部整欄一樣 */
-.railway-map__menu-btn.is-east {
-  writing-mode: vertical-rl;
-  letter-spacing: 0.25em;
-}
-
-.railway-map__menu-btn.is-east.is-cjk {
-  text-orientation: upright;
-}
-
-.railway-map__menu-line {
-  display: block;
-}
-
-.railway-map-menu-enter-active,
-.railway-map-menu-leave-active {
-  transition: opacity 0.2s;
-}
-
-.railway-map-menu-enter-active .railway-map__menu,
-.railway-map-menu-leave-active .railway-map__menu {
-  transition: transform 0.22s ease-out;
-}
-
-.railway-map-menu-enter-from,
-.railway-map-menu-leave-to {
-  opacity: 0;
-}
-
-.railway-map-menu-enter-from .railway-map__menu,
-.railway-map-menu-leave-to .railway-map__menu {
-  transform: translateY(100%);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .railway-map__area-btn {
-    animation: none;
-  }
+.railway-map__circles button {
+  flex: 1 1 auto;
+  padding: 0 2px;
+  font-size: 14px;
+  line-height: 1;
+  white-space: nowrap;
 }
 
 .railway-map__result {
+  flex: none;
+  max-width: 100%;
+  height: 100%;
+  margin-left: auto;
   display: flex;
   align-items: center;
   gap: 10px;
-  min-width: 0;
 }
 
 /* 選到的營運系統：底色是該路線的代表色 */
@@ -998,7 +899,7 @@ function onClickCapture(e) {
   right: -4px;
 }
 
-/* 確定：翠綠底、黃字（與車站選單的路網圖按鈕同一套），字級比站名大 20% */
+/* 確定：翠綠底、黃字，字級比站名大 20% */
 .railway-map__card-ok {
   display: flex;
   align-items: center;
@@ -1028,11 +929,34 @@ function onClickCapture(e) {
 
 @media (max-width: 768px) {
   .railway-map__bar {
-    gap: 8px;
+    padding-right: 16px;
   }
 
-  .railway-map__picked {
-    max-width: 40vw;
+  .railway-map__lead {
+    column-gap: 8px;
+  }
+}
+
+/* 手機：整排都給生活圈，確定在小卡上 */
+@media (max-width: 640px) {
+  .railway-map__bar {
+    padding-right: 6px;
+    padding-left: 6px;
+  }
+
+  .railway-map__circles {
+    flex: 1 0 100%;
+    margin: 6px 0;
+  }
+
+  /* 城市名稱比漢字寬 */
+  .railway-map__circles button:not(:lang(zh)):not(:lang(ja)) {
+    font-size: clamp(10px, 3.1vw, 13px);
+    letter-spacing: -0.1px;
+  }
+
+  .railway-map__ok {
+    display: none;
   }
 }
 </style>

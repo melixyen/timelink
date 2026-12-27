@@ -1,0 +1,1094 @@
+<?php
+/**
+ * app_trip/trips：首頁的旅程查詢。鐵路與公車一起找，每個方案都是同一種格式（和 app_trip/journeys 的方案相同，公車段多一些欄位），
+ * 前端用同一套畫面列出來。參數沿用 journeys（星期、時刻或時段、以出發或抵達為準、排序、不搭的列車），多了 use（選用的交通工具）與公車的站牌範圍。
+ *
+ * 起訖與路由字串是同一套寫法（route.php）：
+ *   TRA-1000                 車站（StationUID）
+ *   STOP-TPE12345            站牌（StopUID）
+ *   BUS-TPE-2219             站位（縣市＋StationID，同一個地點的幾支站牌）；同一個地方登記成好幾個站位時接著寫：BUS-TPE-1793-NWT-50041
+ *   GEO-2504780-12151700     座標（乘以十萬的整數），可再接 -<半徑公尺>
+ *   *_text                   只有文字：同名的車站、站牌一起比，兩端一起挑（place.php）；可以用 *_scope 帶每個縣市的可能性
+ *
+ * 方案有三種來源，合在一起重新標籤、排序：
+ *   rail   兩端都是車站：就是 journeys 的結果，一模一樣
+ *   mixed  有一端不是車站：找附近的車站，前後接步行或公車（plan.php 的流程）
+ *   bus    全程公車：直達或轉乘一次（busod.php），時刻照班表推估
+ * 所有時刻都換算成「查詢那一天 0 時起的分鐘」，meta 的 service_week 因此等於 week
+ */
+
+// ================================================================
+// API
+
+function appTripTrips()
+{
+    appDb();
+    $q = appTripsParams();
+    $slot = queryRunSlot('trips', (int) QUERY_TRIPS_IP_RUNNING);
+    if ($slot === false) {
+        $retry = max(1, (int) QUERY_PLAN_RETRY_SECONDS);
+        header('Retry-After: ' . $retry);
+        appFail(42905, ['feature' => 'trips', 'retry' => $retry], ['retryAfter' => $retry]);
+    }
+    queryLimitMark('REQUEST_APP_TRIP__TRIPS_LIMIT_IP');
+    $t0 = microtime(true);
+    appPlanGuard($t0, 'appTripsNone');
+    $env = appPlanEnv();
+    if (!$env['bus']) {
+        if (!$q['rail']) {
+            appFail(50321, ['title' => TRANSPORTS['bus']['title']], ['transport' => 'bus']);
+        }
+        $q['bus'] = false;
+        // 起訖是站牌、站位的要用公車資料才知道在哪裡：沒開放就不查（已開放、只是資料還沒好的，查的時候回 50320）
+        foreach (transportOpen('bus') ? [] : ['from', 'to'] as $k) {
+            if (in_array($q[$k]['type'], ['stop', 'station'], true)) {
+                appFail(50321, ['title' => TRANSPORTS['bus']['title']], ['transport' => 'bus']);
+            }
+        }
+    }
+    try {
+        list($data, $meta) = appTripsCompute($q, $env);
+    } catch (AppMemoryLow $e) {
+        error_log('[app_trip/trips] ' . $e->getMessage());
+        list($data, $meta) = [appTripsNone(), []];
+    } catch (AppTimeout $e) {
+        appFail(50324, ['seconds' => (int) APP_PLAN_SECONDS]);
+    } catch (AppPlanFailed $e) {
+        error_log('[app_trip/trips] ' . $e->getPrevious());
+        appFail(50323);
+    }
+    appSend($data, $meta + ['seconds' => round(microtime(true) - $t0, 3)]);
+}
+
+/** 還沒有方案的結果 */
+function appTripsNone($reason = 'noPlan')
+{
+    return ['From' => null, 'To' => null, 'count' => 0, 'tags' => APP_JOURNEY_TAGS, 'journeys' => [], 'Reason' => $reason, 'Missing' => '', 'Incomplete' => []];
+}
+
+/**
+ * 讀參數：['from', 'to'（appTripsEndParam）, 'rail', 'bus', 'week', 'date', 'by', 'search'（一個時刻）｜'start'＋'end', 'sort', 'extra', 'limit', 'max_transfers', 'r'（沒給是 null：照預設，主要車站各有自己的範圍）, 'routes']。
+ * start、end 是相對於 week 那天 0 時的分鐘
+ */
+function appTripsParams()
+{
+    $use = array_map('strtolower', appParamList('use')) ?: ['rail', 'bus'];
+    if (array_diff($use, ['rail', 'bus'])) {
+        appFail(40020, ['param' => 'use', 'detail' => 'rail、bus，可用逗號一起給']);
+    }
+    list($week, $date) = appParamWeek();
+    $search = appParam('search_time') !== null ? appParamTime('search_time') : null;
+    if ($search !== null && (appParam('start') !== null || appParam('end') !== null)) {
+        appFail(40020, ['param' => 'start,end', 'detail' => 'search_time 只給一個時刻，不能再給時段（start、end）']);
+    }
+    list($by, $start, $end) = $search === null ? appTimeWindow($date) : [appParamChoice('by', ['dep', 'arr'], 'dep'), null, null];
+    $routes = appParam('routes') !== null ? array_values(array_unique(array_filter(array_map('trim', explode(',', appParam('routes'))), 'strlen'))) : [];
+    if ($routes && $search !== null) {
+        appFail(40020, ['param' => 'routes', 'detail' => '指定路由要給時段（start、end）']);
+    }
+    if (count($routes) > APP_JOURNEY_ROUTES) {
+        appFail(40023, ['detail' => 'routes 最多 ' . APP_JOURNEY_ROUTES . ' 條路由代碼'], ['routes' => appParam('routes')]);
+    }
+    return [
+        'from' => appTripsEndParam('from'), 'to' => appTripsEndParam('to'),
+        'rail' => in_array('rail', $use, true), 'bus' => in_array('bus', $use, true),
+        'week' => $week, 'date' => $date, 'by' => $by, 'search' => $search, 'start' => $start, 'end' => $end,
+        'sort' => appParamChoice('sort', ['arrival', 'transfers', 'duration', 'fare'], $by === 'arr' ? 'late' : 'arrival'),
+        'extra' => appParamExtra(),
+        'limit' => appParamInt('limit', APP_JOURNEYS_LIMIT_DEFAULT, 1, APP_JOURNEYS_LIMIT_MAX),
+        'max_transfers' => appParam('max_transfers') !== null ? appParamInt('max_transfers', null, 0, APP_MAX_TRANSFERS_MAX) : null,
+        'r' => appParam('r') !== null ? appParamInt('r', null, 1, APP_BUS_NEARBY_RADIUS_MAX) : null,
+        'routes' => $routes,
+    ];
+}
+
+/** 起訖的參數 → ['type' => rail｜stop｜station｜geo｜text, …]；寫法見檔頭 */
+function appTripsEndParam($p)
+{
+    $code = appParam($p);
+    $text = appParam($p . '_text');
+    if ($code === null) {
+        $text = $text === null ? '' : trim($text);
+        if ($text === '') {
+            appFail(40021, ['param' => $p, 'detail' => $p . '（車站、站牌、站位或座標的代碼）、' . $p . '_text（文字）至少給一種']);
+        }
+        if (!mb_check_encoding($text, 'UTF-8') || mb_strlen($text) > (int) APP_PLAN_NAME_MAX) {
+            appFail(40020, ['param' => $p . '_text', 'detail' => '最多 ' . APP_PLAN_NAME_MAX . ' 個字']);
+        }
+        return ['type' => 'text', 'text' => $text, 'chance' => appPlanScopeParam($p)];
+    }
+    $end = appTripsEndCode($code);
+    if ($end === null) {
+        appFail(40020, ['param' => $p, 'detail' => '公車的站牌寫 STOP-<StopUID>、站位寫 BUS-<縣市>-<StationID>（同一個地方的其他站位可以接著寫）、座標寫 GEO-<緯度>-<經度>（乘以十萬的整數，可再接 -<半徑公尺>）']);
+    }
+    return $end['type'] === 'rail' ? ['type' => 'rail', 'uid' => appStationParam($p)] : $end + ['label' => $text !== null && mb_check_encoding($text, 'UTF-8') ? mb_substr(trim($text), 0, (int) APP_PLAN_NAME_MAX) : ''];
+}
+
+/** 起訖代碼的語法（不查資料）；STOP、BUS、GEO 開頭但寫錯時回 null */
+function appTripsEndCode($code)
+{
+    if (!preg_match('/^(STOP|BUS|GEO)-(.*)$/s', $code, $m)) {
+        return ['type' => 'rail', 'uid' => $code];
+    }
+    if ($m[1] === 'STOP') {
+        return preg_match('/^[A-Z]{3}[A-Za-z0-9-]+$/', $m[2]) ? ['type' => 'stop', 'stop' => $m[2]] : null;
+    }
+    if ($m[1] === 'BUS') {
+        if (!preg_match('/^[A-Z]{3}-[A-Za-z0-9]+(?:-[A-Z]{3}-[A-Za-z0-9]+)*$/', $m[2])) {
+            return null;
+        }
+        $keys = array_map(function ($x) { return implode(':', $x); }, array_chunk(explode('-', $m[2]), 2));
+        if (count($keys) > APP_BUS_SEARCH_LIMIT_MAX || preg_grep('/:0$/', $keys)) {
+            return null;
+        }
+        list($scope, $sid) = explode(':', $keys[0]);
+        return ['type' => 'station', 'scope' => $scope, 'station' => $sid, 'keys' => $keys];
+    }
+    // 台灣（含離島）都是北緯、東經，不必寫正負號
+    if (!preg_match('/^(\d{6,7})-(\d{7,8})(?:-(\d{1,4}))?$/', $m[2], $x) || $x[1] > 9000000 || $x[2] > 18000000) {
+        return null;
+    }
+    $r = isset($x[3]) ? (int) $x[3] : null;
+    return $r !== null && ($r < 1 || $r > APP_BUS_NEARBY_RADIUS_MAX) ? null : ['type' => 'geo', 'lat' => $x[1] / 1e5, 'lon' => $x[2] / 1e5, 'r' => $r];
+}
+
+function appTripsGeoCode(array $pos)
+{
+    return 'GEO-' . (int) round($pos[0] * 1e5) . '-' . (int) round($pos[1] * 1e5);
+}
+
+// ================================================================
+// 起訖
+
+/** 起點、終點的參數 → [起點, 終點]（appTripsEnd）；只打了字的兩端一起找，找不到的是 null。只搭公車時車站也算地點（在那附近上下車） */
+function appTripsEnds(array $q, array $env)
+{
+    $ends = [];
+    $find = [];
+    foreach (['from', 'to'] as $i => $k) {
+        $p = $q[$k];
+        $ends[$i] = $p['type'] === 'text' ? null : appTripsEnd($p, $q, $env);
+        $find[$i] = $p['type'] === 'text' ? ['word' => $p['text'], 'chance' => $p['chance'] ?? [], 'rail' => true, 'bus' => $q['bus']] : null;
+    }
+    foreach ([0, 1] as $i) {
+        if ($ends[$i] !== null && $find[1 - $i] !== null) {
+            $find[$i] = ['at' => appPlaceAt($ends[$i]['pos'], $ends[$i]['station'], $ends[$i]['city'] ?? null, $env)];
+        }
+    }
+    foreach (array_filter([0, 1], function ($i) use ($ends) { return $ends[$i] === null; }) ? appPlaceFind($find[0], $find[1], $env) : [] as $i => $c) {
+        if ($ends[$i] === null) {
+            $p = $c === null ? appTripsPart($find[$i]['word'], $q, $env)
+                : ($c['station'] !== null ? ['type' => 'rail', 'uid' => $c['station']['uid']]
+                                          : ['type' => 'geo', 'lat' => round($c['pos'][0], 5), 'lon' => round($c['pos'][1], 5), 'r' => null, 'name' => $c['name']]);
+            $ends[$i] = $p === null ? null : appTripsEnd($p, $q, $env);
+        }
+    }
+    return $ends;
+}
+
+/** 沒有這個名稱的地點：名字裡有這些字的車站（字少的先）；沒有回 null */
+function appTripsPart($text, array $q, array $env)
+{
+    $key = appPlaceBare($text);
+    $part = [];
+    foreach ($q['rail'] ? $env['stations'] : [] as $s) {
+        foreach (array_filter([$s['out']['StationName']['Zh_tw'] ?? '', $s['out']['StationName']['En'] ?? '']) as $n) {
+            if (mb_strpos(appPlanNorm($n), $key) !== false) {
+                $part[] = [mb_strlen(appPlanNorm($n)), $s['rank'], $s['uid']];
+            }
+        }
+    }
+    return $part ? ['type' => 'rail', 'uid' => min($part)[2]] : null;
+}
+
+/**
+ * 起訖參數（rail、stop、station、geo）→ ['kind' => station（車站）｜place, 'pos', 'station', 'code'（路由字串用的代碼）, 'name'（多語名稱，座標沒有名稱時 null）,
+ *             'od'（公車查詢的端點，appBusOdEndpoint 的參數）, 'plan'（appPlanCompute 的端點）]
+ */
+function appTripsEnd(array $p, array $q, array $env)
+{
+    if ($p['type'] === 'rail') {
+        $s = $env['stations'][$p['uid']];
+        $pos = $s['pos'];
+        return ['kind' => 'station', 'pos' => $pos, 'station' => $s, 'code' => $s['uid'], 'name' => $s['out']['StationName'],
+                'od' => $pos === null ? null : ['kind' => 'geo', 'lat' => $pos[0], 'lon' => $pos[1], 'r' => $q['r'] ?? appStationBusMeters($s['uid'], APP_BUS_NEARBY_RADIUS_DEFAULT)],
+                'plan' => ['kind' => 'station', 'pos' => $pos, 'station' => $s, 'place' => '', 'out' => ['Guess' => false]]];
+    }
+    $name = null;
+    $city = null;
+    if ($p['type'] === 'geo') {
+        $pos = [$p['lat'], $p['lon']];
+        $name = $p['name'] ?? (($p['label'] ?? '') !== '' ? ['Zh_tw' => $p['label'], 'En' => $p['label']] : null);
+        $od = ['kind' => 'geo', 'lat' => $pos[0], 'lon' => $pos[1], 'r' => (int) ($p['r'] ?? $q['r'] ?? APP_BUS_NEARBY_RADIUS_DEFAULT)];
+        $code = appTripsGeoCode($pos);
+    } else {
+        // 站位可以有好幾個：位置、名稱、路由字串用第一個；其他的已經不在資料裡就略過
+        $od = $p['type'] === 'stop' ? ['kind' => 'stop', 'stops' => [$p['stop']]] : ['kind' => 'station', 'keys' => array_values(array_filter($p['keys'], function ($k) {
+            return (bool) appBusOdStationRows(...explode(':', $k));
+        }))];
+        $code = $p['type'] === 'stop' ? 'STOP-' . $p['stop'] : 'BUS-' . $p['scope'] . '-' . $p['station'];
+        $rows = $p['type'] === 'stop' ? array_values(appBusStops([$p['stop']])) : appBusOdStationRows($p['scope'], $p['station']);
+        if (!$rows) {
+            appFail(40420, ['what' => $p['type'] === 'stop' ? '站牌' : '站位', 'id' => $p['type'] === 'stop' ? $p['stop'] : $p['scope'] . ':' . $p['station']]);
+        }
+        $c = appBusOdCentroid($rows);
+        $pos = $c === null ? null : [round($c['lat'] / 1e5, 5), round($c['lon'] / 1e5, 5)];
+        $name = appBusName($rows[0]['name_zh'], $rows[0]['name_en']);
+        $city = $rows[0]['city'];
+    }
+    return ['kind' => 'place', 'city' => $city, 'pos' => $pos, 'station' => null, 'code' => $code, 'name' => $name, 'od' => $od,
+            'plan' => ['kind' => 'place', 'pos' => $pos, 'station' => null, 'place' => $name['Zh_tw'] ?? $code, 'out' => ['Guess' => false]]];
+}
+
+// ================================================================
+// 流程
+
+/** 查詢 → [data, meta]（格式見檔頭） */
+function appTripsCompute(array $q, array $env)
+{
+    $env['failed'] = $failed = new ArrayObject();
+    $back = $q['by'] === 'arr';
+    $window = $q['search'] === null;
+    list($from, $to) = appTripsEnds($q, $env);
+    $out = appTripsNone('');
+    $meta = ['week' => $q['week'], 'weekday' => FINDER_WEEKDAYS[$q['week']], 'service_week' => $q['week'], 'date' => $q['date'], 'by' => $q['by']]
+          + ($window ? ['start' => appHM((($q['start'] % 1440) + 1440) % 1440), 'end' => appHM((($q['end'] % 1440) + 1440) % 1440)] : ['search_time' => appHM($q['search'] % 1440)])
+          + ['sort' => $q['sort'], 'use' => array_keys(array_filter(['rail' => $q['rail'], 'bus' => $q['bus']])), 'r' => $q['r'] ?? (int) APP_BUS_NEARBY_RADIUS_DEFAULT] + appExtraInfo($q['extra']);
+    foreach (['from' => &$from, 'to' => &$to] as $k => &$end) {
+        if ($end === null) {
+            if (count($failed)) {
+                throw new AppPlanFailed($failed[0][1]->getMessage(), 0, $failed[0][1]);
+            }
+            return [['Reason' => 'placeNotFound', 'Missing' => $k] + $out, $meta];
+        }
+        // 座標：最近的站牌（沒有回 null），附近沒有站牌時用（appTripsStop）
+        if ($q['bus'] && $end['kind'] === 'place' && $end['od']['kind'] === 'geo') {
+            $end['stop'] = appPlanTry('bus', $env, function () use ($env, $end) { return $env['nearest']($end['pos'])[0] ?? null; });
+        }
+        $out[$k === 'from' ? 'From' : 'To'] = ['StationUID' => $end['code'], 'StationName' => $end['name'], 'Kind' => $end['kind'] === 'station' ? 'rail' : 'bus',
+                                               'Position' => $end['pos'] === null ? null : ['Lat' => $end['pos'][0], 'Lon' => $end['pos'][1]]]
+            + (empty($end['city']) ? [] : ['City' => $end['city']]) + (array_key_exists('stop', $end) ? ['StopMeters' => $end['stop']['Distance'] ?? null] : []);
+    }
+    unset($end);
+    // 同一處的兩個車站（很近，或在同一個轉乘群組）：有火車、捷運可以搭才列，沒有就是走過去，不列公車（見下面查鐵路的地方）
+    $same = appPlanDistance($from['pos'], $to['pos']) <= APP_PLAN_SAME_PLACE;
+    if ($from['code'] === $to['code'] || ($same && !($from['station'] && $to['station'] && $q['rail']))) {
+        return [['Reason' => 'nearDest'] + $out, $meta];
+    }
+    // 時刻條件（plan.php 的格式）：分鐘從查詢那一天 0 時起算；end＝時段的另一頭
+    $at = ['week' => $q['week'], 'minute' => $window ? ($back ? $q['end'] : $q['start']) : $q['search'], 'by' => $q['by'], 'timed' => true]
+        + ($window ? ['end' => $back ? $q['start'] : $q['end']] : []);
+    $base = $q['date'] !== null ? new DateTimeImmutable($q['date']) : DateTimeImmutable::createFromFormat('!Y-m-d', $env['now']->format('Y-m-d'));
+    $env['day'] = $base->modify('+' . (($q['week'] - (int) $base->format('w') + 7) % 7) . ' days');
+    $env = appTripsEnv($env, $from, $to, $q, $at);
+
+    $list = [];
+    if ($q['routes']) {
+        foreach ($q['routes'] as $code) {
+            $list = array_merge($list, appTripsFixed($code, $from, $to, $at, $q, $env));
+        }
+        $meta['fixed'] = true;
+    } else {
+        // 公車先算完：班次資料讀進來後會一直留在記憶體，公車的查詢再疊上去容易超過上限（同 plan.php）
+        if ($q['bus'] && $from['od'] !== null && $to['od'] !== null) {
+            $list = appTripsBus($from, $to, $at, $q, $env);
+        }
+        if ($q['rail'] && $from['station'] && $to['station']) {
+            $r = appPlanTry('rail', $env, function () use ($from, $to, $q, $env) {
+                return appTripsRail($from, $to, $q, $env);
+            });
+            if ($r !== null) {
+                $m = appModel();
+                if (!$r[0] && ($same || array_intersect(appStationGroups($m, $from['code']), appStationGroups($m, $to['code'])))) {
+                    return [['Reason' => 'nearDest'] + $out, $meta];
+                }
+                $list = array_merge($r[0], $list);
+                $meta += $r[1];
+            }
+        } elseif ($q['rail']) {
+            $list = array_merge(appTripsMixed($from, $to, $at, $q, $env), $list);
+        }
+    }
+    if (!$list && count($failed)) {
+        throw new AppPlanFailed($failed[0][1]->getMessage(), 0, $failed[0][1]);
+    }
+    $list = appTripsRank($list, $q, $window);
+    $meta = appTripsBase($list, $q) + array_diff_key($meta, array_flip(['base', 'base_time', 'base_week', 'base_weekday']));
+    $out['count'] = count($list);
+    $out['journeys'] = $list;
+    $out['Reason'] = $list ? '' : 'noPlan';
+    $out['Incomplete'] = array_values(array_unique(array_column($failed->getArrayCopy(), 0)));
+    return [$out, $meta];
+}
+
+/** 查的時刻那個營運日已經沒有方案（列的都是下一個營運日的；以抵達為準時是前一個）→ 首末班的說明，欄位同 journeys 的 meta；有的話回 [] */
+function appTripsBase(array $list, array $q)
+{
+    if ($q['search'] === null || !$list) {
+        return [];
+    }
+    $back = $q['by'] === 'arr';
+    $day = function ($m) { return (int) floor(($m - APP_SERVICE_DAY_START) / 1440); };
+    $edge = $back ? max(array_column($list, 'ArrivalMinute')) : min(array_column($list, 'DepartureMinute'));
+    if ($back ? $day($edge) >= $day($q['search']) : $day($edge) <= $day($q['search'])) {
+        return [];
+    }
+    $week = (($q['week'] + (int) floor($edge / 1440)) % 7 + 7) % 7;
+    return ['base' => $back ? 'last' : 'first', 'base_time' => appTripsHM($edge), 'base_week' => $week, 'base_weekday' => FINDER_WEEKDAYS[$week]];
+}
+
+/** plan.php 的資料來源換成這次查詢用的：起訖那一頭照這次查詢的站牌（選定的站牌，或選的範圍內；不是固定附近 500 公尺）、同一條公車的班表只讀一次、時段查詢列出時段裡每一班火車 */
+function appTripsEnv(array $env, array $from, array $to, array $q, array $at)
+{
+    $env['bus'] = $env['bus'] && $q['bus'];
+    $until = $env['until'];
+    $ends = [];
+    $endpoint = function (array $e) use ($from, $to, &$ends) {
+        $k = implode(',', $e);
+        if (!isset($ends[$k])) {
+            $p = ['kind' => 'geo', 'lat' => $e[0], 'lon' => $e[1], 'r' => $e[2]];
+            foreach ([$from, $to] as $x) {
+                if ($x['kind'] === 'place' && $x['pos'] !== null && appPlanGeo($x['pos'], $e[2]) == $e) {
+                    $p = $x['od'];
+                }
+            }
+            $ends[$k] = appBusOdEndpoint($p);
+        }
+        return $ends[$k];
+    };
+    $env['busPlan'] = function (array $a, array $b) use ($endpoint, $until) {
+        return appBusOdPlan($endpoint($a), $endpoint($b), APP_PLAN_JOURNEYS, $until)['Journeys'];
+    };
+    $env['busReach'] = function (array $a, $out) use ($endpoint) {
+        return appBusOdReach($endpoint($a), $out);
+    };
+    $runs = $env['busRuns'];
+    $memo = [];
+    $env['busRuns'] = function (array $ride, DateTimeInterface $date) use ($runs, &$memo) {
+        $k = $ride['SubRouteUID'] . '|' . $ride['Direction'] . '|' . $ride['Variant'] . '|' . $ride['From']['StopSequence'] . '|' . $date->format('Ymd');
+        return array_key_exists($k, $memo) ? $memo[$k] : ($memo[$k] = $runs($ride, $date));
+    };
+    // 一條鐵路路由在某一分鐘出發的班次（$t 從查詢那一天 0 時起算）；各站的時刻有些是推算的，從那一站自己的時刻表查時差一兩分
+    $env['sameRoute'] = function ($code, $t) use ($q, $until) {
+        $r = appRouteValidate(appRouteParse($code), appDb(), appModel());
+        list($data, , $axis) = appTripsWindow($r['Legs'][0]['From'], end($r['Legs'])['To'], $q['week'], $t - 2, $t + 2, ['by' => 'dep', 'sort' => 'arrival'] + $q, $until, [['route' => appRouteFormat($r), 'legs' => $r['Legs']]]);
+        return $data['journeys'] ? appJourneyShift($data['journeys'][0], $axis * 1440) : null;
+    };
+    $env['nearby'] = 'appTripsNearby';
+    $env['nearbyKeep'] = max(1, (int) APP_TRIPS_STATIONS);
+    if (isset($at['end'])) {
+        $span = abs($at['end'] - $at['minute']);
+        $env['journeys'] = function (array $v, $max) use ($span, $q, $until) {
+            $back = $v['by'] === 'arr';
+            return appTripsWindow($v['from'], $v['to'], $v['week'], $back ? $v['minute'] - $span : $v['minute'], $back ? $v['minute'] : $v['minute'] + $span,
+                                  ['max_transfers' => $max] + $q, $until)[0]['journeys'];
+        };
+    }
+    return $env;
+}
+
+// ================================================================
+// 鐵路：兩端都是車站
+
+/** 一段時間的 journeys（同 app_trip/journeys 的 start、end）→ [data, meta, 時刻軸比 $week 那天晚幾天]；$rs、$re 相對於 $week 那天 0 時 */
+function appTripsWindow($from, $to, $week, $rs, $re, array $q, $until, $fixed = null)
+{
+    $p = appServicePieces($week, $rs, $re);
+    list($pieces, $axis) = appServiceAxis($p, $rs);
+    list($data, $meta) = appJourneysCompute([
+        'from' => $from, 'to' => $to, 'extra' => $q['extra'], 'week' => (($week + $axis) % 7 + 7) % 7, 'date' => null, 'mode' => $q['by'] === 'arr' ? 'arrive' : 'depart',
+        'start' => $rs - $axis * 1440, 'end' => $re - $axis * 1440, 'sort' => $q['sort'], 'limit' => $q['limit'], 'stops' => true, 'fixed' => $fixed, 'until' => $until,
+        'pieces' => $pieces, 'opt' => appTripsOpt($q)]);
+    return [$data, $meta, $axis];
+}
+
+function appTripsOpt(array $q)
+{
+    return ['extra' => $q['extra'], 'max_transfers' => $q['max_transfers'], 'via' => null, 'limit' => APP_JOURNEY_ROUTES, 'variants' => true];
+}
+
+/** 兩個車站之間：和 app_trip/journeys 同樣的查詢 → [方案, meta 要多帶的欄位（沒有班次時改用首末班車的說明）] */
+function appTripsRail(array $from, array $to, array $q, array $env)
+{
+    $a = $from['station']['uid'];
+    $b = $to['station']['uid'];
+    if ($q['search'] === null) {
+        list($data, , $axis) = appTripsWindow($a, $b, $q['week'], $q['start'], $q['end'], $q, $env['until']);
+        $meta = [];
+    } else {
+        list($data, $m) = appJourneysAtCompute(['from' => $a, 'to' => $b, 'extra' => $q['extra'], 'week' => $q['week'], 'date' => $q['date'], 'back' => $q['by'] === 'arr',
+                                                'time' => $q['search'], 'sort' => $q['sort'], 'limit' => $q['limit'], 'opt' => appTripsOpt($q), 'stops' => true, 'until' => $env['until']]);
+        $axis = (($m['service_week'] - $q['week']) % 7 + 10) % 7 - 3;
+        $meta = array_intersect_key($m, array_flip(['base', 'base_time', 'base_week', 'base_weekday', 'near_minutes']));
+    }
+    return [array_map(function ($j) use ($axis) {
+        return ['Kind' => 'rail'] + ($axis ? appJourneyShift($j, $axis * 1440) : $j);
+    }, $data['journeys']), $meta];
+}
+
+// ================================================================
+// 接駁：有一端不是車站
+
+function appTripsMixed(array $from, array $to, array $at, array $q, array $env)
+{
+    if ($from['plan']['pos'] === null || $to['plan']['pos'] === null) {
+        return [];
+    }
+    $d = appPlanCompute(['from' => ['end' => $from['plan']], 'to' => ['end' => $to['plan']], 'date' => $env['day'], 'week' => $q['week'], 'time' => $at['minute'], 'at' => $at,
+                         'by' => $q['by'], 'only' => 'rail', 'prefer' => ['transfers' => 'transfers', 'duration' => 'shortest', 'fare' => 'cheapest'][$q['sort']] ?? '',
+                         'extra' => $q['extra'], 'max_transfers' => $q['max_transfers'], 'limit' => $q['limit']], $env);
+    foreach ($d['Incomplete'] as $what) {
+        $env['failed'][] = [$what, new RuntimeException('app_trip/plan: ' . $what)];
+    }
+    return array_map(function ($c) use ($from, $to, $at, $q, $env) {
+        return appTripsFromCard(appTripsCloser($c, $from, $to, $at, $q, $env), $from, $to);
+    }, $d['Cards']);
+}
+
+/**
+ * 走路去搭的那班車，中途會停走路更近的站時，改在那一站上車（台北101 走到象山，車子下一站就是台北101/世貿）；下車也一樣，提早在近的那一站下。
+ * 同一條路由從那一站重查一次，時刻、票價都照查到的；不能比原來早出門或晚到，查一段時間時也不能超出時段。沒有這種站、或重查不到時照原來的
+ */
+function appTripsCloser(array $c, array $from, array $to, array $at, array $q, array $env)
+{
+    $j = $c['Journey'];
+    $rides = appPlanRides($j);
+    $ends = [];
+    foreach (['Start' => [$from, $rides[0]], 'Goal' => [$to, end($rides)]] as $k => list($end, $ride)) {
+        if ($c[$k]['Access'] !== 'walk') {
+            continue;
+        }
+        $best = ['meters' => $c[$k]['Meters']];
+        foreach (array_slice($ride['StopTimes'] ?? [], 1, -1) as $s) {
+            $x = $env['stations'][$s['StationUID']] ?? null;
+            $m = $s['Pass'] || $x === null || $x['pos'] === null ? INF : (int) round(appPlanDistance($end['pos'], $x['pos']));
+            if ($m < $best['meters']) {
+                $best = ['meters' => $m, 'station' => $x, 'time' => $s['DepartureTime'] ?? $s['ArrivalTime']];
+            }
+        }
+        if (isset($best['station'])) {
+            $ends[$k] = $best;
+        }
+    }
+    if (!$ends) {
+        return $c;
+    }
+    // 路由換掉頭尾的車站（車站和那班車的月台不同站時，站內走過去的那一段也不用了）
+    $st = explode('.', $j['route']);
+    // 那班車開到新的上車站是幾分（從查詢那一天 0 時起算）
+    $t = $c['RailMinute'];
+    if (isset($ends['Start'])) {
+        $i = array_search($rides[0]['From']['StationUID'], $st, true);
+        if ($i === false) {
+            return $c;
+        }
+        array_splice($st, 0, $i + 1, [$ends['Start']['station']['uid']]);
+        $min = function ($hm) { return (int) substr($hm, 0, 2) * 60 + (int) substr($hm, 3, 2); };
+        $t += $rides[0]['DepartureMinute'] - $j['DepartureMinute'] + ($min($ends['Start']['time']) - $min($rides[0]['DepartureTime']) + 1440) % 1440;
+    }
+    if (isset($ends['Goal'])) {
+        $i = array_keys($st, end($rides)['To']['StationUID'], true);
+        if (!$i) {
+            return $c;
+        }
+        array_splice($st, max($i), null, [$ends['Goal']['station']['uid']]);
+    }
+    // 重查不到就照原來的，不算這次查詢沒查完（failed 另外給）
+    $new = appPlanTry('rail', ['failed' => new ArrayObject()] + $env, function () use ($env, $st, $t) {
+        return $env['sameRoute'](implode('.', $st), $t);
+    });
+    if ($new === null) {
+        return $c;
+    }
+    $x = $c;
+    foreach ($ends as $k => $e) {
+        $x[$k] = ['Station' => $e['station']['out'], 'Meters' => $e['meters'], 'Minutes' => appPlanMinutes($e['meters'])] + $c[$k];
+    }
+    $dep = $new['DepartureMinute'] - $x['Start']['Minutes'];
+    $arr = $new['ArrivalMinute'] + $x['Goal']['Minutes'];
+    $out = isset($at['end']) && ($at['by'] === 'arr' ? $arr < $at['end'] : $dep > $at['end']);
+    return $dep < $c['DepartureMinute'] || $arr > $c['ArrivalMinute'] || $out ? $c
+        : ['Journey' => $new, 'RailMinute' => $new['DepartureMinute'], 'DepartureMinute' => $dep, 'ArrivalMinute' => $arr] + $x;
+}
+
+/**
+ * 地點附近另外考慮的車站（appPlanAccess 的 $env['nearby']）：直線最近的不一定最好，九份最近的是猴硐，班次多又有直達公車的是瑞芳。
+ * 最近的走得到時：別的系統走得到的再加一站；走不到時：APP_TRIPS_STATIONS_KM 公里內、公車直接開得到的，火車班次多的先
+ */
+function appTripsNearby(array $end, array $best, $out, array $at, array $env)
+{
+    $walk = $best['meters'] <= APP_PLAN_WALK_MAX;
+    $max = $walk ? (int) APP_PLAN_WALK_MAX : (int) APP_TRIPS_STATIONS_KM * 1000;
+    $near = $walk ? null : appPlanReached($end['pos'], $out, $env);
+    $list = [];
+    foreach ($env['open'] as $s) {
+        $m = appPlanDistance($end['pos'], $s['pos']);
+        if ($m <= $max && $s['uid'] !== $best['station']['uid'] && $s['system'] !== 'THSR' && ($walk ? $s['system'] !== $best['station']['system'] : $near($s))) {
+            $list[] = ['station' => $s, 'meters' => $m];
+        }
+    }
+    if ($walk || !$list) {
+        usort($list, function ($a, $b) { return $a['meters'] <=> $b['meters']; });
+        return array_slice($list, 0, 1);
+    }
+    $trains = appPlanTry('rail', $env, function () use ($env, $at, $list) {
+        return $env['trains']($at['week'], array_column(array_column($list, 'station'), 'uid'));
+    }) ?? [];
+    usort($list, function ($a, $b) use ($trains) {
+        return [$trains[$b['station']['uid']] ?? 0, $a['meters']] <=> [$trains[$a['station']['uid']] ?? 0, $b['meters']];
+    });
+    return array_slice($list, 0, max(1, (int) APP_TRIPS_STATIONS));
+}
+
+/** plan.php 的一張鐵路卡片（前後的接駁＋火車）→ 一個方案 */
+function appTripsFromCard(array $c, array $from, array $to)
+{
+    $parts = [];
+    $a = appTripsAccess($c['Start'], $from, true, $c['DepartureMinute'], $c['RailMinute']);
+    if ($a !== null) {
+        $parts[] = $a;
+    }
+    $j = $c['Journey'];
+    $shift = $c['RailMinute'] - $j['DepartureMinute'];
+    $j = $shift ? appJourneyShift($j, $shift) : $j;
+    $parts[] = $j;
+    $b = appTripsAccess($c['Goal'], $to, false, $j['ArrivalMinute'], $c['ArrivalMinute']);
+    if ($b !== null) {
+        $parts[] = $b;
+    }
+    return appTripsJoin($parts, $from, $to, 'mixed', ['Week' => $j['Week'] ?? null, 'Uncertain' => $c['Uncertain']]);
+}
+
+/** 地點與車站之間的接駁 → ['Legs', 'Fare'｜null]；起訖就是那個車站時回 null */
+function appTripsAccess(array $x, array $end, $out, $t0, $t1)
+{
+    if ($x['Access'] === '') {
+        return null;
+    }
+    if ($x['Access'] === 'bus') {
+        return appTripsBusPart($x['Bus']['Journey'], array_map(function ($t) { return [$t['DepartureMinute'], $t['ArrivalMinute']]; }, $x['Bus']['Times']));
+    }
+    $station = ['StationUID' => $x['Station']['StationUID'], 'StationName' => $x['Station']['StationName']];
+    $place = ['StationUID' => $end['code'], 'StationName' => $end['name']];
+    // Far：走不到、也沒有公車，只知道距離；分鐘數是開車或計程車的估計
+    return ['Legs' => [['Type' => 'walk', 'From' => $out ? $place : $station, 'To' => $out ? $station : $place, 'Minutes' => $x['Minutes'], 'Meters' => $x['Meters'],
+                        'Source' => 'estimate', 'Videos' => []] + ($x['Access'] === 'ride' ? ['Far' => true] : [])], 'Fare' => null];
+}
+
+// ================================================================
+// 全程公車
+
+/**
+ * 一端的公車怎麼查 → [公車查詢的端點, 前（後）面要補的一段 ['Legs', 'Fare']｜null]。
+ * 座標的站牌範圍裡沒有站牌時改用最近的站牌（APP_NEAREST_MAX_METERS 內），過去那一段算進整趟；走不到的標 Far（同 appTripsAccess）
+ */
+function appTripsStop(array $end)
+{
+    $s = $end['stop'] ?? null;
+    if ($s === null || $s['Position'] === null || $s['Distance'] <= $end['od']['r']) {
+        return [$end['od'], null];
+    }
+    $walk = ['Type' => 'walk', 'From' => null, 'To' => null, 'Minutes' => appPlanMinutes($s['Distance']), 'Meters' => (int) $s['Distance'], 'Source' => 'estimate', 'Videos' => []]
+          + ($s['Distance'] > APP_PLAN_WALK_MAX ? ['Far' => true] : []);
+    return [['kind' => 'geo', 'lat' => $s['Position']['Lat'], 'lon' => $s['Position']['Lon'], 'r' => (int) APP_PLAN_BUS_STOP], ['Legs' => [$walk], 'Fare' => null]];
+}
+
+function appTripsBus(array $from, array $to, array $at, array $q, array $env)
+{
+    list($a, $lead) = appTripsStop($from);
+    list($b, $tail) = appTripsStop($to);
+    $list = appPlanTry('bus', $env, function () use ($a, $b, $env) {
+        return appBusOdPlan(appBusOdEndpoint($a), appBusOdEndpoint($b), APP_PLAN_JOURNEYS, $env['until'], true)['Journeys'];
+    }) ?? [];
+    $back = $at['by'] === 'arr';
+    // 時刻條件是整趟的：扣掉到站牌（或下車後）那一段
+    $shift = $back ? -($tail['Legs'][0]['Minutes'] ?? 0) : ($lead['Legs'][0]['Minutes'] ?? 0);
+    $at['minute'] += $shift;
+    if (isset($at['end'])) {
+        $at['end'] += $shift;
+    }
+    $ways = [];
+    foreach (appTripsBusKnown($list) as $i => $j) {
+        if ($q['max_transfers'] !== null && $j['Transfers'] > $q['max_transfers']) {
+            continue;
+        }
+        $hits = appTripsBusRuns($j, $at, $env);
+        if ($hits) {
+            $ways[] = ['i' => $i, 'route' => appTripsBusDirect($j)['RouteUID'] ?? null, 'limited' => $j['Limited'], 'hits' => $hits];
+        }
+    }
+    $ways = appTripsBusWays($ways, $back, isset($at['end']));
+    usort($ways, function ($a, $b) {
+        return [$a['limited'], $a['first'], $a['i']] <=> [$b['limited'], $b['first'], $b['i']];
+    });
+    $out = [];
+    foreach (array_slice($ways, 0, max(1, (int) APP_TRIPS_BUS_WAYS)) as $w) {
+        foreach ($w['hits'] as $h) {
+            $out[] = appTripsJoin(array_values(array_filter([$lead, $h, $tail])), $from, $to, 'bus', ['Limited' => $w['limited'], 'Uncertain' => [$h['known'] ? 'busEstimate' : 'bus']]);
+        }
+    }
+    return $out;
+}
+
+/** 直達的那一段；要轉乘時回 null */
+function appTripsBusDirect(array $j)
+{
+    return $j['Transfers'] ? null : current(array_filter($j['Legs'], function ($l) { return $l['Type'] === 'ride'; }));
+}
+
+/** 同一條路線直達的幾條子路線，有的有營運時段、有的完全沒有資料時，不用沒有資料的（不然會當成隨時有車） */
+function appTripsBusKnown(array $list)
+{
+    $known = [];
+    foreach ($list as $j) {
+        $l = appTripsBusDirect($j);
+        if ($l && $l['Service'] !== null) {
+            $known[$l['RouteUID']] = true;
+        }
+    }
+    return array_filter($list, function ($j) use ($known) {
+        $l = appTripsBusDirect($j);
+        return !$l || $l['Service'] !== null || !isset($known[$l['RouteUID']]);
+    });
+}
+
+/** 同一條路線直達的幾條子路線（停靠方式不同）算一種搭法：查一個時刻時留最近的一班，查一段時間時依時間排在一起。每一種再記下 first（排序用） */
+function appTripsBusWays(array $ways, $back, $window)
+{
+    $out = [];
+    foreach ($ways as $w) {
+        $k = $w['route'] ?? 'i' . $w['i'];
+        $out[$k] = isset($out[$k]) ? array_merge($out[$k], ['limited' => $out[$k]['limited'] && $w['limited'], 'hits' => array_merge($out[$k]['hits'], $w['hits'])]) : $w;
+    }
+    // 時段是從時刻條件那一頭往另一頭列；查一個時刻是最早到（最晚出發）的那一班
+    return array_map(function ($w) use ($back, $window) {
+        $key = $window === $back ? 'ArrivalMinute' : 'DepartureMinute';
+        usort($w['hits'], function ($a, $b) use ($key, $back) { return $back ? $b[$key] <=> $a[$key] : $a[$key] <=> $b[$key]; });
+        $w['hits'] = array_slice($w['hits'], 0, $window ? max(1, (int) APP_TRIPS_BUS_RUNS) : 1);
+        return $w + ['first' => $back ? -$w['hits'][0]['DepartureMinute'] : $w['hits'][0]['ArrivalMinute']];
+    }, array_values($out));
+}
+
+/** 一種公車搭法的班次：查一個時刻時是最近的一班，查一段時間時是時段裡的每一班（最多 APP_TRIPS_BUS_RUNS 班）。每一筆是 appTripsBusPart 加整趟的起迄與 known */
+function appTripsBusRuns(array $j, array $at, array $env)
+{
+    $back = $at['by'] === 'arr';
+    $out = [];
+    $t = $at['minute'];
+    while (count($out) < (isset($at['end']) ? max(1, (int) APP_TRIPS_BUS_RUNS) : 1)) {
+        $hit = appPlanCatch($j, $t, $back, false, $env);
+        if ($hit === null) {
+            break;
+        }
+        $a = $hit[3][0][0];
+        $b = end($hit[3])[1];
+        if (isset($at['end']) && ($back ? $b < $at['end'] : $a > $at['end'])) {
+            break;
+        }
+        $out[] = appTripsBusPart($hit[0], $hit[3]) + ['DepartureMinute' => $a, 'ArrivalMinute' => $b, 'known' => $hit[2]];
+        // 固定時刻的班次接著找下一班；只知道班距、首末班的隔一段時間才列下一筆
+        $exact = $hit[2] && appTripsExact($hit[0], $hit[3], $back, $env);
+        $step = $exact ? 1 : max(1, (int) APP_TRIPS_BUS_STEP);
+        $t = $back ? min($t - 1, $b - $step) : max($t + 1, $a + $step);
+    }
+    return $out;
+}
+
+/** 時刻條件那一頭的第一段是不是班表上寫好的發車時刻（不是班距推估的） */
+function appTripsExact(array $j, array $times, $back, array $env)
+{
+    $ids = array_keys(array_filter($j['Legs'], function ($l) { return $l['Type'] === 'ride'; }));
+    $i = $back ? end($ids) : $ids[0];
+    foreach ([-1, 0, 1] as $d) {
+        foreach ($env['busRuns']($j['Legs'][$i], $env['day']->modify(($d < 0 ? '' : '+') . $d . ' days')) ?? [] as $r) {
+            if ($r[0] === $r[1] && $r[0] + $d * 1440 === $times[$i][0]) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+/** public_bus_od/plan 的方案＋每一段的 [起, 迄] → 和鐵路同樣格式的 ['Legs', 'Fare'] */
+function appTripsBusPart(array $j, array $times)
+{
+    $legs = [];
+    foreach ($j['Legs'] as $i => $l) {
+        list($a, $b) = $times[$i];
+        if ($l['Type'] !== 'ride') {
+            // 步行的起訖名稱由 appTripsJoin 照前後兩段補上
+            $legs[] = ['Type' => 'walk', 'From' => null, 'To' => null, 'Minutes' => $l['Minutes'], 'Meters' => $l['Meters'], 'Source' => 'estimate', 'Videos' => []];
+            continue;
+        }
+        $city = $l['Scope'] !== 'THB';
+        $stop = function ($s) { return ['StationUID' => 'STOP-' . $s['StopUID'], 'StationName' => $s['StopName']] + $s; };
+        $legs[] = ['Mode' => 'bus', 'System' => $city ? 'CITY' : 'INTERCITY', 'LineUID' => ($city ? 'CITY-' : 'INTERCITY-') . $l['RouteUID'], 'LineName' => $l['RouteName'],
+                   'From' => $stop($l['From']), 'To' => $stop($l['To']), 'DepartureMinute' => $a, 'ArrivalMinute' => $b, 'DepartureTime' => appTripsHM($a), 'ArrivalTime' => appTripsHM($b),
+                   'DepartureSource' => 'estimate', 'ArrivalSource' => 'estimate', 'TravelMinutes' => $b - $a, 'Destination' => ['StationName' => $l['Headsign']], 'RouteKey' => appTripsBusCode($l)] + $l;
+    }
+    return ['Legs' => $legs, 'Fare' => $j['Fare']];
+}
+
+function appTripsHM($m)
+{
+    return appHM((($m % 1440) + 1440) % 1440);
+}
+
+/** 公車段在路由字串裡的寫法：這個方向只有一條子路線時寫 RouteUID 就夠，不只一條時指定 SubRouteUID */
+function appTripsBusCode(array $l)
+{
+    static $n = [];
+    $k = $l['RouteUID'] . '|' . $l['Direction'];
+    if (!isset($n[$k])) {
+        $n[$k] = (int) appBusDb()->row('SELECT COUNT(*) AS n FROM subroute WHERE route_uid = ? AND direction = ?', [$l['RouteUID'], $l['Direction']])['n'];
+    }
+    return ($l['Scope'] === 'THB' ? 'INTERCITY-' : 'CITY-') . $l['RouteUID']
+         . ($n[$k] > 1 ? '.sub-' . $l['SubRouteUID'] . '-' . $l['Direction'] . ($l['Variant'] ? '-' . $l['Variant'] : '') : '');
+}
+
+// ================================================================
+// 合成一個方案
+
+/**
+ * 把前後幾部分（['Legs', 'Fare']，依時間先後）接成一個方案：補上步行的起訖、合併連續的步行、票價分段重新編號，產生路由字串。
+ * $kind：rail｜mixed｜bus；$more：另外要帶的欄位
+ */
+function appTripsJoin(array $parts, array $from, array $to, $kind, array $more = [])
+{
+    $legs = [];
+    $segs = [];
+    $total = 0;
+    foreach ($parts as $p) {
+        $at = [];   // 這一部分的第幾段 → 整趟的第幾段
+        foreach ($p['Legs'] as $i => $l) {
+            $last = count($legs) - 1;
+            if ($l['Type'] === 'walk' && $last >= 0 && $legs[$last]['Type'] === 'walk') {
+                $legs[$last] = array_merge($legs[$last], ['To' => $l['To'], 'Minutes' => $legs[$last]['Minutes'] + $l['Minutes'], 'Videos' => array_merge($legs[$last]['Videos'] ?? [], $l['Videos'] ?? [])],
+                                           isset($l['Meters'], $legs[$last]['Meters']) ? ['Meters' => $legs[$last]['Meters'] + $l['Meters']] : ['Meters' => null], !empty($l['Far']) ? ['Far' => true] : []);
+                $at[$i] = $last;
+                continue;
+            }
+            if (isset($l['FareSegment'])) {
+                $l['FareSegment'] += count($segs);
+            }
+            $legs[] = $l;
+            $at[$i] = $last + 1;
+        }
+        foreach ($p['Fare']['Segments'] ?? [] as $s) {
+            $s['Legs'] = array_map(function ($i) use ($at) { return $at[$i]; }, $s['Legs']);
+            $segs[] = $s;
+        }
+        if ($p['Fare'] !== null) {
+            $total = $total === null || !is_numeric($p['Fare']['Total'] ?? null) ? null : $total + $p['Fare']['Total'];
+        }
+    }
+    $n = count($legs);
+    $edge = function (array $e) { return ['StationUID' => $e['code'], 'StationName' => $e['name']]; };
+    $brief = function (array $s) { return ['StationUID' => $s['StationUID'], 'StationName' => $s['StationName']]; };
+    foreach ($legs as $i => $l) {
+        if ($l['Type'] === 'walk') {
+            $legs[$i]['From'] = $i === 0 ? $edge($from) : ($l['From'] ?? $brief($legs[$i - 1]['To']));
+            $legs[$i]['To'] = $i === $n - 1 ? $edge($to) : $brief($legs[$i + 1]['From']);
+        }
+    }
+    $rides = array_values(array_filter($legs, function ($l) { return $l['Type'] === 'ride'; }));
+    $lead = $legs[0]['Type'] === 'walk' ? $legs[0]['Minutes'] : 0;
+    $tail = $legs[$n - 1]['Type'] === 'walk' ? $legs[$n - 1]['Minutes'] : 0;
+    $dep = $rides[0]['DepartureMinute'] - $lead;
+    $arr = end($rides)['ArrivalMinute'] + $tail;
+    return ['Kind' => $kind, 'route' => appTripsRoute($legs), 'RouteText' => appTripsRouteText($legs), 'TransferCount' => count($rides) - 1,
+            'DepartureMinute' => $dep, 'ArrivalMinute' => $arr, 'DepartureTime' => appTripsHM($dep), 'ArrivalTime' => appTripsHM($arr), 'TravelMinutes' => $arr - $dep, 'Tags' => [],
+            'Legs' => $legs, 'Fare' => ['Total' => $segs ? $total : null, 'Complete' => $segs && $total !== null, 'Segments' => $segs]] + $more;
+}
+
+/** 方案 → 路由字串。兩段之間不是同一支站牌、中間又沒有步行段（同名的對向站牌）時補一個 walk */
+function appTripsRoute(array $legs)
+{
+    $out = [$legs[0]['From']['StationUID']];
+    foreach ($legs as $l) {
+        if (end($out) !== $l['From']['StationUID']) {
+            array_push($out, 'walk', $l['From']['StationUID']);
+        }
+        if ($l['Type'] === 'walk') {
+            $out[] = 'walk-' . max(1, min((int) APP_ROUTE_WALK_MAX, (int) $l['Minutes']));
+        } elseif (($l['Mode'] ?? '') === 'bus') {
+            $out[] = $l['RouteKey'];
+        } else {
+            $out[] = $l['RouteLine'] ?? (in_array($l['System'], FINDER_TRAIN_SYSTEMS, true) ? $l['System'] : $l['LineUID']);
+            if (($l['Class'] ?? null) !== null && appClassHasSplit($l['System'])) {
+                $out[] = $l['Class'];
+            }
+        }
+        $out[] = $l['To']['StationUID'];
+    }
+    return implode('.', $out);
+}
+
+/** 給畫面顯示的路由文字，寫法同 appRouteText */
+function appTripsRouteText(array $legs)
+{
+    $name = function ($s) { return $s['StationName']['Zh_tw'] ?? $s['StationUID']; };
+    $s = $name($legs[0]['From']);
+    foreach ($legs as $l) {
+        $mid = $l['Type'] === 'walk' ? '步行 ' . $l['Minutes'] . ' 分' : ($l['LineName']['Zh_tw'] ?? $l['LineUID']) . (empty($l['ClassLabel']) ? '' : '（' . $l['ClassLabel'] . '）');
+        $s .= ' ─' . $mid . '→ ' . $name($l['To']);
+    }
+    return $s;
+}
+
+// ================================================================
+// 標籤、排序
+
+/** 幾種來源的方案合在一起：重新標最早到達（以抵達為準時最晚出發）、最短時間、最少轉乘、最便宜，再排序。鐵路自己的標籤（不搭高鐵最快…）照留 */
+function appTripsRank(array $list, array $q, $window)
+{
+    $seen = [];
+    $list = array_values(array_filter($list, function ($j) use (&$seen) {
+        $k = $j['route'] . '|' . $j['DepartureMinute'] . '|' . $j['ArrivalMinute'];
+        return isset($seen[$k]) ? false : ($seen[$k] = true);
+    }));
+    if (!$list) {
+        return [];
+    }
+    $list = appTripsDrop($list, $q['by'] === 'arr', $window, $q['rail'] && $q['bus']);
+    $short = min(array_column($list, 'TravelMinutes'));
+    foreach ($list as &$j) {
+        // 慢很多的（同 journeys 的 _slow）、一天只有幾小時有車的排後面；查一個時刻時每一筆都是一種走法的代表，不看慢不慢
+        $j['_slow'] = !empty($j['Limited']) || ($window && $j['TravelMinutes'] > $short * 1.5 + 30);
+    }
+    unset($j);
+    $back = $q['by'] === 'arr';
+    $by = ['Fastest' => function ($j) use ($back) { return $j['_slow'] ? null : ($back ? -$j['DepartureMinute'] : $j['ArrivalMinute']); },
+           'ShortestTime' => function ($j) { return $j['_slow'] ? null : $j['TravelMinutes']; },
+           'FewestTransfers' => function ($j) { return $j['TransferCount']; },
+           'Cheapest' => function ($j) { return $j['Fare']['Total'] ?? null; }];
+    foreach ($list as &$j) {
+        $j['Tags'] = array_values(array_diff($j['Tags'], array_keys($by), ['Direct']));
+    }
+    unset($j);
+    foreach (array_reverse($by) as $tag => $f) {
+        $v = array_filter(array_map($f, $list), function ($x) { return $x !== null; });
+        foreach ($v ? array_keys($v, min($v)) : [] as $i) {
+            array_unshift($list[$i]['Tags'], $tag);
+        }
+    }
+    usort($list, appJourneySortCmp()[$q['sort']]);
+    return array_map(function ($j) {
+        unset($j['_slow']);
+        if ($j['TransferCount'] === 0) {
+            $j['Tags'][] = 'Direct';
+        }
+        return $j;
+    }, $list);
+}
+
+/**
+ * 沒有參考價值的公車與接駁方案不列（鐵路的已經由 journeys 挑過）：
+ * 比最快的慢太多、轉乘又沒有比較少的；查一個時刻時，到得比較晚、花的時間多四成以上，轉乘和票價也都沒有比較好的；查一個時刻時，離查詢時刻比別的方案遠太多的（例如前一晚的末班車）；有別的走法時，要自己開車接駁的。
+ * $both：鐵路、公車都要找。兩邊（有搭鐵路的、全程公車的）各至少留一種搭法，再慢也列；只找一種時也至少留一種
+ */
+function appTripsDrop(array $list, $back, $window, $both = false)
+{
+    $far = function ($j) { return $j['Kind'] !== 'rail' && in_array(true, array_column($j['Legs'], 'Far'), true); };
+    $near = array_values(array_filter($list, function ($j) use ($far) { return !$far($j); }));
+    $list = $near ?: $list;
+    $max = min(array_column($list, 'TravelMinutes')) * 2 + 60;
+    $few = min(array_column(array_filter($list, function ($j) use ($max) { return $j['TravelMinutes'] <= $max; }), 'TransferCount'));
+    $first = $back ? max(array_column($list, 'DepartureMinute')) : min(array_column($list, 'ArrivalMinute'));
+    $worse = function ($j) use ($list, $back) {
+        foreach ($list as $k) {
+            if ($j['TravelMinutes'] > $k['TravelMinutes'] * 1.4 && $k['TransferCount'] <= $j['TransferCount'] && empty($k['Limited'])
+                && ($back ? $k['DepartureMinute'] >= $j['DepartureMinute'] : $k['ArrivalMinute'] <= $j['ArrivalMinute'])
+                && (($j['Fare']['Total'] ?? null) === null || ($k['Fare']['Total'] ?? INF) <= $j['Fare']['Total'])) {
+                return true;
+            }
+        }
+        return false;
+    };
+    $keep = array_filter($list, function ($j) use ($max, $few, $first, $back, $window, $worse) {
+        $late = $back ? $first - $j['DepartureMinute'] : $j['ArrivalMinute'] - $first;
+        return $j['Kind'] === 'rail' || (($j['TravelMinutes'] <= $max || $j['TransferCount'] < $few) && ($window || ($late <= $max && !$worse($j))));
+    });
+    // 只找一種時整份算一邊：最快的離查詢時刻太遠、離得近的又太慢，兩個都不列就變成沒有方案
+    foreach ($both ? [true, false] : [null] as $bus) {
+        $side = $bus === null ? $list : array_filter($list, function ($j) use ($bus) { return ($j['Kind'] === 'bus') === $bus; });
+        if ($side && !array_intersect_key($side, $keep)) {
+            // 查一段時間時留最快的那種搭法的每一班
+            $cmp = appJourneySortCmp()[$window ? 'duration' : ($back ? 'late' : 'arrival')];
+            $best = array_values($side);
+            usort($best, function ($a, $b) use ($cmp) { return !empty($a['Limited']) <=> !empty($b['Limited']) ?: $cmp($a, $b); });
+            $keep += array_filter($side, function ($j) use ($best) { return $j['route'] === $best[0]['route']; });
+        }
+    }
+    return array_values($keep);
+}
+
+// ================================================================
+// 指定路由
+
+/**
+ * 只搭這條路由（可以有公車）在時段裡的每一班。從時刻條件那一頭開始，一部分一部分接過去：連續的鐵路段一起查（journeys 的 routes），公車段照班表。
+ * 起訖是座標、或和路由寫的不是同一支站牌時，路由的頭尾一定要寫得出來（STOP、StationUID 或 GEO 開頭的步行段）
+ */
+function appTripsFixed($code, array $from, array $to, array $at, array $q, array $env)
+{
+    try {
+        $r = appRouteParse($code);
+        foreach ([[$r['Legs'][0]['From'], $from], [end($r['Legs'])['To'], $to]] as $x) {
+            if (!appTripsAtEnd($x[0], $x[1])) {
+                throw new InvalidArgumentException('路由的起訖要與 from、to 相同');
+            }
+        }
+        $parts = appTripsFixedParts($r, $env);
+    } catch (InvalidArgumentException $e) {
+        appFail(40023, ['detail' => $e->getMessage()], ['route' => $code]);
+    }
+    foreach ($parts as $p) {
+        if ($p['kind'] === 'bus' ? !$q['bus'] : ($p['kind'] === 'rail' && !$q['rail'])) {
+            appFail(40023, ['detail' => '路由裡有沒有選用的交通工具'], ['route' => $code]);
+        }
+        $conf = $p['kind'] === 'rail' ? appRouteExtraConflicts($p['route'], $q['extra']) : [];
+        if ($conf) {
+            appFail(40023, ['detail' => implode('；', $conf)], ['route' => $code]);
+        }
+    }
+    $back = $at['by'] === 'arr';
+    $out = [];
+    $t = $at['minute'];
+    while (count($out) < $q['limit'] && ($back ? $t >= $at['end'] : $t <= $at['end'])) {
+        $j = appTripsFixedAt($parts, $t, $back, $from, $to, $q, $env);
+        if ($j === null || ($back ? $j['ArrivalMinute'] < $at['end'] : $j['DepartureMinute'] > $at['end'])) {
+            break;
+        }
+        $out[] = $j;
+        $t = $back ? min($t - 1, $j['ArrivalMinute'] - 1) : max($t + 1, $j['DepartureMinute'] + 1);
+    }
+    return $out;
+}
+
+/** 路由的頭（尾）是不是這次查詢的起點（終點）：同一個代碼、別名站（臺北-環島），或這一端可以用的站牌（一出發就上車，沒有步行段） */
+function appTripsAtEnd($code, array $end)
+{
+    $alias = appNoTransferStations();
+    if ($code === $end['code'] || ($alias[$code] ?? null) === $end['code'] || ($alias[$end['code']] ?? null) === $code) {
+        return true;
+    }
+    $e = appTripsEndCode($code);
+    if ($e !== null && $e['type'] === 'geo') {
+        return appTripsGeoCode([$e['lat'], $e['lon']]) === $end['code'];
+    }
+    return $e !== null && $e['type'] === 'stop' && $end['od'] !== null && isset(appBusOdEndpoint($end['od'])['stops'][$e['stop']]);
+}
+
+/** 解析好的路由 → 依序的部分：['kind' => walk, 'minutes']、['kind' => rail, 'route'（appRouteValidate 的結果）]、['kind' => bus, 'ride'（appPlanCatch 用的搭乘段）] */
+function appTripsFixedParts(array $r, array $env)
+{
+    $parts = [];
+    $rail = [];
+    $isRail = function ($uid) use ($env) { return isset($env['stations'][$uid]); };
+    $flush = function () use (&$rail, &$parts) {
+        if ($rail) {
+            $x = ['Stations' => array_merge([$rail[0]['From']], array_column($rail, 'To')), 'Legs' => $rail];
+            $parts[] = ['kind' => 'rail', 'route' => appRouteValidate($x, appDb(), appModel())];
+            $rail = [];
+        }
+    };
+    foreach ($r['Legs'] as $l) {
+        if (($l['Mode'] ?? '') === 'bus') {
+            $flush();
+            $parts[] = ['kind' => 'bus', 'journey' => appTripsFixedBus($l, $env['until'] ?? null)];
+        } elseif ($l['Type'] === 'walk' && !($isRail($l['From']) && $isRail($l['To']))) {
+            $flush();
+            // 兩支站牌之間沒寫分鐘的是同名的對向站牌：和一般查詢一樣不算步行，路由字串由 appTripsRoute 照樣補上
+            if (isset($l['Minutes']) || strpos($l['From'], 'STOP-') !== 0 || strpos($l['To'], 'STOP-') !== 0) {
+                $parts[] = ['kind' => 'walk', 'minutes' => $l['Minutes'] ?? 1];
+            }
+        } else {
+            $rail[] = $l;
+        }
+    }
+    $flush();
+    return $parts;
+}
+
+/** 路由字串的公車段 → public_bus_od/plan 格式的方案（只有這一段），票價一起查好。$until：最晚算到什麼時候（appTick） */
+function appTripsFixedBus(array $l, $until = null)
+{
+    $uid = function ($code) {
+        $e = appTripsEndCode($code);
+        if ($e === null || $e['type'] !== 'stop') {
+            throw new InvalidArgumentException('「' . $code . '」：公車段的兩端要是站牌 STOP-<StopUID>');
+        }
+        return $e['stop'];
+    };
+    $a = $uid($l['From']);
+    $b = $uid($l['To']);
+    $plan = appBusOdPlan(appBusOdEndpoint(['kind' => 'stop', 'stops' => [$a]]), appBusOdEndpoint(['kind' => 'stop', 'stops' => [$b]]), 1, $until, true);
+    $best = null;
+    foreach ($plan['Journeys'] as $j) {
+        if ($j['Kind'] !== 'direct') {
+            continue;
+        }
+        foreach ($j['Legs'] as $i => $x) {
+            if ($x['Type'] === 'ride' && $x['RouteUID'] === $l['RouteUID'] && ($l['SubRouteUID'] === null || ($x['SubRouteUID'] === $l['SubRouteUID'] && $x['Direction'] === $l['Direction'] && $x['Variant'] === $l['Variant']))) {
+                $x['FareSegment'] = 0;
+                $seg = $j['Fare']['Segments'][0];
+                $seg['Legs'] = [0];
+                $exact = $x['From']['StopUID'] === $a && $x['To']['StopUID'] === $b;
+                if ($best === null || ($exact && !$best[0])) {
+                    $best = [$exact, ['Kind' => 'direct', 'Tags' => [], 'EstMinutes' => $x['EstMinutes'], 'Transfers' => 0, 'Limited' => $j['Limited'], 'Legs' => [$x],
+                                      'Fare' => ['Total' => $seg['Price'], 'TotalVaries' => $seg['Prices'] !== null, 'Segments' => [$seg]]]];
+                }
+            }
+        }
+    }
+    if ($best === null) {
+        throw new InvalidArgumentException('公車 ' . $l['RouteUID'] . ' 從 ' . $a . ' 到不了 ' . $b);
+    }
+    return $best[1];
+}
+
+/** 這條路由在 $t 以後（$back：以前到）最近的一班；接不起來回 null */
+function appTripsFixedAt(array $parts, $t, $back, array $from, array $to, array $q, array $env)
+{
+    $done = [];
+    $limited = false;
+    $week = null;
+    $known = true;
+    $hasBus = false;
+    foreach ($back ? array_reverse($parts) : $parts as $p) {
+        if ($p['kind'] === 'walk') {
+            $t += ($back ? -1 : 1) * $p['minutes'];
+            $done[] = ['Legs' => [['Type' => 'walk', 'From' => null, 'To' => null, 'Minutes' => $p['minutes'], 'Meters' => null, 'Source' => 'route', 'Videos' => []]], 'Fare' => null];
+        } elseif ($p['kind'] === 'bus') {
+            $hit = appPlanCatch($p['journey'], $t, $back, false, $env);
+            if ($hit === null) {
+                return null;
+            }
+            $done[] = appTripsBusPart($hit[0], $hit[3]);
+            $t = $back ? $hit[3][0][0] : end($hit[3])[1];
+            $limited = $limited || $p['journey']['Limited'];
+            $known = $known && $hit[2];
+            $hasBus = true;
+        } else {
+            $st = $p['route']['Stations'];
+            $span = appTimeWindowSpan() ?? (APP_SERVICE_DAY_END - APP_SERVICE_DAY_START);
+            list($data, , $axis) = appTripsWindow($st[0], end($st), $q['week'], $back ? $t - $span : $t, $back ? $t : $t + $span, ['limit' => APP_JOURNEYS_LIMIT_MAX, 'sort' => $back ? 'late' : 'arrival'] + $q,
+                                                  $env['until'], [['route' => appRouteFormat($p['route']), 'legs' => $p['route']['Legs']]]);
+            if (!$data['journeys']) {
+                return null;
+            }
+            $j = $data['journeys'][0];
+            $j = $axis ? appJourneyShift($j, $axis * 1440) : $j;
+            $done[] = $j;
+            $week = $j['Week'] ?? $week;
+            $t = $back ? $j['DepartureMinute'] : $j['ArrivalMinute'];
+        }
+    }
+    $done = $back ? array_reverse($done) : $done;
+    if (!array_filter($done, function ($p) { return in_array('ride', array_column($p['Legs'], 'Type'), true); })) {
+        return null;
+    }
+    return appTripsJoin($done, $from, $to, !$hasBus && $from['station'] && $to['station'] ? 'rail' : ($hasBus && $week === null ? 'bus' : 'mixed'),
+                        ['Week' => $week, 'Limited' => $limited, 'Uncertain' => $hasBus ? [$known ? 'busEstimate' : 'bus'] : []]);
+}

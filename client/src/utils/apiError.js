@@ -9,7 +9,7 @@ import { i18n } from '@/i18n'
  */
 const WHAT = { 車站: 'station', 路線: 'line' }
 /** 有次數、同時數限制的功能（42904、42905 的 feature）要翻譯的 */
-const FEATURES = ['plan']
+const FEATURES = ['plan', 'trips']
 
 export function apiErrorText(e) {
   const g = i18n.global

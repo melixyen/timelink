@@ -704,18 +704,21 @@ function appLineJunctions(array $m, $lu)
 // 在北邊（北北基）或南邊（高雄）的生活圈轉乘。純區間車接區間車（例如區間車接力）、捷運之間的轉乘不受限制。
 // 生活圈車站表裡沒有的車站不檢查。指定路由（journeys 的 routes、route_trains）不套用
 
-/** 生活圈車站表：['of' => StationUID → 生活圈, 'adj' => 生活圈 → [相鄰 => true], 'east' => [東部 => true], 'gate' => [轉乘生活圈]] */
+/** 生活圈車站表：['of' => StationUID → 生活圈, 'city' => 縣市代碼 → 生活圈, 'adj' => 生活圈 → [相鄰 => true], 'east' => [東部 => true], 'gate' => [轉乘生活圈]] */
 function appRegions()
 {
     static $r = null;
     if ($r === null) {
         $j = json_decode((string) @file_get_contents(TRANSFER_DATA_DIR . '/transfer_regions.json'), true);
-        $r = ['of' => [], 'adj' => [], 'east' => [], 'gate' => [], 'hsrCheck' => [], 'hubs' => [], 'trunks' => [], 'junctions' => [], 'junctionAt' => []];
+        $r = ['of' => [], 'city' => [], 'adj' => [], 'east' => [], 'gate' => [], 'hsrCheck' => [], 'hubs' => [], 'trunks' => [], 'junctions' => [], 'junctionAt' => []];
         if (is_array($j)) {
             foreach ($j['Regions'] ?? [] as $k => $list) {
                 foreach ($list as $u) {
                     $r['of'][$u] = $k;
                 }
+            }
+            foreach ($j['Cities'] ?? [] as $k => $list) {
+                $r['city'] += array_fill_keys($list, $k);
             }
             foreach ($j['Adjacent'] ?? [] as $k => $list) {
                 $r['adj'][$k] = array_fill_keys($list, true);
@@ -738,6 +741,15 @@ function appRegions()
         }
     }
     return $r;
+}
+
+/** 兩個縣市代碼的生活圈是不是不同而且不相鄰（中間至少隔一個生活圈）；離島和表裡沒有的當成不是 */
+function appCitiesApart($a, $b)
+{
+    $R = appRegions();
+    $a = $R['city'][$a ?? ''] ?? null;
+    $b = $R['city'][$b ?? ''] ?? null;
+    return $a !== null && $b !== null && $a !== $b && !isset($R['adj'][$a][$b]);
 }
 
 /** 起訖站要不要套用幹線規則：套用時回傳允許高鐵／對號轉乘的生活圈 [生活圈 => true]，不套用（同一或相鄰生活圈、表裡沒有）回 null */

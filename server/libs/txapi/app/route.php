@@ -7,12 +7,17 @@
  *   連接＝搭車  路線代碼，可再接車種等級  TRA-WL、TRA-WL.local、TRA-WL.express
  *              鐵路（臺鐵、高鐵）用業者代碼＝系統直達段，不分路線查站到站直達  TRA、TRA.local、THSR.express
  *   連接＝步行  walk 或 walk-<分鐘>        walk-6＝兩站間步行 6 分；只寫 walk 用轉乘群組的分鐘
+ *   連接＝公車  CITY-<RouteUID>（市區公車）、INTERCITY-<RouteUID>（公路客運）：這條路線的任何一條子路線
+ *              後面再接 sub-<SubRouteUID>-<去回程>[-<變體>]＝指定子路線，和 TRA.local 是同一種寫法（路線.等級 → 路線.子路線）
+ *              公車的站牌寫 STOP-<StopUID>；起訖還可以是站位 BUS-<縣市>-<StationID>、座標 GEO-<緯度>-<經度>（乘以十萬的整數）
+ *              含公車的路由由 app_trip/trips（trips.php）查，appRouteValidate 只驗證鐵路
  *
- * 關鍵字（walk、local、express）要整個元素完全命中（名稱在第一個 - 之前，- 之後是參數）才算；其他一律當車站或路線代碼。
+ * 關鍵字（walk、local、express、sub）要整個元素完全命中（名稱在第一個 - 之前，- 之後是參數）才算；其他一律當車站或路線代碼。
  * 代碼都是大寫系統代碼開頭（TRA-、TRTC-…），不會跟關鍵字衝突。
  *
  *   基隆→東湖  TRA-0900.TRA-WL.TRA-1000.walk.TRTC-BL12.TRTC-BL.TRTC-BL15.TRTC-BR.TRTC-BR22
  *   五堵→臺中  TRA-0950.TRA.local.TRA-1000.TRA.express.TRA-3300
+ *   臺中→日月潭  THSR-1040.walk-3.STOP-THB140001.INTERCITY-THB6670.sub-THB6670A1-0.STOP-THB140002
  */
 
 // APP_ROUTE_MAX_LEGS、APP_ROUTE_WALK_MAX：設定項目（libs/config.json）
@@ -37,11 +42,23 @@ function appLineInfo()
 function appRouteKeyword($tok)
 {
     $parts = explode('-', $tok);
-    return in_array($parts[0], ['walk', 'local', 'express'], true) ? [$parts[0], array_slice($parts, 1)] : null;
+    return in_array($parts[0], ['walk', 'local', 'express', 'sub'], true) ? [$parts[0], array_slice($parts, 1)] : null;
+}
+
+/** 公車的連接代碼（CITY-…、INTERCITY-…）→ RouteUID；不是公車回 null */
+function appRouteBusLine($tok)
+{
+    return preg_match('/^(?:CITY|INTERCITY)-([A-Z]{3}[A-Za-z0-9]+)$/', (string) $tok, $m) ? $m[1] : null;
+}
+
+/** 路由裡有沒有公車段 */
+function appRouteHasBus(array $r)
+{
+    return in_array('bus', array_column($r['Legs'], 'Mode'), true);
 }
 
 /**
- * 只看語法解析路由代碼（不查資料）。回傳 ['Stations' => [...], 'Legs' => [['Type' => 'ride', 'From', 'To', 'LineUID', 'Class'], ['Type' => 'walk', 'From', 'To', 'Minutes', 'MinutesGiven'], ...]]。
+ * 只看語法解析路由代碼（不查資料）。公車段多 Mode＝'bus'、RouteUID、SubRouteUID、Direction、Variant（沒有指定子路線時是 null）。回傳 ['Stations' => [...], 'Legs' => [['Type' => 'ride', 'From', 'To', 'LineUID', 'Class'], ['Type' => 'walk', 'From', 'To', 'Minutes', 'MinutesGiven'], ...]]。
  * 語法錯誤丟 InvalidArgumentException（訊息可直接顯示）
  */
 function appRouteParse($code)
@@ -100,11 +117,23 @@ function appRouteParse($code)
                 if ($kw2[1]) {
                     throw new InvalidArgumentException('「' . $toks[$i] . '」：' . $kw2[0] . ' 不接參數');
                 }
+                if (appRouteBusLine($line) !== null) {
+                    throw new InvalidArgumentException('「' . $toks[$i] . '」只用在鐵路，公車接子路線 sub-…');
+                }
                 $class = $kw2[0];
                 $i++;
             }
+            $bus = appRouteBusLine($line);
+            $sub = null;
+            if ($bus !== null && $kw2 !== null && $kw2[0] === 'sub') {
+                if (!preg_match('/^sub-([A-Za-z0-9]+)-(\d)(?:-(\d+))?$/', $toks[$i], $sub)) {
+                    throw new InvalidArgumentException('「' . $toks[$i] . '」：子路線的寫法是 sub-<SubRouteUID>-<去回程>，例如 sub-THB6670A1-0');
+                }
+                $i++;
+            }
             $to = $station($i++);
-            $legs[] = ['Type' => 'ride', 'From' => $from, 'To' => $to, 'LineUID' => $line, 'Class' => $class];
+            $legs[] = ['Type' => 'ride', 'From' => $from, 'To' => $to, 'LineUID' => $line, 'Class' => $class]
+                + ($bus === null ? [] : ['Mode' => 'bus', 'RouteUID' => $bus, 'SubRouteUID' => $sub[1] ?? null, 'Direction' => $sub ? (int) $sub[2] : null, 'Variant' => $sub ? (int) ($sub[3] ?? 0) : null]);
         }
         $stations[] = $to;
         if (count($legs) > APP_ROUTE_MAX_LEGS) {
@@ -123,6 +152,9 @@ function appRouteParse($code)
  */
 function appRouteValidate(array $r, SqliteDao $db, array $m)
 {
+    if (appRouteHasBus($r)) {
+        throw new InvalidArgumentException('含公車的路由要用 app_trip/trips 查');
+    }
     $lines = appLineInfo();
     $lineKey = [];
     foreach (array_keys($lines) as $lu) {
@@ -205,6 +237,9 @@ function appRouteFormat(array $r)
             $out[] = $leg['LineUID'];
             if ($leg['Class'] !== null) {
                 $out[] = $leg['Class'];
+            }
+            if (isset($leg['SubRouteUID'])) {
+                $out[] = 'sub-' . $leg['SubRouteUID'] . '-' . $leg['Direction'] . (empty($leg['Variant']) ? '' : '-' . $leg['Variant']);
             }
         }
         $out[] = $leg['To'];

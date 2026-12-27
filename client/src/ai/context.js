@@ -50,7 +50,7 @@ export function contextText(message, state, history, { now = new Date(), hasBus 
     const r = (Array.isArray(list) ? list : []).filter((x) => typeof x === 'string').slice(0, ROWS_MAX)
     if (r.length) out.push(`${title}：\n${r.map((x) => `- ${cleanText(x, ROW_TEXT_MAX)}`).join('\n')}`)
   }
-  rows(state.results, '目前畫面上的軌道查詢結果（問哪一班最快、最便宜時依這裡回答）')
+  rows(state.results, '目前畫面上的查詢結果（問哪一班最快、最便宜時依這裡回答）')
   rows(state.plans, '聊天室裡剛列給用戶的方案卡片（問這些方案時依這裡回答）')
   const past = historyMax > 0 ? history.slice(-historyMax) : []
   const talk = past.map((h) => [h?.role, cleanText(h?.text, HISTORY_TEXT_MAX)]).filter(([, x]) => x !== '').map(([role, x]) => (role === 'user' ? '用戶：' : '助理：') + x)
