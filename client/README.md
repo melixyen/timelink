@@ -152,7 +152,7 @@ cp .env .env.local   # 本機想覆蓋時另存 .env.local（.env.local 不進�
 | 參數 | 旅程 | 軌道運輸（預設值） | 公車客運的起訖 | 說明 |
 | --- | --- | --- | --- | --- |
 | `uses` | 跟著「搭乘」的開關 | 只有鐵路 | 只有公車 | 找哪幾種站，也決定哪些代碼算選定。只找公車時候選全部列出來 |
-| `ways` | 車站、地圖、目前位置 | 只有車站 | 路線站牌、地圖、目前位置 | 欄位下面的按鈕：`stations`、`routes`、`map`、`here`，按了由頁面 `provide('browseStations')` 打開視窗 |
+| `ways` | 車站、地圖、目前位置 | 只有車站 | 站牌、地圖、目前位置 | 欄位下面的按鈕：`stations`（只找公車時寫「站牌」）、`map`、`here`，按了由頁面 `provide('browseStations')` 打開視窗 |
 | `fuzzy` | 開放 | 不開放 | 不開放 | 模糊比對：沒有選定、只打字也能查 |
 | `codes` | `tripCodes` | `tripCodes` | `odCodes` | 代碼的寫法：`utils/tripEnd.js` 的 `BUS-…`、`GEO-…`，或 `utils/busOd.js` 的 `s:…`、`p:…`、`g:…` |
 | `names` | 不給 | 不給 | `useBusOd` 的 `nameOf` | 選定的地方叫什麼。沒有給時用選的時候記下的文字 |
@@ -173,15 +173,24 @@ cp .env .env.local   # 本機想覆蓋時另存 .env.local（.env.local 不進�
   所在縣市在搜尋、附近站牌與 `app_trip/trips` 的回應裡（`stores/bus.js` 的 `cityOf`），還不知道時只寫「站牌」
 - 目前位置：這次打開網頁後按的才寫「目前位置」，重新打開、最近查詢裡寫「選定的位置」；下方細條寫站牌範圍，不寫經緯度
 
-## 選站視窗（旅程、軌道運輸共用）
+## 選站視窗（旅程、軌道運輸、公車客運共用）
 
-起訖的車站都在同一個視窗裡挑（`components/StationPicker.vue`），有兩種挑法：路線清單（`StationList`）與路網圖（`RailwayMap`）。
-寬度不到 1024 用分頁切換、記住上次用的（localStorage `timelink.stationPicker`），以上兩邊並排。
+起訖的車站和公車站牌都在同一個視窗裡挑（`components/StationPicker.vue`）：先選一條路線，再從它的站裡點一個；鐵路還可以在路網圖上點。有哪幾項由 `uses` 決定：
+
+| 從哪裡打開 | 寬度不到 1024 | 1024 以上 |
+| --- | --- | --- |
+| 旅程，鐵路和公車都找 | 三個分頁自己一排：路線清單、路網圖、公車站牌 | 左欄上面切換軌道運輸、公車站牌 |
+| 旅程只找鐵路、軌道運輸 | 標題旁兩個分頁：路線清單、路網圖 | 兩邊並排，沒有切換 |
+| 旅程只找公車、公車客運的起訖 | 沒有分頁 | 沒有切換 |
+
+選的是車站就打開鐵路，選的是站牌就打開公車，都沒有時是上次用的（localStorage `timelink.stationPicker`＝鐵路的分頁，`timelink.stationPicker.kind`＝鐵路或公車）。
+
+**鐵路**：路線清單（`StationList`）與路網圖（`RailwayMap`）。
 兩邊連動：清單選了路線，圖移到那條線；圖上點了車站，清單換到那條線、停在那一站。清單點一下就選好，圖上點了要再按確定。
 
-- 視窗由 `EndPicker` 帶著，放在 `SearchView`、起訖共用，`EndPair` 用 `inject('browseStations')` 打開。
+- 旅程、軌道運輸的視窗由 `EndPicker` 帶著，放在 `SearchView`、起訖共用，`EndPair` 用 `inject('browseStations')` 打開；公車客運的由 `BusOdForm` 帶著。
   不放在表單裡：平板轉向時表單會換位置重建，視窗不能跟著關掉。
-  選好的車站怎麼寫進表單、有沒有街道地圖，由各頁在 `composables/useSearchPage.js` 的 `setEnd`、`mapPicker` 決定；查詢與找站各頁照舊
+  選好的車站怎麼寫進表單、有沒有街道地圖、找哪幾種站，由各頁在 `composables/useSearchPage.js` 的 `setEnd`、`mapPicker`、`uses` 決定；查詢與找站各頁照舊
 - 路網圖是整個台灣一張圖，可以一路捲下去；圖由 `public/canvasTaiwanRailwayMap` 畫，只畫看得到的地方。
   圖的下面一排是六個生活圈，點一下就跳過去，標著的是現在看到的那一個：離畫面正中間越近的車站算越多，加起來最多的那一個。
   按過的生活圈在畫面裡還看得到就一直標它（寬螢幕同時看得到東西兩岸）
@@ -200,6 +209,13 @@ cp .env .env.local   # 本機想覆蓋時另存 .env.local（.env.local 不進�
 
 `public_station/list` 的 `Lines` 欄位即為線→站的反向索引（545 站中 14 站同時屬於多條路線，
 例如八堵同時屬於西部幹線與東部幹線），因此路線篩選本身不需要任何額外 API。
+
+**公車站牌**：找路線（`components/bus/BusRouteList.vue`）與那條路線的站牌（`components/bus/BusRouteStops.vue`）。
+
+- 打路線編號列出符合的路線，還沒打字時列收藏與最近看過的。手機選了路線就換成它的站牌，搜尋框改成篩選站名，「← 全部路線」回去；電腦左邊路線、右邊兩個方向的站牌並排
+- 方向、子路線的分法和路線頁共用（`utils/busDirs.js`）。這個方向的最後一站不能當起點、第一站不能當終點，國道客運只能下車、只能上車的站也一樣，變淡、點不了（`utils/busBoardPick.js`）
+- 選了一支站牌，同一個地方的同名站牌全部算進去，和打字選的一樣（`utils/busOd.js` 的 `placeOfStop`：用站名再搜尋一次）；查詢不限定是這條路線
+- 選的路線與站牌記在 `stores/bus.js`（`notePick`）：再打開時停在那一站，選另一端時接著看同一條路線
 
 ## 地圖（路線地圖、站牌位置、地圖選站、旅程選點共用）
 
@@ -348,9 +364,9 @@ client/
 │  ├─ components/
 │  │  ├─ ai/               AssistantDock（可拖動的圓球與視窗）、AssistantChat（對話）、useDrag
 │  │  ├─ HomeHero.vue      首頁主視覺（標題、支援的營運單位、發車看板時鐘、說明連結）
-│  │  ├─ EndPair.vue       起訖兩塊站牌與對調鈕（旅程、軌道運輸共用）；一塊是 EndField.vue，候選與地圖的記號是 StationMark.vue
+│  │  ├─ EndPair.vue       起訖兩塊站牌與對調鈕（旅程、軌道運輸、公車客運共用）；一塊是 EndField.vue，候選與地圖的記號是 StationMark.vue
 │  │  ├─ EndPicker.vue     選起訖的視窗（旅程、軌道運輸共用）：車站（StationPicker）與街道地圖
-│  │  ├─ StationPicker.vue 選車站的視窗：路線清單（StationList.vue）與路網圖（RailwayMap.vue）
+│  │  ├─ StationPicker.vue 選車站的視窗：路線清單（StationList.vue）、路網圖（RailwayMap.vue）、公車站牌（bus/BusRouteList.vue、bus/BusRouteStops.vue）；分頁是 SegTabs.vue
 │  │  ├─ map/              街道地圖（全站共用，見「地圖」）：MapWindow（整頁視窗）、MapView（地圖本身）、MapFallback（載不出來時的連結清單）
 │  │  ├─ JourneyCard.vue   組合結果卡片（區段／時刻／車站／資訊／路線；票價合計與每張票的票價）
 │  │  ├─ ResultOverview.vue 結果總覽：頁籤切換路由圖表／路徑清單，底下共用快速排序
@@ -424,7 +440,7 @@ client/
     只存在這台裝置的 localStorage，路線與站位分開存，每筆存名稱與起訖或站牌數；收藏每種最多 20、最近看過每種最多 8）；
     路線頁、站牌頁標題列右邊的星號切換收藏，打開就記入最近看過；找不到（資料更新後消失）時在訊息旁提供移除
   - `#/bus?m=od&from=<端點>&to=<端點>` 起訖分頁（第三個分頁，`BusOdForm.vue`）：起點、終點用共用的欄位（見「起訖欄位」），選法可以混用：
-    直接打站名、路線站牌（搜路線 → 路線頁選站模式 `odpick=from|to`，點站記到 `bus.odPick` 後回上一頁）、
+    直接打站名、站牌（見「選站視窗」）、
     地圖（`BusNearbyMap` 的 `pick` 模式，網址 `map=od&side=&lat=&lng=&r=`，半徑 200／300／500 公尺，用整個範圍或只用一個站位），另有「目前位置」（300 公尺）。
     端點寫法 `s:<Scope>:<StationID>`（併起來的可以有好幾個，逗號分隔）、`p:<StopUID>`、`g:<lat>,<lon>,<r>`（`utils/busOd.js`），狀態在 `composables/useBusOd.js`。
     和旅程、軌道運輸一樣按「尋找」才查，網址的 `from`、`to` 是查的那一組；改了欄位還沒按時，結果與網址都不變。直接打開帶兩端的網址會馬上查；選到一半的欄位記在 store，去別頁再回來還在
@@ -443,7 +459,7 @@ client/
     本站時刻依站間時間推算，算不出的班次與班距時段只列在起站發車（`utils/busTimetable.js` `hasStopTimesAt`、`atStopTable`）
     選上車站（選用的附加功能，查法仍以輸入路線編號為主）：站牌清單上方小按鈕，打開面板用目前位置找這個方向最近的站（超過 1 公里註明距離）
     或站名篩選（`utils/busBoardPick.js`），選好寫進 `hl`（replace）；`hl` 在這組站序上時改顯示「上車：站名 ✕」。終點站、只下車的站不能選
-    `to`（起訖查詢點進來的下車站）：標「下車」，`hl` 到 `to` 之間的站加底色；`odpick=from|to`：起訖查詢的選站模式，上方提示列、點站不進站牌頁
+    `to`（起訖查詢點進來的下車站）：標「下車」，`hl` 到 `to` 之間的站加底色
   - `#/bus/stop/<StopUID>[?r=<RouteUID>]` 站牌頁：`public_bus_stop/station` 以範圍＋StationID 合併站牌，經過路線去重、依地理序＋路線名排序，`r` 標出剛才的路線；
     頁尾列同範圍同名但不同站位的站牌（不自動合併）；站牌實體縣市（City）和所屬機關不同時兩個都標
   - 兩種地圖開著時網址帶 `map=`（路線地圖 `map=1`、`mapAll=1`；地圖選站 `map=near&lat=&lng=&r=`，點與半徑用 replace 更新）：

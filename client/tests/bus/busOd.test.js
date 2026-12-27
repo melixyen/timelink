@@ -4,7 +4,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  formatOdEnd, mergeStops, odChartBlocks, odCodes, odFareTotal, odKey, odLegFare, odLegRoute, odParams, odRouteText, odServiceText, parseOdEnd, sortOdJourneys, stopSpec,
+  formatOdEnd, mergeStops, odChartBlocks, odCodes, odFareTotal, odKey, odLegFare, odLegRoute, odParams, odRouteText, odServiceText, parseOdEnd, placeOfStop, sortOdJourneys, stopSpec,
 } from '../../src/utils/busOd.js'
 
 test('端點字串：站位、站牌、座標來回轉換', () => {
@@ -110,4 +110,13 @@ test('起訖欄位用的代碼：站牌（併起來的全部寫進去）、只�
   for (const spec of ['s:NWT:60077', 's:TPE:1793,NWT:50041', 'p:TTT77', 'g:25.01430,121.46380,300']) assert.ok(odCodes.parse(spec), spec)
   // 旅程的代碼在公車客運不算選定
   for (const code of ['TRA-1000', 'BUS-TPE-1793', 'STOP-TPE1', 'GEO-2501430-12146380', '板橋']) assert.equal(odCodes.parse(code), null, code)
+})
+
+test('placeOfStop：路線上的一支站牌 → 同一個地方的同名站牌全部算進去，自己排第一個；搜尋結果沒有它時只有這一支', () => {
+  const g = (Scope, StationID, stop, Lat, Zh_tw = '捷運西門站') => ({ Scope, StationID, StopUIDs: [stop], StationName: { Zh_tw }, Position: { Lat, Lon: 121.5 } })
+  const groups = [g('TPE', '1793', 'TPE1', 25.042), g('NWT', '50041', 'NWT1', 25.044), g('TPE', '9', 'TPE9', 25.2), g('THB', '5', 'THB1', 25.042)]
+  assert.equal(stopSpec(placeOfStop(groups, { StopUID: 'NWT1', StationID: '50041' })), 's:NWT:50041,TPE:1793')
+  assert.equal(stopSpec(placeOfStop(groups, { StopUID: 'TPE9', StationID: '9' })), 's:TPE:9')
+  assert.equal(stopSpec(placeOfStop(groups, { StopUID: 'TPE7', StationID: '7' })), 's:TPE:7')
+  assert.equal(stopSpec(placeOfStop(undefined, { StopUID: 'TPE7', StationID: '' })), 'p:TPE7')
 })

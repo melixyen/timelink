@@ -25,8 +25,9 @@ commit、推到哪個分支、合併，都要 Melix 在對話裡明說；推送�
 - **線上＝`dev`**：軌道運輸、公車客運、AI 助理與「完整動線」頁都已上線（2026-12-27 用公開的 API 說明核對過）
 - **`home_trip` 分支**：首頁改成「旅程」（鐵路和公車一起找），還沒合併到 `dev`、還沒佈署。和 `dev` 的主要差別：
   - 首頁 `/`（也是 `/trip`）是旅程：`client/src/views/TripView.vue`、`client/src/stores/tripSearch.js`，後端 `server/libs/txapi/app/trips.php`（`app_trip/trips`）。舊的「完整動線」頁已退場，網址不轉換
-  - 旅程、軌道運輸、公車起訖共用起訖欄位 `EndField.vue`、選站視窗 `StationPicker.vue`、路網圖與地圖元件（地圖供應商可以抽換，做法見 `client/README.md`）
+  - 旅程、軌道運輸、公車起訖共用起訖欄位 `EndField.vue`、選站視窗 `StationPicker.vue`（車站和公車站牌）、路網圖與地圖元件（地圖供應商可以抽換，做法見 `client/README.md`）
   - 助理問起訖一律列小卡，點了開旅程。同名地點依兩端的生活圈、距離和縣市可能性挑（`server/libs/txapi/app/place.php`）
+  - 公車的上下車限制只看國道客運，市區公車與一般公路客運每一站都可以上下車（TDX 臺北、新北的標記不可信）。公車資料庫的結構版本加了 1，佈署後第一次查詢會自動重建
   - 鐵路、公車都要找時兩邊各至少列一個方案。主要車站找站牌的範圍可以一站一站設定（`transfer_settings.json` 的 `BusStops`），國道客運跨生活圈的估計車程乘以 `APP_BUS_OD_FREEWAY_PERCENT`
 - 下一輪先做介面（[TODO.md](TODO.md) 第一節）
 - 規則與做法寫在各個 SKILL：找路與旅程在 `rail-transfer`、`ai-assistant`，公車在 `bus-data`，畫面在 `client/README.md`

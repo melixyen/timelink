@@ -75,15 +75,15 @@ test('查過以後改欄位：結果與網址還是查的那一組，對調後�
   assert.ok(x.od.data.value)
 })
 
-test('開關地圖、進出路線頁：選到一半的欄位留著；路線頁點好的站填進欄位但不查', async () => {
+test('開關地圖、進出路線頁：選到一半的欄位留著，也不查', async () => {
   const x = await open(`/bus?m=od&from=${A}&to=${B}`)
   await x.router.push({ path: '/bus', query: { m: 'od', from: A, to: B, map: 'od', side: 'to' } })
   x.od.setEnd('to', C, NAMES[C])
   x.router.back()
   await x.settle()
   assert.deepEqual(x.form(), [A, C])
-  await x.router.push('/bus/route/TPE10307?odpick=from')
-  x.bus.odPick = { side: 'from', spec: B, label: NAMES[B] }
+  x.od.setEnd('from', B, NAMES[B])
+  await x.router.push('/bus/route/TPE10307')
   x.router.back()
   await x.settle()
   assert.deepEqual(x.form(), [B, C])

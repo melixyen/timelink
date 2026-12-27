@@ -38,7 +38,6 @@ const APP_BUS_OD_DWELL_MIN = 0.5;     // 每站停靠（分）
 const APP_BUS_OD_WALK_MPM = 75;       // 步行（公尺／分）
 const APP_BUS_OD_SPEED_INTERCITY = 600;   // 公路客運（公尺／分）
 const APP_BUS_OD_SPEED_CITY = 250;        // 其他（公尺／分）
-const APP_BUS_TYPE_FREEWAY = 13;          // BusRouteType：國道客運（12 是一般公路客運）
 const APP_BUS_OD_LIMITED_MIN = 240;   // 營運時段短於這麼多分鐘標 Limited
 const APP_BUS_OD_RAIL_HINT_MIN = 120; // 最快的估計時間達這麼多分鐘時建議改搭軌道（兩端 1.5 km 內要各有軌道車站）
 const APP_BUS_OD_ALT_MAX = 8;         // 每段最多列幾條並列路線
@@ -309,7 +308,7 @@ function appBusOdMinutes(array $route, $cum, $n, array $from, array $to)
 {
     $min = $cum / appBusOdSpeed($route['scope'] ?? '') + APP_BUS_OD_DWELL_MIN * $n;
     // 跨過整個生活圈的國道客運，大半在高速公路上
-    $freeway = (int) ($route['route_type'] ?? 0) === APP_BUS_TYPE_FREEWAY && appCitiesApart($from['city'] ?? null, $to['city'] ?? null);
+    $freeway = (int) ($route['route_type'] ?? 0) === BUS_TYPE_FREEWAY && appCitiesApart($from['city'] ?? null, $to['city'] ?? null);
     return $freeway ? $min * (int) APP_BUS_OD_FREEWAY_PERCENT / 100 : $min;
 }
 

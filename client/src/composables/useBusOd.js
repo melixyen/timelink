@@ -5,7 +5,6 @@
  *   兩端都有就直接查。開關地圖、進出路線頁時網址的起訖沒變，選到一半的欄位留著
  * - 手機第一次按「尋找」多寫一筆瀏覽紀錄（同旅程、軌道運輸）：返回鍵回到填好的表單，下一頁再看到結果；之後改條件都只取代這一筆
  * - 轉乘先列 10 個，「看更多」改 limit=30 再查一次
- * - 路線頁「選站模式」點好的站放在 bus.odPick，回到首頁時接手
  */
 import { computed, reactive, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -180,15 +179,5 @@ export function useBusOd() {
 
   adopt()
   watch(() => [route.query.from, route.query.to, route.params.id, route.query.m], adopt)
-  // 路線頁選站模式點好的站
-  watch(
-    () => [bus.odPick, route.params.id],
-    ([p, id]) => {
-      if (!p || id) return
-      bus.odPick = null
-      setEnd(p.side, p.spec, p.label)
-    },
-    { immediate: true },
-  )
   return { from, to, asked, editing, limit, data, loading, error, ready, run, submit, setEnd, back, fold, more, nameOf, askedName, urlEnd }
 }

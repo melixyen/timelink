@@ -9,7 +9,7 @@
 import TripMapPicker from '@/components/trip/TripMapPicker.vue'
 import TripSearchForm from '@/components/trip/TripSearchForm.vue'
 import { createSaved } from '@/composables/useSavedRoutes'
-import { endName, useTripSearchStore } from '@/stores/tripSearch'
+import { endName, useTripSearchStore, usesOf } from '@/stores/tripSearch'
 import { OD_RADIUS_DEFAULT } from '@/utils/busOd'
 import { hasMap } from '@/maps'
 import { endQuery, isRailEnd, parseEnd, parseUse, useText } from '@/utils/tripEnd'
@@ -31,6 +31,7 @@ export const tripPage = {
     form[side] = code
     form[`${side}Text`] = text
   },
+  uses: usesOf,
   mapPicker: hasMap() ? TripMapPicker : null,
   query: endQuery,
   read(q) {

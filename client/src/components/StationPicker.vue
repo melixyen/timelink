@@ -1,87 +1,178 @@
 <script setup>
 /**
- * 選車站的視窗：依路線挑、在路網圖上點、打字搜尋都在同一個視窗，查詢頁（旅程、軌道運輸）共用，選好的車站要怎麼用由打開它的頁面決定。
- *   手機、平板用上面的分頁切換，記住上次用的那一種（第一次是路線清單）；電腦夠寬，清單在左、路網圖在右
- *   兩邊接著看：清單選了路線，圖就移到那條線；圖上點了車站，清單就換到那條線、停在那一站
- *   清單點一下就選好；圖上點站後再按確定（容易點錯）。搜尋框共用，在路網圖分頁點搜尋結果是把圖移到那一站
+ * 選車站的視窗：先選一條路線，再從它的站裡點一個；鐵路還可以在路網圖上點。查詢頁（旅程、軌道運輸、公車客運的起訖）共用，選好的站要怎麼用由打開它的頁面決定。
+ * 找哪幾種站由 uses 決定：
+ *   鐵路：路線清單、路網圖。手機、平板用分頁切換，記住上次用的那一種（第一次是路線清單）；電腦夠寬，清單在左、路網圖在右
+ *     兩邊接著看：清單選了路線，圖就移到那條線；圖上點了車站，清單就換到那條線、停在那一站
+ *     清單點一下就選好；圖上點站後再按確定（容易點錯）。搜尋框共用，在路網圖分頁點搜尋結果是把圖移到那一站
+ *   公車：公車站牌。打路線編號找路線，選了路線換成它的站牌，這時搜尋框改成篩選站名；電腦左邊路線、右邊兩個方向的站牌
+ *     選了一站，同一個地方的同名站牌全部算進去，和在欄位裡打字選的一樣；再打開時停在上次選的路線和站牌
+ *   兩種都找：手機、平板三個分頁自己一排；電腦在左欄上面切換鐵路、公車。只找公車時沒有分頁
  */
-import { computed, ref, useId, watch } from 'vue'
+import { computed, ref, shallowRef, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import RailwayMap from '@/components/RailwayMap.vue'
+import SegTabs from '@/components/SegTabs.vue'
 import StationList from '@/components/StationList.vue'
-import V3Icon from '@/components/V3Icon.vue'
+import BusRouteList from '@/components/bus/BusRouteList.vue'
+import BusRouteStops from '@/components/bus/BusRouteStops.vue'
+import { busName, useBusStore } from '@/stores/bus'
 import { usePublicStationStore } from '@/stores/publicStation'
+import { placeOfStop } from '@/utils/busOd'
 import { useMediaQuery } from '@/utils/media'
+import { placeCode, tripCodes } from '@/utils/tripEnd'
+import '@/assets/bus.css'
 
 const open = defineModel({ type: Boolean, default: false })
 const props = defineProps({
   title: { type: String, default: '' },
-  /** 目前選定的車站（StationUID），沒有選或選的是公車站牌時是空字串 */
-  selected: { type: String, default: '' },
+  /** { rail, bus }：找哪幾種站 */
+  uses: { type: Object, default: () => ({ rail: true, bus: false }) },
+  /** 選的是起點（from）還是終點（to） */
+  side: { type: String, default: 'from' },
+  /** 目前選定的地方（代碼），沒有選時是空字串 */
+  code: { type: String, default: '' },
+  /** 代碼的寫法，見 EndField */
+  codes: { type: Object, default: () => tripCodes },
 })
-/** 選好的車站；空字串＝清除 */
+/** pick(代碼, 名稱)：選好了，車站不附名稱；空字串＝清除 */
 const emit = defineEmits(['pick'])
 
 const { t } = useI18n()
 const stations = usePublicStationStore()
+const bus = useBusStore()
 const wide = useMediaQuery('(min-width: 1024px)')
 const id = useId()
 
-const TABS = [
+/* ---------- 看哪一種 ---------- */
+const RAIL_TABS = [
   { view: 'line', icon: 'list', key: 'station.byLine' },
   { view: 'net', icon: 'line', key: 'station.map' },
 ]
-/** 上次用的分頁，只存在這台裝置 */
+const BUS_TAB = { view: 'bus', icon: 'bus', key: 'station.byBus' }
+/** 手機、平板全部排成一排；電腦的路線清單和路網圖並排，只切換鐵路、公車 */
+const tabs = computed(() => {
+  const { rail, bus: stop } = props.uses
+  if (!rail) return []
+  if (wide.value) return stop ? [{ view: 'rail', icon: 'line', key: 'nav.search' }, BUS_TAB] : []
+  return stop ? [...RAIL_TABS, BUS_TAB] : RAIL_TABS
+})
+
+/** 上次用的，只存在這台裝置：鐵路的分頁、最後看的是鐵路還是公車 */
 const STORE_KEY = 'timelink.stationPicker'
-function lastView() {
+const KIND_KEY = 'timelink.stationPicker.kind'
+function recall(key) {
   try {
-    return localStorage.getItem(STORE_KEY) === 'net' ? 'net' : 'line'
+    return localStorage.getItem(key)
   } catch {
-    return 'line'
+    return null
   }
 }
-
+function remember(key, v) {
+  try {
+    localStorage.setItem(key, v)
+  } catch {
+    /* localStorage 不可用時只在這次有效 */
+  }
+}
+/** rail｜bus */
+const kind = ref('rail')
+/** 鐵路的分頁：line｜net */
 const view = ref('line')
+const onBus = computed(() => kind.value === 'bus')
+const tab = computed(() => (onBus.value ? 'bus' : wide.value ? 'rail' : view.value))
+
+const end = computed(() => props.codes.parse(props.code))
+/** 目前選定的車站（StationUID），選的不是車站時是空字串 */
+const selected = computed(() => (end.value?.kind === 'rail' ? props.code : ''))
+const selectedStop = computed(() => !!end.value && !selected.value && end.value.kind !== 'geo')
+
+/* ---------- 鐵路 ---------- */
 const keyword = ref('')
 const line = ref('')
 /** 圖上點了、還沒按確定的車站 */
 const tapped = ref('')
 /** 圖要停在哪裡（見 RailwayMap） */
 const focus = ref(null)
-/** 路網圖看到了才載入，之後切來切去都留著 */
+/** 清單、路網圖看到了才載入，之後切來切去都留著 */
+const listReady = ref(false)
 const netReady = ref(false)
 const list = ref(null)
 const net = ref(null)
 
-const current = computed(() => tapped.value || props.selected)
-const showNet = computed(() => wide.value || view.value === 'net')
+const current = computed(() => tapped.value || selected.value)
+const showNet = computed(() => !onBus.value && (wide.value || view.value === 'net'))
 /** 在路網圖分頁搜尋：結果蓋在圖上 */
-const finding = computed(() => !wide.value && view.value === 'net' && !!keyword.value.trim())
-const showList = computed(() => wide.value || view.value === 'line' || finding.value)
+const finding = computed(() => !onBus.value && !wide.value && view.value === 'net' && !!keyword.value.trim())
+const showList = computed(() => !onBus.value && (wide.value || view.value === 'line' || finding.value))
 
 const linesOf = (uid) => stations.stationMap.get(uid)?.Lines || []
 
+/* ---------- 公車 ---------- */
+/** 選了哪條路線 { RouteUID, RouteName, Scope } */
+const busRoute = shallowRef(null)
+const busDir = ref(null)
+/** 標示的站牌（StopUID） */
+const busStop = ref('')
+const routeWord = ref('')
+const stopWord = ref('')
+/** 手機、平板選了路線：換成它的站牌 */
+const inRoute = computed(() => !wide.value && !!busRoute.value)
+
+function chooseRoute(r) {
+  busDir.value = null
+  stopWord.value = ''
+  busRoute.value = { RouteUID: r.RouteUID, RouteName: r.RouteName, Scope: r.Scope }
+}
+let seq = 0
+async function chooseStop(s, dir) {
+  const my = ++seq
+  busStop.value = s.StopUID
+  const name = busName(s.StopName)
+  const q = String(s.StopName?.Zh_tw || '').replace(/\s+/g, '').replace(/臺/g, '台').toLowerCase()
+  const d = await bus.searchStops(q, s.City).catch(() => null)
+  if (my !== seq) return
+  const code = props.codes.stop(placeOfStop(d?.Groups, s))
+  bus.noteCity(placeCode(props.codes.parse(code)), s.City)
+  bus.notePick(code, { route: busRoute.value, dir, stop: s.StopUID })
+  done(code, name)
+}
+
+/* ---------- 打開、選好 ---------- */
 watch(
   open,
   (v) => {
+    seq += 1
     if (!v) return
-    view.value = lastView()
+    const { rail, bus: stop } = props.uses
+    kind.value = !rail || (stop && (selectedStop.value || (!selected.value && recall(KIND_KEY) === 'bus'))) ? 'bus' : 'rail'
+    view.value = recall(STORE_KEY) === 'net' ? 'net' : 'line'
     keyword.value = ''
     tapped.value = ''
-    line.value = linesOf(props.selected)[0] || ''
-    focus.value = { uids: [props.selected].filter(Boolean) }
+    line.value = linesOf(selected.value)[0] || ''
+    focus.value = { uids: [selected.value].filter(Boolean) }
+    listReady.value = showList.value
     netReady.value = showNet.value
+    const was = bus.picks[props.code]
+    const last = was || bus.lastPick
+    routeWord.value = ''
+    stopWord.value = ''
+    busRoute.value = last?.route || null
+    busDir.value = last?.dir ?? null
+    busStop.value = was?.stop || ''
   },
   { immediate: true },
 )
+watch(showList, (v) => v && (listReady.value = true))
 watch(showNet, (v) => v && (netReady.value = true))
 
-function done(uid) {
-  emit('pick', uid)
+function done(code, name) {
+  emit('pick', code, name)
   open.value = false
 }
 function clear() {
   tapped.value = ''
+  busStop.value = ''
   emit('pick', '')
 }
 
@@ -116,21 +207,21 @@ function choose(s) {
 
 /** 切換分頁；搜尋到一半切到路網圖：圖停在第一個結果 */
 function show(v) {
+  kind.value = v === 'bus' ? 'bus' : 'rail'
+  if (props.uses.bus) remember(KIND_KEY, kind.value)
+  if (v !== 'line' && v !== 'net') return
   const hit = v === 'net' && keyword.value.trim() ? list.value?.first() : null
   view.value = v
   if (hit) locate(hit.StationUID)
-  try {
-    localStorage.setItem(STORE_KEY, v)
-  } catch {
-    /* localStorage 不可用時只在這次有效 */
-  }
+  remember(STORE_KEY, v)
 }
-function onKey(e) {
-  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
-  e.preventDefault()
-  show(view.value === 'net' ? 'line' : 'net')
-  e.currentTarget.querySelector(`[data-view="${view.value}"]`)?.focus()
-}
+
+/** 搜尋框共用，字各記各的：車站、公車路線、那條路線的站牌 */
+const word = computed({
+  get: () => (!onBus.value ? keyword : inRoute.value ? stopWord : routeWord).value,
+  set: (v) => ((!onBus.value ? keyword : inRoute.value ? stopWord : routeWord).value = v),
+})
+const wordHint = computed(() => t(!onBus.value ? 'station.search' : inRoute.value ? 'bus.board.filter' : 'bus.od.ph.route'))
 </script>
 
 <template>
@@ -138,43 +229,44 @@ function onKey(e) {
     <template #header>
       <div class="spk__head">
         <b>{{ title }}</b>
-        <div v-if="!wide" class="v3-seg spk__tabs" role="tablist" :aria-label="t('bus.od.method')" @keydown="onKey">
-          <button
-            v-for="x in TABS"
-            :id="`${id}-${x.view}`"
-            :key="x.view"
-            type="button"
-            role="tab"
-            :data-view="x.view"
-            :class="{ 'is-on': view === x.view }"
-            :aria-selected="view === x.view ? 'true' : 'false'"
-            :aria-controls="`${id}-${x.view}-panel`"
-            :tabindex="view === x.view ? 0 : -1"
-            @click="show(x.view)"
-          >
-            <V3Icon :name="x.icon" :size="15" />{{ t(x.key) }}
-          </button>
-        </div>
+        <SegTabs v-if="!wide && tabs.length === 2" :id="id" class="spk__tabs" :tabs="tabs" :model-value="tab" :aria-label="t('bus.od.method')" @update:model-value="show" />
       </div>
     </template>
 
     <div class="spk">
-      <train-input v-model="keyword" class="spk__find" type="search" enterkeyhint="search" prefix-icon="search" clearable :placeholder="t('station.search')" :aria-label="t('station.search')" @enter="$event.isComposing || $event.target.blur()" />
-      <section
-        :id="`${id}-line-panel`"
-        class="spk__list"
-        :class="{ 'is-off': !showList, 'is-find': finding }"
-        :role="wide ? 'region' : 'tabpanel'"
-        :aria-label="t('station.byLine')"
-      >
-        <StationList ref="list" :line="finding ? '' : line" :keyword="keyword" :current="current" @update:line="onLine" @choose="choose" />
-        <div v-if="selected && !finding" class="panel-foot">
-          <train-link @click="clear">{{ t('station.clear') }}</train-link>
-        </div>
-      </section>
-      <section :id="`${id}-net-panel`" class="spk__net" :class="{ 'is-off': !showNet }" :role="wide ? 'region' : 'tabpanel'" :aria-label="t('station.map')">
-        <RailwayMap v-if="netReady" ref="net" :selected="selected" :focus="focus" @pick="onTap" @confirm="done" />
-      </section>
+      <div class="spk__top">
+        <SegTabs v-if="tabs.length && (wide || tabs.length > 2)" :id="id" class="spk__row" :tabs="tabs" :model-value="tab" :aria-label="t('bus.od.method')" @update:model-value="show" />
+        <train-input v-model="word" class="spk__find" type="search" enterkeyhint="search" prefix-icon="search" clearable :placeholder="wordHint" :aria-label="wordHint" @enter="$event.isComposing || $event.target.blur()" />
+      </div>
+      <template v-if="uses.rail">
+        <section
+          :id="`${id}-${wide ? 'rail' : 'line'}-panel`"
+          class="spk__list"
+          :class="{ 'is-off': !showList, 'is-find': finding }"
+          :role="wide ? 'region' : 'tabpanel'"
+          :aria-label="t('station.byLine')"
+        >
+          <StationList v-if="listReady" ref="list" :line="finding ? '' : line" :keyword="keyword" :current="current" @update:line="onLine" @choose="choose" />
+          <div v-if="selected && !finding" class="panel-foot">
+            <train-link @click="clear">{{ t('station.clear') }}</train-link>
+          </div>
+        </section>
+        <section :id="`${id}-net-panel`" class="spk__net" :class="{ 'is-off': !showNet }" :role="wide ? 'region' : 'tabpanel'" :aria-label="t('station.map')">
+          <RailwayMap v-if="netReady" ref="net" :selected="selected" :focus="focus" @pick="onTap" @confirm="done($event)" />
+        </section>
+      </template>
+      <template v-if="onBus">
+        <section :id="`${id}-bus-panel`" class="spk__list" :role="tabs.length ? 'tabpanel' : 'region'" :aria-label="t('station.byBus')">
+          <BusRouteStops v-if="inRoute" v-model:dir="busDir" :route="busRoute" :side="side" :current="busStop" :keyword="stopWord" @choose="chooseStop" @back="busRoute = null" />
+          <BusRouteList v-else :keyword="routeWord" :current="busRoute?.RouteUID" @choose="chooseRoute" />
+          <div v-if="selectedStop" class="panel-foot">
+            <train-link @click="clear">{{ t('station.clear') }}</train-link>
+          </div>
+        </section>
+        <section v-if="wide" class="spk__net spk__stops" role="region" :aria-label="t('bus.stopList')">
+          <BusRouteStops v-if="busRoute" v-model:dir="busDir" both :route="busRoute" :side="side" :current="busStop" @choose="chooseStop" />
+        </section>
+      </template>
     </div>
   </train-modal>
 </template>
@@ -191,23 +283,33 @@ function onKey(e) {
 }
 .spk__tabs {
   flex: 1;
-  grid-template-columns: repeat(2, auto);
   max-width: 280px;
+  grid-auto-columns: auto;
   margin: 0 auto;
 }
-.spk__tabs button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
+.spk__tabs :deep(button) {
   min-height: 34px;
   white-space: nowrap;
+}
+/* 自己一排：三個分頁，或電腦左欄的鐵路、公車 */
+.spk__row {
+  margin: 0 16px 10px;
+}
+.spk__row :deep(button) {
+  min-height: 40px;
+  padding: 2px 4px;
+  font-size: 13px;
+  line-height: 1.15;
 }
 /* 兩邊疊在同一格，沒在看的那一邊藏起來但留著捲動的位置 */
 .spk {
   display: grid;
   grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
   height: 100%;
+}
+.spk__top {
+  display: grid;
+  min-width: 0;
 }
 .spk__find {
   margin: 0 16px 10px;
@@ -234,6 +336,12 @@ function onKey(e) {
   isolation: isolate;
   border-top: 1px solid var(--v3-line-3);
 }
+.spk__stops {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 20px;
+}
 /* 在路網圖分頁搜尋：只列結果 */
 .is-find :deep(.line-switch) {
   display: none;
@@ -247,6 +355,9 @@ function onKey(e) {
 @media (min-width: 1024px) {
   .spk {
     grid-template-columns: 372px minmax(0, 1fr);
+  }
+  .spk__row {
+    margin: 12px 14px 0;
   }
   .spk__find {
     margin: 12px 14px 10px;

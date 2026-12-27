@@ -430,7 +430,7 @@ function appPublicBusRouteDetail()
         'Route'     => appBusRouteBasic($r) + ['Operators' => appBusOperatorList($r['scope'], $r['operators'], $ops)],
         'Fare'      => appBusFareText($text) + ['Detail' => txapiUrl('public_bus_fare', 'route', ['route' => $r['route_uid']])],
         'SubRoutes' => $out,
-        'Note'      => 'Variant：同一子路線同方向、共同經營但站序不同時分開列（依業者排序，0 起算）。StopBoarding：0＝可上下車、1＝只能上車、-1＝只能下車（TDX 原值）。'
+        'Note'      => 'Variant：同一子路線同方向、共同經營但站序不同時分開列（依業者排序，0 起算）。StopBoarding：0＝可上下車、1＝只能上車、-1＝只能下車；只有國道客運有，其他路線是 null＝可上下車。'
                      . 'RealTime 是即時 API 的網址（本站 /api/ 轉發 TDX），回應用 StopUID 對回 Stops',
     ]);
 }

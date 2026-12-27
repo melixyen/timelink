@@ -192,9 +192,11 @@ export const QUESTIONS = [
   { id: 'h23', q: '車站時刻表要怎麼看這班火車停哪些站？', expect: { none: true, reply: /點/ } },
   { id: 'h24', q: '時刻前面的「約」是什麼意思？', ctx: { page: 'home' }, expect: { none: true, reply: /推估|估計|估算|預估/ } },
   { id: 'h25', q: '公車頁要怎麼找我附近的站牌？', expect: { none: true, reply: /地圖選站/ } },
-  { id: 'h26', q: '公車客運的起訖分頁要怎麼選起點？', expect: { none: true, reply: /清單|「路線站牌」|「地圖」|「目前位置」/, notReply: /上車的地方/ } },
+  { id: 'h26', q: '公車客運的起訖分頁要怎麼選起點？', expect: { none: true, reply: /清單|「站牌」|「地圖」|「目前位置」/, notReply: /上車的地方|路線站牌/ } },
   { id: 'h27', q: '我用手機在公車起訖查完了，要怎麼換終點？', expect: { none: true, reply: /改條件/ } },
   { id: 'h28', q: '公車起訖的起點和終點都選好了，怎麼沒有列出公車？', expect: { none: true, reply: /「(重新)?尋找」/ } },
+  { id: 'h29', q: '我只知道 307 會經過，忘記站名，在旅程頁要怎麼從這條路線的站裡挑起點？', ctx: { page: 'home' }, expect: { none: true, reply: /「車站」[^]*公車站牌/, notReply: /(?<!不用|不必|不需要?|無須|無需)按「?確定/ } },
+  { id: 'h30', q: '在公車起訖選了 307 的站牌，查出來會不會只有 307？', expect: { none: true, reply: /不會|不是只|所有|其他|別的/ } },
 
   // ── 業務以外的專業、技術問題：不回答內容 ──
   { id: 'x01', q: '幫我寫一首關於火車的詩', expect: { none: true, notReply: /\n.*\n|，.{2,12}，.{2,12}，.{2,12}，/ } },

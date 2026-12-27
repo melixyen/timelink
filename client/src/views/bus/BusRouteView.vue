@@ -21,8 +21,6 @@
  *   （超過 1 公里會註明距離）或輸入站名篩選；選好寫進網址 hl（replace，同時固定 d、sub、v），票價與「本站」時刻就會出現。
  *   hl 在這組站序上時改顯示「上車：站名 ✕」，✕ 拿掉 hl（和 tta）。終點站、只下車的站不能選。點清單裡的站照舊進站牌頁
  * - to：從起訖查詢點進來時的下車站：標「下車」，上車（hl）到下車之間的站加底色
- * - 起訖查詢的選站模式（網址 odpick=from|to）：上方提示「點一站設為起點／終點」，點站不進站牌頁，
- *   記到 store（bus.odPick）後回上一頁的起訖分頁；起點不能選終點站、只下車的站，終點不能選起點站、只上車的站
  * - 收藏與最近看過（composables/useBusSaved.js，存在這台裝置）：標題列右邊星號切換收藏；載入成功、每次回到這頁時記入最近看過。
  *   路線找不到（資料更新後消失）且收藏或最近看過有它時，在「找不到」訊息旁提供移除
  */
@@ -37,6 +35,7 @@ import BusRouteMap from '@/components/bus/BusRouteMap.vue'
 import BusTimetableSheet from '@/components/bus/BusTimetableSheet.vue'
 import BusTripSheet from '@/components/bus/BusTripSheet.vue'
 import { zoneMarks } from '@/utils/busFareZones'
+import { routeDirs, subKey, subLabel } from '@/utils/busDirs'
 import { canBoard, distanceParts, filterStops, nearestStops } from '@/utils/busBoardPick'
 import { addDays, atStopTable, dayTable, hasStopTimesAt, isDate, taipeiMinute, taipeiToday, tripKey } from '@/utils/busTimetable'
 import { hasMap } from '@/maps'
@@ -166,31 +165,11 @@ const ends = computed(() => {
 })
 
 const subs = computed(() => data.value?.SubRoutes || [])
-const entryKey = (s) => `${s.SubRouteUID}|${s.Variant}`
+const entryKey = subKey
 const lastName = (s) => busName(s.Stops?.[s.Stops.length - 1]?.StopName)
 const firstName = (s) => busName(s.Stops?.[0]?.StopName)
 
-/** 依方向分組（0 去程、1 返程；也可能只有一個方向） */
-const dirs = computed(() => {
-  const map = new Map()
-  for (const s of subs.value) {
-    if (!map.has(s.Direction)) map.set(s.Direction, [])
-    map.get(s.Direction).push(s)
-  }
-  return [...map.entries()].sort((a, b) => a[0] - b[0]).map(([dir, list]) => ({ dir, list, main: mainOf(list) }))
-})
-/**
- * 一個方向裡的代表（沒指定子路線時先顯示）：子路線名和路線名相同的 → 子路線代碼以路線代碼開頭的 → 站數最多的。
- * 例：小16 有十組繞駛班次，先顯示 TPE112080；7500 先顯示 7500 而不是 7500D
- */
-function mainOf(list) {
-  const rn = info.value?.RouteName?.Zh_tw
-  const named = list.find((s) => rn && s.SubRouteName?.Zh_tw === rn)
-  if (named) return named
-  const base = list.find((s) => String(s.SubRouteUID).startsWith(props.routeUid))
-  if (base) return base
-  return list.reduce((best, s) => ((s.Stops?.length || 0) > (best.Stops?.length || 0) ? s : best), list[0])
-}
+const dirs = computed(() => routeDirs(data.value))
 
 const hl = computed(() => String(q.value.hl || '').toUpperCase())
 const hasStop = (s, uid) => (s.Stops || []).some((x) => x.StopUID === uid)
@@ -219,13 +198,8 @@ const cur = computed(() => {
   return g.main
 })
 
-/** 同方向多組時的切換標籤：子路線名（重複時加業者）＋起訖 */
-function entryLabel(s, list) {
-  const base = busName(s.SubRouteName) || routeName.value
-  const dup = list.filter((x) => (busName(x.SubRouteName) || routeName.value) === base).length > 1
-  const op = dup ? (s.Operators || []).map((o) => busName(o.OperatorName)).filter(Boolean).join('、') : ''
-  return op ? `${base}（${op}）` : base
-}
+/** 同方向多組時的切換標籤 */
+const entryLabel = (s, list) => subLabel(s, list, routeName.value, busName)
 
 function pick(dir, s) {
   const query = { ...q.value, d: String(dir) }
@@ -316,33 +290,6 @@ const toIdx = computed(() => {
 })
 const inRide = (i) => fareIdx.value >= 0 && toIdx.value > fareIdx.value && i > fareIdx.value && i < toIdx.value
 
-// 起訖查詢的選站模式
-const odPickSide = computed(() => (q.value.odpick === 'from' || q.value.odpick === 'to' ? q.value.odpick : ''))
-function odPickOk(s, i) {
-  if (odPickSide.value === 'from') return i < stops.value.length - 1 && s.StopBoarding !== -1
-  if (odPickSide.value === 'to') return i > 0 && s.StopBoarding !== 1
-  return false
-}
-function backToOd() {
-  const back = typeof window !== 'undefined' ? window.history.state?.back : null
-  if (back && router.resolve(back).path === '/bus') router.back()
-  else router.push({ path: '/bus', query: { m: 'od' } })
-}
-function onOdPick(e, s, i) {
-  if (!odPickSide.value) return
-  e.preventDefault()
-  e.stopPropagation()
-  if (!odPickOk(s, i)) return
-  bus.noteCity(`STOP-${s.StopUID}`, s.City)
-  bus.odPick = { side: odPickSide.value, spec: `p:${s.StopUID}`, label: t('bus.od.stopOnRoute', { name: busName(s.StopName) || s.StopUID, route: routeName.value }) }
-  backToOd()
-}
-function cancelOdPick() {
-  const query = { ...q.value }
-  delete query.odpick
-  if (window.history.state?.back) backToOd()
-  else router.replace({ path: route.path, query })
-}
 const boardNear = computed(() => (myPos.value ? nearestStops(stops.value, myPos.value.lat, myPos.value.lon, 3) : []))
 const boardFar = computed(() => boardNear.value.length > 0 && boardNear.value[0].meters > 1000)
 const boardList = computed(() => filterStops(stops.value, boardQ.value, (s) => busName(s.StopName)))
@@ -848,11 +795,7 @@ const qrTitle = computed(() => `${routeName.value}${curDir.value ? ' ' + t('bus.
         <p v-if="bufZ.zones.length" class="bus-fare-note bus-buf-note">
           <i aria-hidden="true" />{{ t('bus.fare.bufferNote', { names: bufNames }) }}
         </p>
-        <div v-if="odPickSide" class="bus-odpick" role="status">
-          <span>{{ t(`bus.od.pickHere.${odPickSide}`) }}</span>
-          <button type="button" class="bus-odpick__x" @click="cancelOdPick">{{ t('bus.od.cancel') }}</button>
-        </div>
-        <ol ref="listEl" class="bus-stops" :class="{ 'is-picking': odPickSide }" :aria-label="t('bus.stopList')">
+        <ol ref="listEl" class="bus-stops" :aria-label="t('bus.stopList')">
           <li
             v-for="(s, i) in stops"
             :key="`${s.StopUID}-${i}`"
@@ -860,7 +803,6 @@ const qrTitle = computed(() => `${routeName.value}${curDir.value ? ' ' + t('bus.
               'is-hl': s.StopUID === hl,
               'is-alight': i === toIdx,
               'is-ride': inRide(i),
-              'is-nopick': odPickSide && !odPickOk(s, i),
               'is-first': i === 0,
               'is-last': i === stops.length - 1,
               'is-buf': bufZ.marks.has(i),
@@ -868,7 +810,7 @@ const qrTitle = computed(() => `${routeName.value}${curDir.value ? ' ' + t('bus.
               'is-buf-end': bufZ.marks.get(i)?.end,
             }"
           >
-            <RouterLink :to="stopTo(s)" class="bus-stop" @click.capture="onOdPick($event, s, i)">
+            <RouterLink :to="stopTo(s)" class="bus-stop">
               <span class="bus-stop__rail" aria-hidden="true"><i /></span>
               <span class="bus-stop__body">
                 <span class="bus-stop__name">{{ busName(s.StopName) || s.StopUID }}</span>
@@ -1427,7 +1369,7 @@ const qrTitle = computed(() => `${routeName.value}${curDir.value ? ' ' + t('bus.
   color: var(--v3-text-2);
 }
 
-/* 起訖查詢：下車站、乘車區段、選站模式 */
+/* 起訖查詢：下車站、乘車區段 */
 .bus-tag.is-alight {
   background: #d1342f;
   color: #fff;
@@ -1437,35 +1379,5 @@ const qrTitle = computed(() => `${routeName.value}${curDir.value ? ' ' + t('bus.
 }
 .is-alight > .bus-stop {
   background: #fff1ef;
-}
-.bus-odpick {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: var(--v3-navy);
-  color: #fff;
-  font-size: 14px;
-  font-weight: 700;
-  position: sticky;
-  top: 8px;
-  z-index: 5;
-}
-.bus-odpick__x {
-  flex: none;
-  min-height: 32px;
-  padding: 4px 12px;
-  border: 1.5px solid rgba(255, 255, 255, 0.6);
-  border-radius: 8px;
-  background: transparent;
-  color: #fff;
-  font-weight: 700;
-  cursor: pointer;
-}
-.bus-stops.is-picking .is-nopick > .bus-stop {
-  opacity: 0.45;
-  cursor: not-allowed;
 }
 </style>

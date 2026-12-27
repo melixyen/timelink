@@ -168,9 +168,14 @@ export const useBusStore = defineStore('bus', () => {
   // stopView：站牌頁地圖的中心與縮放（重新打開同一個站位的地圖時還原）
   const home = ref({ mode: 'route', q: '', near: null, nearView: null, routeView: null, stopView: null, odNear: null, odNearView: null, od: { from: '', to: '' } })
   // 起訖查詢：home.od＝欄位裡選好的兩端（去別頁再回來、給 AI 助理）；odLabels＝端點字串 → 顯示名稱（選站時記下，重新整理後改用查詢結果的站名）；
-  // odPick＝路線頁「選站模式」點好的站 { side: 'from'|'to', spec, label }，首頁起訖分頁接手後清掉
+  // picks＝選站視窗從路線選的站：代碼 → { route, dir, stop }，再打開時停在那條路線那一站；lastPick＝最後選的那一次，選另一端時接著看同一條路線
   const odLabels = ref({})
-  const odPick = ref(null)
+  const picks = ref({})
+  const lastPick = ref(null)
+  function notePick(code, pick) {
+    picks.value = { ...picks.value, [code]: pick }
+    lastPick.value = pick
+  }
 
   // 站牌代碼（utils/tripEnd.js）→ 所在縣市：代碼裡只有主管的縣市，選好的欄位要寫所在地
   const stopCities = ref({})
@@ -203,7 +208,9 @@ export const useBusStore = defineStore('bus', () => {
     scopeLabel,
     home,
     odLabels,
-    odPick,
+    picks,
+    lastPick,
+    notePick,
     /** 站牌代碼 → 所在縣市；還不知道時是 undefined */
     cityOf: (code) => stopCities.value[code],
     noteCity: (code, city) => stopCities.value[code] || (stopCities.value = { ...stopCities.value, [code]: city }),

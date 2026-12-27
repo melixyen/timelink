@@ -4,7 +4,7 @@
  *
  * 端點（網址 #/bus?m=od&from=…&to=… 的值）：
  *   s:<Scope>:<StationID>      站位（站名搜尋、地圖上點一個站位）；站名搜尋併成一筆的同名站位可以有好幾個，逗號分隔
- *   p:<StopUID>                站牌（從路線站牌清單點的站）
+ *   p:<StopUID>                站牌（沒有站位代碼的站）
  *   g:<lat>,<lon>,<半徑公尺>    地圖選點或目前位置
  */
 
@@ -60,6 +60,13 @@ export function mergeStops(groups) {
     else out.push({ ...g, Same: [g] })
   }
   return out
+}
+
+/** 路線上的一支站牌 → 它那個地方（同打字找到的那一筆，見 mergeStops，自己排第一個）；groups 是用它的站名搜尋的結果，裡面沒有它時就只有這一支 */
+export function placeOfStop(groups, stop) {
+  const own = (groups || []).find((g) => g.StopUIDs.includes(stop.StopUID))
+  if (!own) return { Scope: stop.StopUID.slice(0, 3), StationID: stop.StationID, StopUIDs: [stop.StopUID] }
+  return mergeStops([own, ...groups.filter((g) => g !== own)])[0]
 }
 
 const hasStation = (g) => !!g.StationID && String(g.StationID) !== '0' && !/[:,]/.test(g.StationID)

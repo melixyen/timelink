@@ -9,7 +9,6 @@ import { useI18n } from 'vue-i18n'
 import StationPicker from '@/components/StationPicker.vue'
 import { useBackClose } from '@/composables/useBackClose'
 import { useSearchPage } from '@/composables/useSearchPage'
-import { isRailEnd } from '@/utils/tripEnd'
 
 const { t } = useI18n()
 const page = useSearchPage()
@@ -34,6 +33,6 @@ defineExpose({
 </script>
 
 <template>
-  <StationPicker v-model="stationsOpen" :title="t(`${page.endKey}.${side}`)" :selected="isRailEnd(code) ? code : ''" @pick="pick" />
+  <StationPicker v-model="stationsOpen" :title="t(`${page.endKey}.${side}`)" :uses="page.uses(form)" :side="side" :code="code" @pick="pick" />
   <component :is="page.mapPicker" v-if="page.mapPicker" v-model="mapOpen" :side="side" :code="code" @pick="pick" />
 </template>

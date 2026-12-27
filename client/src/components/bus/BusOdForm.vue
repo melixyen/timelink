@@ -2,25 +2,24 @@
 /**
  * 公車首頁「起訖」分頁的表單：起點、終點用和旅程、軌道運輸同一組欄位（EndPair），兩邊可以用不同的方式選，兩端都選好就查：
  *   1. 直接打站名（public_bus_stop/search，同一個地方的同名站位併成一筆，選了全部一起算），一定要從清單選定
- *   2. 路線站牌：搜路線 → 進路線頁「選站模式」（網址 odpick=from|to）→ 點一站回來
+ *   2. 站牌：和旅程、軌道運輸同一個選站視窗（StationPicker），這裡只找公車：先選路線，再點一站
  *   3. 地圖（能用時）：點地圖或定位，半徑 200／300／500 m，用整個範圍或只用一個站位
  *   4. 目前位置（300 m）
  * 地圖開著時網址是 #/bus?m=od&map=od&side=from|to&lat=&lng=&r=（push；關掉是上一頁）
  * 手機（fold）：兩端都選好後收成一列（起點 ▶ 終點），結果才不會被欄位推到畫面外；按「改條件」展開，按「‹」回到填好的表單
  */
-import { computed, nextTick, onBeforeUnmount, provide, reactive, ref, watch } from 'vue'
+import { computed, nextTick, provide, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import EndPair from '@/components/EndPair.vue'
+import StationPicker from '@/components/StationPicker.vue'
 import V3Icon from '@/components/V3Icon.vue'
-import V3Sheet from '@/components/V3Sheet.vue'
-import BusRouteRow from '@/components/bus/BusRouteRow.vue'
 import BusNearbyMap from '@/components/bus/BusNearbyMap.vue'
+import { useBackClose } from '@/composables/useBackClose'
 import { hasMap } from '@/maps'
 import { closeMapQuery } from '@/utils/busMapRoute'
-import { busName, sortRoutes, useBusStore } from '@/stores/bus'
+import { busName, useBusStore } from '@/stores/bus'
 import { pointName } from '@/stores/tripSearch'
-import { apiErrorText } from '@/utils/apiError'
 import { formatOdEnd, odCodes } from '@/utils/busOd'
 
 const props = defineProps({
@@ -36,7 +35,8 @@ const router = useRouter()
 const bus = useBusStore()
 const canMap = hasMap()
 
-const WAYS = ['routes', 'map', 'here']
+const USES = { rail: false, bus: true }
+const WAYS = ['stations', 'map', 'here']
 /** 起訖欄位讀寫的是 useBusOd 的端點 */
 const endOf = (side) => computed({ get: () => props.od[side].value, set: (v) => props.od.setEnd(side, v) })
 const form = reactive({ from: endOf('from'), to: endOf('to') })
@@ -46,7 +46,7 @@ const side = ref('from')
 provide('browseStations', (s, way) => {
   side.value = s
   if (way === 'map') openMap()
-  else openRoutes()
+  else stopsOpen.value = true
 })
 
 /* ---------- 尋找、收成一列 ---------- */
@@ -63,58 +63,9 @@ const line = computed(() => {
   return d.Journeys.length ? t('bus.od.found', { d: d.Total.Direct, x: d.Total.Transfer }) : t('bus.od.matched', { a: d.Origin.Stations.length, b: d.Destination.Stations.length })
 })
 
-/* ---------- 路線站牌：先選路線 ---------- */
-const sheetOpen = ref(false)
-const q = ref('')
-const inputEl = ref(null)
-const list = ref([])
-const listTotal = ref(0)
-const listLoading = ref(false)
-const listError = ref('')
-
-function openRoutes() {
-  q.value = ''
-  list.value = []
-  listError.value = ''
-  sheetOpen.value = true
-  nextTick(() => inputEl.value?.focus({ preventScroll: true }))
-}
-
-let timer = null
-let seq = 0
-async function search(text) {
-  const my = ++seq
-  if (!text) {
-    list.value = []
-    listLoading.value = false
-    return
-  }
-  listLoading.value = true
-  listError.value = ''
-  try {
-    const d = await bus.searchRoutes(text)
-    if (my !== seq) return
-    listTotal.value = d?.Total ?? 0
-    list.value = sortRoutes(d?.Routes || [])
-  } catch (e) {
-    if (my !== seq) return
-    list.value = []
-    listError.value = apiErrorText(e)
-  } finally {
-    if (my === seq) listLoading.value = false
-  }
-}
-watch(q, () => {
-  clearTimeout(timer)
-  const text = q.value.replace(/\s+/g, '').replace(/臺/g, '台').toLowerCase()
-  timer = setTimeout(() => search(text), 250)
-})
-onBeforeUnmount(() => clearTimeout(timer))
-
-function chooseRoute(r) {
-  sheetOpen.value = false
-  router.push({ path: `/bus/route/${r.RouteUID}`, query: { odpick: side.value } })
-}
+/* ---------- 站牌：先選路線 ---------- */
+const stopsOpen = ref(false)
+useBackClose(stopsOpen)
 
 /* ---------- 地圖選點 ---------- */
 const mapAlive = ref(false)
@@ -163,43 +114,14 @@ function onPickStation(st) {
       <div class="v3-band__l2">{{ line }}</div>
     </section>
     <form v-show="!folded" ref="fields" class="bod-form__fields" tabindex="-1" @submit.prevent="od.submit(fold)">
-      <EndPair :form="form" :uses="{ rail: false, bus: true }" :ways="WAYS" end-key="trip" :codes="odCodes" :names="od.nameOf" @locked="onLocked" />
+      <EndPair :form="form" :uses="USES" :ways="WAYS" end-key="trip" :codes="odCodes" :names="od.nameOf" @locked="onLocked" />
       <button type="submit" class="v3-go" :disabled="!od.ready.value || od.loading.value">
         <V3Icon name="search" :size="20" />{{ t(od.loading.value ? 'search.loading' : fold && od.asked.value ? 'v3.form.again' : 'search.button') }}
       </button>
       <button v-if="fold && od.asked.value" type="button" class="bod-form__fold" @click="od.fold()"><V3Icon name="chevu" :size="13" />{{ t('bus.od.fold') }}</button>
     </form>
 
-    <V3Sheet v-model="sheetOpen" from="bottom" :title="t('bus.od.routeTitle', { end: t(`trip.${side}`) })">
-      <div class="bod-pick">
-        <div class="bus-search">
-          <V3Icon name="search" :size="18" class="bus-search__ic" />
-          <input
-            ref="inputEl"
-            v-model="q"
-            type="search"
-            class="bus-search__in"
-            enterkeyhint="search"
-            autocomplete="off"
-            spellcheck="false"
-            :placeholder="t('bus.od.ph.route')"
-            :aria-label="t('bus.od.ph.route')"
-          />
-        </div>
-        <p class="bod-pick__note">{{ t(`bus.od.routeNote.${side}`) }}</p>
-        <train-spinner v-if="listLoading" block :text="t('common.loading')" />
-        <p v-else-if="listError" class="bus-msg is-error">{{ listError }}</p>
-        <p v-else-if="q && !list.length" class="bus-msg">{{ t('bus.noResult', { q }) }}</p>
-        <ul v-else-if="list.length" class="bus-list bod-pick__list">
-          <li v-for="r in list" :key="r.RouteUID">
-            <button type="button" class="bod-pick__row" @click="chooseRoute(r)">
-              <BusRouteRow :name="busName(r.RouteName)" :scope="r.Scope" :sub="`${busName(r.DepartureStopName)} ⇄ ${busName(r.DestinationStopName)}`" />
-            </button>
-          </li>
-        </ul>
-        <p v-if="list.length && listTotal > list.length" class="bus-count">{{ t('bus.tooMany', { n: listTotal, limit: list.length }) }}</p>
-      </div>
-    </V3Sheet>
+    <StationPicker v-model="stopsOpen" :title="t(`trip.${side}`)" :uses="USES" :side="side" :code="od[side].value" :codes="odCodes" @pick="(spec, name) => od.setEnd(side, spec, name)" />
 
     <BusNearbyMap
       v-if="canMap"
@@ -247,34 +169,5 @@ function onPickStation(st) {
   outline: 2.5px solid var(--v3-blue);
   outline-offset: -2px;
   border-radius: 8px;
-}
-.bod-pick {
-  display: grid;
-  gap: 10px;
-  padding: 0 12px 16px;
-}
-.bod-pick__note {
-  margin: 0;
-  font-size: 12px;
-  color: var(--v3-text-3);
-}
-.bod-pick__list {
-  max-height: 52vh;
-  overflow: auto;
-}
-.bod-pick__row {
-  display: block;
-  width: 100%;
-  padding: 0;
-  border: 0;
-  background: none;
-  text-align: left;
-  font: inherit;
-  color: inherit;
-  cursor: pointer;
-}
-.bod-pick__row:focus-visible {
-  outline: 2.5px solid var(--v3-blue);
-  outline-offset: -3px;
 }
 </style>

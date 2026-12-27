@@ -27,7 +27,7 @@ const props = defineProps({
   label: { type: String, required: true },
   /** { rail, bus }：找哪幾種站 */
   uses: { type: Object, required: true },
-  /** 開放哪些不打字的選法：stations 車站（路線清單、路網圖，見 StationPicker）、routes 路線站牌、map 街道地圖、here 目前位置 */
+  /** 開放哪些不打字的選法：stations 車站或站牌（先選路線，見 StationPicker）、map 街道地圖、here 目前位置 */
   ways: { type: Array, required: true },
   /** 開放模糊比對：只打字、沒有選定也能查。不開放＝一定要選定一站 */
   fuzzy: { type: Boolean, default: false },
@@ -323,8 +323,7 @@ onBeforeUnmount(() => watcher.disconnect())
     </div>
 
     <div class="endf__by">
-      <button v-if="ways.includes('stations') && uses.rail" type="button" class="endf__btn" @click="emit('browse', 'stations')"><V3Icon name="station" :size="15" />{{ t('nav.stations') }}</button>
-      <button v-if="ways.includes('routes')" type="button" class="endf__btn" @click="emit('browse', 'routes')"><V3Icon name="list" :size="15" />{{ t('bus.od.by.route') }}</button>
+      <button v-if="ways.includes('stations')" type="button" class="endf__btn" @click="emit('browse', 'stations')"><V3Icon :name="busOnly ? 'bus' : 'station'" :size="15" />{{ t(busOnly ? 'trip.plate.stop' : 'nav.stations') }}</button>
       <button v-if="ways.includes('map') && canMap" type="button" class="endf__btn" @click="emit('browse', 'map')"><V3Icon name="map" :size="15" />{{ t('trip.map.open') }}</button>
       <button v-if="ways.includes('here')" type="button" class="endf__btn" :disabled="locating" @click="useHere"><V3Icon name="locate" :size="15" />{{ locating ? t('bus.board.locating') : t('bus.od.here') }}</button>
     </div>

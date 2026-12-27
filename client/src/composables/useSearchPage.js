@@ -27,6 +27,8 @@ export const railPage = {
   setEnd(form, side, code) {
     form[side] = code
   },
+  /** (form) => { rail, bus }：選站視窗找哪幾種站 */
+  uses: () => ({ rail: true, bus: false }),
   /** 在街道地圖上挑起訖的視窗；null＝沒有 */
   mapPicker: null,
   /** 起訖以外、只有這一頁才有的查詢條件 → 網址參數 */

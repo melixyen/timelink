@@ -27,6 +27,12 @@ export function canBoard(stops, i) {
   return stops[i].StopBoarding !== -1
 }
 
+/** 第 i 站能不能當下車站：起點站與只上車（StopBoarding = 1）的站不行 */
+export function canAlight(stops, i) {
+  if (!stops || i < 1 || i >= stops.length) return false
+  return stops[i].StopBoarding !== 1
+}
+
 /**
  * 依距離排出最近的幾站（只取能上車、有座標的站；同一個 StopUID 在環狀路線出現兩次時只取第一次）
  * @returns {Array<{ index: number, stop: object, meters: number }>}
@@ -48,9 +54,10 @@ export function nearestStops(stops, lat, lon, n = 3) {
  * 站名篩選：中文名、英文名、目前語系顯示的名稱任一個含有關鍵字就留下（空字串＝全部）。不能上車的站也列出（畫面上停用），
  * 讓使用者看得到為什麼選不了
  * @param {(s: object) => string} [shown] 目前語系顯示的站名
+ * @param {(stops: object[], i: number) => boolean} [can] 哪些站選得了（ok），預設是能上車的
  * @returns {Array<{ index: number, stop: object, ok: boolean }>}
  */
-export function filterStops(stops, query, shown) {
+export function filterStops(stops, query, shown, can = canBoard) {
   const q = normName(query)
   const out = []
   ;(stops || []).forEach((s, i) => {
@@ -58,7 +65,7 @@ export function filterStops(stops, query, shown) {
       const names = [s.StopName?.Zh_tw, s.StopName?.En, shown ? shown(s) : ''].map(normName)
       if (!names.some((x) => x && x.includes(q))) return
     }
-    out.push({ index: i, stop: s, ok: canBoard(stops, i) })
+    out.push({ index: i, stop: s, ok: can(stops, i) })
   })
   return out
 }

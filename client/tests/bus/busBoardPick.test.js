@@ -3,7 +3,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { canBoard, distanceM, distanceParts, filterStops, nearestStops, normName } from '../../src/utils/busBoardPick.js'
+import { canAlight, canBoard, distanceM, distanceParts, filterStops, nearestStops, normName } from '../../src/utils/busBoardPick.js'
 
 const stop = (uid, zh, en, lat, lon, o = {}) => ({ StopUID: uid, StopName: { Zh_tw: zh, En: en }, Position: lat == null ? null : { Lat: lat, Lon: lon }, ...o })
 // 臺北車站附近往東一路排過去（每站約 100 公尺），最後一站是終點、第三站只下車、第四站沒有座標
@@ -59,4 +59,11 @@ test('normName、distanceParts', () => {
   assert.deepEqual(distanceParts(1000), { unit: 'km', n: 1 })
   assert.deepEqual(distanceParts(12345), { unit: 'km', n: 12.3 })
   assert.equal(distanceParts(NaN), null)
+})
+
+test('canAlight：起點站、只上車的站不能當下車站；filterStops 可以換成照它判斷', () => {
+  const list = [{}, { StopBoarding: 1 }, { StopBoarding: -1 }, {}].map((s, i) => ({ StopUID: String(i), StopName: { Zh_tw: `站${i}` }, ...s }))
+  assert.deepEqual(list.map((_, i) => canAlight(list, i)), [false, false, true, true])
+  assert.deepEqual(filterStops(list, '', null, canAlight).map((x) => x.ok), [false, false, true, true])
+  assert.equal(canAlight(list, 9), false)
 })

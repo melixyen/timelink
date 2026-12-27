@@ -6,7 +6,7 @@
  * - 結果在前端重排：完全相符絕對最前 → 開頭相符 → 包含；同級依地理序（stores/bus.js 的 GEO_ORDER），再依路線名
  * - 找站牌的網址可以帶 c=TPE,NWT：這幾個縣市的站牌依序排最前面（AI 助理依用戶的話判斷的）；改了站名就不用了
  * - 路線模式有數字／符號鍵盤：手機黏在底部導覽上面（可收起），桌機放左欄；輸入框預設不叫出手機鍵盤，按「手機鍵盤」才用系統鍵盤
- * - 第三個分頁「起訖」（Melix 2026-12-23）：#/bus?m=od&from=&to=，起點、終點各用站名、路線站牌、地圖或目前位置選，
+ * - 第三個分頁「起訖」（Melix 2026-12-23）：#/bus?m=od&from=&to=，起點、終點各用站名、站牌（先選路線）、地圖或目前位置選，
  *   查 public_bus_od/plan（直達與一次轉乘）；狀態在 composables/useBusOd.js，表單 BusOdForm、結果 BusOdResults
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
