@@ -1,14 +1,15 @@
 <script setup>
 /**
- * 首頁的地圖選站：點地圖一個位置（或目前位置），把方圓 400 公尺內的車站與公車站位畫出來，用形狀和顏色分辨是哪一種站（utils/stationMark.js）。
+ * 旅程的地圖選站（整頁滑出，共用的 MapWindow）：點地圖一個位置（或目前位置），把方圓 400 公尺內的車站與公車站位畫出來，用形狀和顏色分辨是哪一種站（utils/stationMark.js）。
  * 下方（桌機在右邊）是同樣內容的清單，近的在前；點標記是在清單裡標出那一站，按「用這一站」或直接點清單就選定。
  * 也可以不選站、直接用這個位置。車站在本地算距離，站位來自 public_bus_stop/nearby
  */
-import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import BusFullPanel from '@/components/bus/BusFullPanel.vue'
 import StationMark from '@/components/StationMark.vue'
 import V3Icon from '@/components/V3Icon.vue'
+import MapWindow from '@/components/map/MapWindow.vue'
+import { areaCircle, areaFocus, pointMarker } from '@/maps/marks'
 import { busName, useBusStore } from '@/stores/bus'
 import { usePublicInfoStore } from '@/stores/publicInfo'
 import { usePublicLineStore } from '@/stores/publicLine'
@@ -16,7 +17,7 @@ import { usePublicStationStore } from '@/stores/publicStation'
 import { usesOf, useTripSearchStore } from '@/stores/tripSearch'
 import { apiErrorText } from '@/utils/apiError'
 import { nameOf } from '@/utils/format'
-import { busDot, loadGoogleMaps, onAuthFailure } from '@/utils/googleMaps'
+import { canLocate, locateMe } from '@/utils/locate'
 import { MARK_KINDS, busKind, markColor, markShape, railKind } from '@/utils/stationMark'
 import { busStationCode, geoCode, parseEnd, stationsNear } from '@/utils/tripEnd'
 
@@ -33,7 +34,7 @@ const emit = defineEmits(['pick'])
 const RADIUS = 400
 const DEFAULT_CENTER = { lat: 25.0478, lng: 121.517 } // 台北車站
 
-const { t, locale } = useI18n()
+const { t } = useI18n()
 const info = usePublicInfoStore()
 const lines = usePublicLineStore()
 const stations = usePublicStationStore()
@@ -42,20 +43,14 @@ const { form } = useTripSearchStore()
 const uses = computed(() => usesOf(form))
 const title = computed(() => t(`trip.map.title.${props.side}`))
 
-const state = ref('idle') // idle | loading | ready | failed
 const point = ref(null)
+const focus = ref(null)
 const busList = ref([])
 const loading = ref(false)
 const error = ref('')
 const locating = ref(false)
 const picked = ref('')
-const mapEl = ref(null)
 const listEl = ref(null)
-const G = shallowRef(null)
-let map = null
-let circle = null
-let center = null
-let markers = []
 let seq = 0
 
 const rail = computed(() => {
@@ -86,41 +81,35 @@ const status = computed(() => {
   return list.value.length ? t('trip.map.count', { n: list.value.length, r: RADIUS }) : t('trip.map.none', { r: RADIUS })
 })
 
-function clearMarks() {
-  markers.forEach((m) => m.setMap(null))
-  markers = []
-}
 /** 站牌一多，名字會疊在一起：超過這個數量時只寫車站和標出來的那一站 */
 const NAMES_MAX = 12
-function draw() {
-  clearMarks()
-  if (!map) return
+const circles = computed(() => (point.value ? [areaCircle(point.value, RADIUS)] : []))
+const markers = computed(() => {
   const all = list.value.length <= NAMES_MAX
   const named = new Set()
-  const { Marker } = G.value
-  const g = window.google.maps
-  list.value.forEach((x, i) => {
+  const out = list.value.map((x, i) => {
     const on = x.code === picked.value
     // 同名的（台鐵、高鐵、捷運的台北車站）只寫一次
     const label = on || ((all || !['city', 'intercity'].includes(x.kind)) && !named.has(x.name))
     if (label) named.add(x.name)
-    const m = new Marker({
-      map,
-      position: { lat: x.pos.Lat, lng: x.pos.Lon },
+    return {
+      id: x.code,
+      lat: x.pos.Lat,
+      lng: x.pos.Lon,
       title: `${x.name}（${x.sub}）`,
-      zIndex: on ? 3000 : 1000 - i,
-      icon: { path: markShape(x.kind), fillColor: x.color, fillOpacity: 1, strokeColor: on ? '#ffd36b' : '#ffffff', strokeWeight: on ? 4 : 2, scale: on ? 1.35 : 1, labelOrigin: new g.Point(0, 20) },
-      label: label ? { text: x.name, color: '#13284a', fontSize: '12px', fontWeight: '700', className: 'trip-map-name' } : undefined,
-    })
-    m.addListener('click', () => choose(x.code))
-    markers.push(m)
+      z: on ? 3000 : 1000 - i,
+      mark: {
+        path: markShape(x.kind), scale: on ? 1.35 : 1, fill: x.color, stroke: on ? '#ffd36b' : '#ffffff', width: on ? 4 : 2,
+        label: label && { text: x.name, color: '#13284a', y: 20, halo: true },
+      },
+    }
   })
-}
-watch([list, picked], draw)
+  return point.value ? [pointMarker(point.value), ...out] : out
+})
 
 /** 標出一站：地圖上變大、清單捲到它 */
-async function choose(code) {
-  picked.value = code
+async function choose({ id }) {
+  picked.value = id
   await nextTick()
   listEl.value?.querySelector('.is-on')?.scrollIntoView({ block: 'nearest' })
 }
@@ -133,20 +122,12 @@ function usePoint() {
   open.value = false
 }
 
-async function setPoint(p, fit = true) {
+async function setPoint(p) {
   point.value = p
   picked.value = ''
   error.value = ''
   busList.value = []
   const my = ++seq
-  if (map) {
-    const { Marker, Circle } = G.value
-    center = center || new Marker({ map, zIndex: 2000, clickable: false, icon: { ...busDot('#d1342f', true), fillColor: '#d1342f' } })
-    center.setPosition(p)
-    circle = circle || new Circle({ map, clickable: false, strokeColor: '#1767d1', strokeOpacity: 0.8, strokeWeight: 2, fillColor: '#1767d1', fillOpacity: 0.08, radius: RADIUS })
-    circle.setCenter(p)
-    if (fit) map.fitBounds(circle.getBounds(), 8)
-  }
   if (!uses.value.bus) return
   loading.value = true
   try {
@@ -158,26 +139,28 @@ async function setPoint(p, fit = true) {
     if (my === seq) loading.value = false
   }
 }
-function locate() {
-  if (!navigator.geolocation) {
+/** 不是在地圖上點的：地圖移過去 */
+function goTo(p) {
+  focus.value = areaFocus(p, RADIUS, 8)
+  setPoint(p)
+}
+async function locate() {
+  if (!canLocate()) {
     error.value = t('bus.board.noGps')
     return
   }
   locating.value = true
   error.value = ''
   const was = point.value
-  navigator.geolocation.getCurrentPosition(
-    ({ coords }) => {
-      locating.value = false
-      // 等定位時已經在地圖上點了別的位置：不拉走
-      if (open.value && point.value === was) setPoint({ lat: coords.latitude, lng: coords.longitude })
-    },
-    () => {
-      locating.value = false
-      if (open.value && !point.value) error.value = t('bus.nearby.denied')
-    },
-    { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 },
-  )
+  try {
+    const p = await locateMe()
+    // 等定位時已經在地圖上點了別的位置：不拉走
+    if (open.value && point.value === was) goTo(p)
+  } catch {
+    if (open.value && !point.value) error.value = t('bus.nearby.denied')
+  } finally {
+    locating.value = false
+  }
 }
 
 /** 打開時停在哪裡：目前選的那一站，沒有的話用目前位置 */
@@ -187,105 +170,69 @@ function startAt() {
   const pos = e?.kind === 'rail' && stations.stationMap.get(e.uid)?.Position
   return pos ? { lat: pos.Lat, lng: pos.Lon } : point.value
 }
-async function init() {
-  state.value = 'loading'
+function start() {
   const p = startAt()
-  if (p) setPoint(p)
+  if (p) goTo(p)
   else locate()
-  try {
-    G.value = await loadGoogleMaps(locale.value)
-    await nextTick()
-    if (!open.value || !mapEl.value) return
-    map = new G.value.Map(mapEl.value, {
-      center: point.value || DEFAULT_CENTER, zoom: 16, gestureHandling: 'greedy', clickableIcons: false, mapTypeControl: false, streetViewControl: false, fullscreenControl: false,
-    })
-    map.addListener('click', (e) => e.latLng && setPoint({ lat: e.latLng.lat(), lng: e.latLng.lng() }, false))
-    state.value = 'ready'
-    if (point.value) setPoint(point.value)
-  } catch (e) {
-    console.error('[trip map]', e)
-    if (open.value) state.value = 'failed'
-  }
 }
-function teardown() {
+function stop() {
   seq += 1
-  clearMarks()
-  map = circle = center = null
   busList.value = []
   loading.value = false
   error.value = ''
-  state.value = 'idle'
 }
-watch(open, (v) => (v ? nextTick(init) : teardown()))
-const offAuth = onAuthFailure(() => {
-  if (open.value) state.value = 'failed'
-})
-onBeforeUnmount(() => {
-  offAuth()
-  teardown()
-})
+watch(open, (v) => (v ? start() : stop()))
 </script>
 
 <template>
-  <BusFullPanel :alive="open" :visible="open" :title="title" @close="open = false">
-    <div class="tmp">
-      <div class="tmp__map">
-        <p v-if="state === 'failed'" class="tmp__msg">{{ t('bus.nearby.failed') }}</p>
-        <div v-show="state !== 'failed'" ref="mapEl" class="tmp__gm" role="application" :aria-label="title" />
-        <train-spinner v-if="state === 'loading'" class="tmp__spin" :text="t('common.loading')" />
-        <button type="button" class="tmp__gps" :disabled="locating" @click="locate"><V3Icon name="locate" :size="16" />{{ t('bus.nearby.myLocation') }}</button>
+  <MapWindow
+    :alive="open"
+    :title="title"
+    :center="DEFAULT_CENTER"
+    :zoom="16"
+    :markers="markers"
+    :circles="circles"
+    :focus="focus"
+    @tap="setPoint"
+    @pick="choose"
+    @close="open = false"
+  >
+    <button type="button" class="tmp__gps" :disabled="locating" @click="locate"><V3Icon name="locate" :size="16" />{{ t('bus.nearby.myLocation') }}</button>
+    <template #failed>
+      <p class="tmp__msg">{{ t('bus.nearby.failed') }}</p>
+    </template>
+    <template #side>
+      <ul class="tmp__legend" :aria-label="t('trip.map.legend')">
+        <li v-for="k in legend" :key="k.kind"><StationMark :kind="k.kind" :size="16" />{{ t(k.key) }}</li>
+      </ul>
+      <div class="tmp__bar">
+        <p aria-live="polite">{{ status }}</p>
+        <button v-if="point" type="button" class="tmp__point" @click="usePoint">{{ t('trip.map.usePoint') }}</button>
       </div>
-      <section class="tmp__side">
-        <ul class="tmp__legend" :aria-label="t('trip.map.legend')">
-          <li v-for="k in legend" :key="k.kind"><StationMark :kind="k.kind" :size="16" />{{ t(k.key) }}</li>
-        </ul>
-        <div class="tmp__bar">
-          <p aria-live="polite">{{ status }}</p>
-          <button v-if="point" type="button" class="tmp__point" @click="usePoint">{{ t('trip.map.usePoint') }}</button>
-        </div>
-        <ul ref="listEl" class="tmp__list">
-          <li v-for="x in list" :key="x.code" :class="{ 'is-on': x.code === picked }">
-            <button type="button" @click="use(x)">
-              <StationMark :kind="x.kind" :color="x.color" :size="22" />
-              <span class="tmp__n"><b>{{ x.name }}</b><small>{{ x.sub }}</small></span>
-              <span class="tmp__m bc">{{ x.meters }} m</span>
-              <span v-if="x.code === picked" class="tmp__use">{{ t('trip.map.use') }}</span>
-            </button>
-          </li>
-        </ul>
-      </section>
-    </div>
-  </BusFullPanel>
+      <ul ref="listEl" class="tmp__list">
+        <li v-for="x in list" :key="x.code" :class="{ 'is-on': x.code === picked }">
+          <button type="button" @click="use(x)">
+            <StationMark :kind="x.kind" :color="x.color" :size="22" />
+            <span class="tmp__n"><b>{{ x.name }}</b><small>{{ x.sub }}</small></span>
+            <span class="tmp__m bc">{{ x.meters }} m</span>
+            <span v-if="x.code === picked" class="tmp__use">{{ t('trip.map.use') }}</span>
+          </button>
+        </li>
+      </ul>
+    </template>
+  </MapWindow>
 </template>
 
 <style scoped>
-.tmp {
-  display: grid;
-  grid-template-rows: minmax(200px, 1fr) minmax(0, 46%);
-  height: 100%;
-  min-height: 0;
-}
-.tmp__map {
-  position: relative;
-  min-height: 0;
-  background: #e6ebf2;
-}
-.tmp__gm {
-  position: absolute;
-  inset: 0;
-}
 .tmp__msg {
+  box-sizing: border-box;
+  min-height: 100%;
   margin: 0;
   padding: 60px 16px 16px;
+  background: #e6ebf2;
   font-size: 14px;
   text-align: center;
   color: var(--v3-text-2);
-}
-.tmp__spin {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
 }
 .tmp__gps {
   position: absolute;
@@ -305,13 +252,6 @@ onBeforeUnmount(() => {
   font-weight: 700;
   box-shadow: 0 2px 8px rgba(11, 28, 54, 0.28);
   cursor: pointer;
-}
-.tmp__side {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  background: #fff;
-  box-shadow: 0 -4px 14px rgba(11, 28, 54, 0.12);
 }
 .tmp__legend {
   display: flex;
@@ -411,22 +351,10 @@ onBeforeUnmount(() => {
   font-size: 12px;
   font-weight: 700;
 }
-.tmp button:focus-visible {
+.tmp__gps:focus-visible,
+.tmp__point:focus-visible,
+.tmp__list button:focus-visible {
   outline: 2.5px solid var(--v3-blue);
   outline-offset: -2px;
-}
-@media (min-width: 1024px) {
-  .tmp {
-    grid-template-columns: minmax(0, 1fr) 380px;
-    grid-template-rows: minmax(0, 1fr);
-  }
-}
-</style>
-
-<style>
-/* 面板的標題列：整頁面板本身沒有留邊 */
-/* 地圖標記下方的站名（Google 地圖自己畫的元素，scoped 選不到）：白色描邊，壓在地圖上也看得清楚 */
-.trip-map-name {
-  text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff, 0 0 4px #fff;
 }
 </style>

@@ -39,7 +39,7 @@ import BusTripSheet from '@/components/bus/BusTripSheet.vue'
 import { zoneMarks } from '@/utils/busFareZones'
 import { canBoard, distanceParts, filterStops, nearestStops } from '@/utils/busBoardPick'
 import { addDays, atStopTable, dayTable, hasStopTimesAt, isDate, taipeiMinute, taipeiToday, tripKey } from '@/utils/busTimetable'
-import { hasMapsKey } from '@/utils/googleMaps'
+import { hasMap } from '@/maps'
 import { closeMapQuery } from '@/utils/busMapRoute'
 import V3Sheet from '@/components/V3Sheet.vue'
 import { busAltName, busName, useBusStore } from '@/stores/bus'
@@ -572,7 +572,7 @@ function setMapAll(v) {
   else delete query.mapAll
   router.replace({ path: route.path, query })
 }
-// 沒有地圖金鑰時的外連清單（一般的滑出面板）
+// 地圖不能用時（沒設金鑰）的外連清單（一般的滑出面板）
 const mapPopupOpen = computed({
   get: () => mapVisible.value,
   set: (v) => (v ? openMap() : closeMap()),
@@ -591,8 +591,8 @@ const mapPoints = computed(() =>
   })),
 )
 
-// Google 地圖（有金鑰時）：目前的方向排第一，其他方向用各自的代表子路線
-const useGmap = hasMapsKey()
+// 內嵌地圖：目前的方向排第一，其他方向用各自的代表子路線
+const canMap = hasMap()
 const toMapStops = (s) =>
   (s?.Stops || []).map((x, i) => ({
     uid: x.StopUID,
@@ -899,7 +899,7 @@ const qrTitle = computed(() => `${routeName.value}${curDir.value ? ' ' + t('bus.
       </div>
       <BusQrPopup v-model="qrOpen" :title="qrTitle" />
       <BusRouteMap
-        v-if="useGmap"
+        v-if="canMap"
         :alive="mapAlive"
         :visible="mapVisible"
         :all="q.mapAll === '1'"

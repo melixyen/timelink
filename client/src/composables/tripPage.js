@@ -11,7 +11,7 @@ import TripSearchForm from '@/components/trip/TripSearchForm.vue'
 import { createSaved } from '@/composables/useSavedRoutes'
 import { endName, useTripSearchStore } from '@/stores/tripSearch'
 import { OD_RADIUS_DEFAULT } from '@/utils/busOd'
-import { hasMapsKey } from '@/utils/googleMaps'
+import { hasMap } from '@/maps'
 import { endQuery, isRailEnd, parseEnd, parseUse, useText } from '@/utils/tripEnd'
 
 const saved = createSaved('timelink.favTrips', 'timelink.recentTrips', { favs: 'timelink.favRoutes', recents: 'timelink.recentRoutes' })
@@ -31,7 +31,7 @@ export const tripPage = {
     form[side] = code
     form[`${side}Text`] = text
   },
-  mapPicker: hasMapsKey() ? TripMapPicker : null,
+  mapPicker: hasMap() ? TripMapPicker : null,
   query: endQuery,
   read(q) {
     const out = {}

@@ -142,6 +142,8 @@ cp .env .env.local   # 本機想覆蓋時另存 .env.local（.env.local 不進�
 | `VITE_DEV_PORT` | `5173` | dev server 埠號 |
 | `VITE_DEV_PROXY_TARGET` | `https://tdx.jiapi.net` | 開發模式同源 `/txapi` proxy 的轉發目標 |
 | `VITE_GA_ID` | （空） | Google Analytics measurement ID，留空不載入 |
+| `VITE_MAP_PROVIDER` | `google` | 整站的街道地圖用哪一家（`src/maps/index.js` 的 `PROVIDERS`；目前只有 Google），見「地圖」 |
+| `VITE_GOOGLE_MAPS_KEY` | （瀏覽器金鑰） | Google Maps JavaScript API 的瀏覽器金鑰，打開地圖時才載入；留空＝地圖改成外部連結 |
 
 ## 起訖欄位（旅程、軌道運輸、公車客運共用）
 
@@ -198,6 +200,53 @@ cp .env .env.local   # 本機想覆蓋時另存 .env.local（.env.local 不進�
 
 `public_station/list` 的 `Lines` 欄位即為線→站的反向索引（545 站中 14 站同時屬於多條路線，
 例如八堵同時屬於西部幹線與東部幹線），因此路線篩選本身不需要任何額外 API。
+
+## 地圖（路線地圖、站牌位置、地圖選站、旅程選點共用）
+
+全站的街道地圖是同一套元件，分兩層。自己畫的路網圖（`RailwayMap.vue`）不是街道地圖，不在這裡。
+
+- `components/map/MapWindow.vue`：整頁滑出的地圖視窗，各功能都用這一個，props、事件、插槽都直接寫在它上面；`alive`、`visible` 分開，藏起來時地圖不銷毀
+- `components/map/MapView.vue`：地圖本身（載入、畫圖、點選、小視窗、失敗的退路）。`MapWindow` 裡面就是它；以後要放在頁面中間就直接用它
+- 各功能只給資料：`BusRouteMap`（標籤、連線）、`BusStopMap`（標籤）、`BusNearbyMap` 與 `TripMapPicker`（點、圓、站的標記），不碰任何一家的地圖 API
+
+| props | 內容 |
+| --- | --- |
+| `markers` | `[{ id, lat, lng, title, z, mark, fixed }]`；`mark` 是畫法（`maps/marks.js`：`tagMark` 寫字的標籤、`dotMark` 圓點、任意 SVG 路徑），`fixed`＝不能點。多帶的欄位原樣交給 `pick` 與 `popup` |
+| `lines`、`circles` | `[{ id, points, color, width, opacity }]`、`[{ id, lat, lng, r, color }]`（`r` 是公尺） |
+| `focus` | 要看的地方：`{ lat, lng, zoom }` 或 `{ points, padding, maxZoom }`，給一個新的就移過去 |
+| `v-model:view`、`viewKey` | 記住位置與縮放：`viewKey` 相同時，下次打開還原 |
+| `center`、`zoom` | 還沒有 `focus` 時停在哪裡 |
+
+資料換了，地圖自己比對：新的加、變的改、沒了的拿掉；有加減時小視窗關掉。
+
+| 事件 | 什麼時候 |
+| --- | --- |
+| `tap` | 點地圖空白的地方（`{ lat, lng }`） |
+| `pick` | 點標記（`markers` 的那一項） |
+| `zoom` | 縮放級數變了（縮小時換成圓點用） |
+| `ready`、`close` | 地圖好了、關掉視窗 |
+
+| 插槽 | 內容 |
+| --- | --- |
+| `bar`、`side` | 地圖上方的一排；清單（手機在下方、桌機在右邊）。只有 `MapWindow` 有 |
+| 預設 | 壓在地圖上的按鈕、狀態列 |
+| `popup` | 點標記後的小視窗（參數 `marker`），用一般的 Vue 樣板寫 |
+| `failed` | 地圖載不出來時（參數 `reason`）；`MapFallback.vue` 是每個地點一個外部連結的清單 |
+
+### 換一家地圖
+
+整站只用一家，由 `.env` 的 `VITE_MAP_PROVIDER` 決定。要接新的（例如 OpenStreetMap）：在 `src/maps/` 寫一個檔案，照 `index.js` 開頭註解的 `Provider`、`MapHandle` 做出同樣的函式，
+登記在 `PROVIDERS`，名稱加進語系檔（`map.name.*`，「在{map}開啟」用），金鑰之類的設定放 `config/env.js`。各功能的程式不用改。只有 `maps/google.js` 可以碰 `window.google`。
+
+各家和 Google 不同、要在自己的檔案裡處理的地方：
+
+- 金鑰：OpenStreetMap 的圖磚不用金鑰（`usable` 固定回 `true`），但要標示來源、遵守圖磚的使用規定；`onFail` 沒有就回傳空的函式。程式庫在 `load` 裡用 `import()`，打開地圖才下載
+- 標記：Google 吃 SVG 路徑加文字；Leaflet、MapLibre 用 HTML 標記，把 `mark` 畫成 `<svg>`，`label` 的位置跟著 `scale` 放大
+- 點擊：點標記不能同時算點地圖（MapLibre 會往下傳，要擋）；線與圓不能擋點擊
+- 座標：Leaflet 收 `{ lat, lng }`；MapLibre 是先經度再緯度，縮放級數要減 1，圓要自己換成多邊形
+- 縮放停下來：Google 是 `idle`，其他家多半是 `moveend`
+- 小視窗：內容打開後還會變（路線晚一點才查到），不會自己量大小的要在內容變動時重量
+- 大小：Leaflet 要在藏起來又顯示、版面變動後自己呼叫 `invalidateSize()`（`resize`）；縮放鈕放右下角，左上角有我們的按鈕
 
 ## 多語系（i18n）
 
@@ -294,6 +343,7 @@ client/
 │  │  ├─ tripSearch.js     首頁旅程的查詢條件與結果（用 search.js 的 setupSearch）
 │  │  └─ assistant.js      AI 助理：連線、對話紀錄、執行操作指令
 │  ├─ ai/                  AI 助理的純函式：steps（檢查 LLM 的指令）→ plan（換成網址與表單值）、resolve（名稱→代碼）、state（目前畫面→文字）、context（組給 LLM 的情境）、direct（換 token）、sse、client
+│  ├─ maps/                街道地圖的供應商：index（選哪一家與介面）、google、marks（標記的畫法）、layer（清單對到地圖上）
 │  ├─ vendor/              別的專案的程式：chang_json_sdk.js（MIT）
 │  ├─ components/
 │  │  ├─ ai/               AssistantDock（可拖動的圓球與視窗）、AssistantChat（對話）、useDrag
@@ -301,6 +351,7 @@ client/
 │  │  ├─ EndPair.vue       起訖兩塊站牌與對調鈕（旅程、軌道運輸共用）；一塊是 EndField.vue，候選與地圖的記號是 StationMark.vue
 │  │  ├─ EndPicker.vue     選起訖的視窗（旅程、軌道運輸共用）：車站（StationPicker）與街道地圖
 │  │  ├─ StationPicker.vue 選車站的視窗：路線清單（StationList.vue）與路網圖（RailwayMap.vue）
+│  │  ├─ map/              街道地圖（全站共用，見「地圖」）：MapWindow（整頁視窗）、MapView（地圖本身）、MapFallback（載不出來時的連結清單）
 │  │  ├─ JourneyCard.vue   組合結果卡片（區段／時刻／車站／資訊／路線；票價合計與每張票的票價）
 │  │  ├─ ResultOverview.vue 結果總覽：頁籤切換路由圖表／路徑清單，底下共用快速排序
 │  │  ├─ JourneyDiagram.vue 路由圖表（每個組合一欄 SVG 直向路線圖，點了捲到該組合的卡片）
@@ -405,13 +456,13 @@ client/
     頁尾列同範圍同名但不同站位的站牌（不自動合併）；站牌實體縣市（City）和所屬機關不同時兩個都標
   - 兩種地圖開著時網址帶 `map=`（路線地圖 `map=1`、`mapAll=1`；地圖選站 `map=near&lat=&lng=&r=`，點與半徑用 replace 更新）：
     打開地圖是一次 push，從地圖點標記進站牌頁後按上一頁會回到地圖，關地圖是上一頁（`utils/busMapRoute.js`）。
-    地圖面板是 `components/bus/BusFullPanel.vue`（同 V3Sheet 右側整頁，多一個藏起來的狀態）：進站牌頁時地圖只是藏起來不銷毀；
+    進站牌頁時地圖只是藏起來不銷毀（共用的 `MapWindow`，見「地圖」）；
     路線頁在 `BusView` 用 `KeepAlive` 保留（每條路線一份、最多 5 條，暫停時讀自己的網址參數），所以上一頁是同一張地圖（縮放、標記、開著的小視窗都在），
     不重建、不重打 API；頁面真的被丟掉時才照網址參數與 store 的縮放／中心點還原。附近站位的結果另存 sessionStorage（座標＋半徑，最多 10 組）
   - QR Code／分享、票價說明是不記 history 的 `V3Sheet`；QR 用 npm `qrcode` 在前端產生（開啟時才載入）；
-    路線頁的地圖（`components/bus/BusRouteMap.vue`，整頁滑出）把這條路線所有站牌用自訂標籤（站序. 站名）畫在 Google 地圖上並連線，可切換去回程都畫，
-    縮小到 15 級以下改成小圓點（起訖站與高亮站一律顯示標籤），點標記可進站牌頁；Maps JavaScript API 在打開地圖時才載入（`utils/googleMaps.js`），
-    金鑰是 `.env` 的 `VITE_GOOGLE_MAPS_KEY`，留空或載入失敗、金鑰被拒時退回每站「在 Google 地圖開啟」外連；站牌頁的地圖是外連清單
+    路線頁的地圖（`components/bus/BusRouteMap.vue`，整頁滑出）把這條路線所有站牌用自訂標籤（站序. 站名）畫在地圖上並連線，可切換去回程都畫，
+    縮小到 15 級以下改成小圓點（起訖站與高亮站一律顯示標籤），點標記可進站牌頁；站牌頁的地圖（`BusStopMap.vue`）只畫這個站位的站牌，標籤寫往哪裡。
+    地圖載不出來、金鑰被拒時退回每站一個外部連結；沒設金鑰時是外部連結清單（`BusMapPopup.vue`）。共用的部分見「地圖」
   - 首頁、路線頁、站牌頁與班表載入失敗時，錯誤訊息旁有「重試」按鈕（找不到路線或站牌時不顯示）
   - 名稱一律「臺」顯示成「台」（`busName()`）；縣市標籤中文用 `public_bus_route/scopes` 的名稱，其他語系用內建英文名
 - `/about` 說明：分節（快速開始、查詢條件、兩種模式、看懂結果、旅程與 AI 助理、進階功能、資料與服務），沒開放的功能（公車客運、AI 助理）不列，

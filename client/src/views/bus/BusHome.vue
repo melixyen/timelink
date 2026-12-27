@@ -16,7 +16,7 @@ import BusKeypad from '@/components/bus/BusKeypad.vue'
 import BusRouteRow from '@/components/bus/BusRouteRow.vue'
 import BusNearbyMap from '@/components/bus/BusNearbyMap.vue'
 import BusIcon from '@/components/bus/BusIcon.vue'
-import { hasMapsKey } from '@/utils/googleMaps'
+import { hasMap } from '@/maps'
 import { closeMapQuery } from '@/utils/busMapRoute'
 import { busAltName, busName, sortRoutes, sortStopGroups, useBusStore } from '@/stores/bus'
 import { apiErrorText } from '@/utils/apiError'
@@ -204,9 +204,9 @@ function setMode(m) {
 
 const showPad = computed(() => mode.value === 'route')
 
-// 地圖選站（找站牌模式；有 Google 地圖金鑰時才有）。開著時網址是 #/bus?m=stop&map=near&lat=&lng=&r=：
+// 地圖選站（找站牌模式；地圖能用時才有）。開著時網址是 #/bus?m=stop&map=near&lat=&lng=&r=：
 // 打開是 push，點標記進站牌頁後按上一頁會回到地圖（點、半徑從網址還原），關掉是上一頁
-const canNearby = hasMapsKey()
+const canNearby = hasMap()
 // 地圖存在（nearAlive）：在首頁時照網址；進站牌頁、路線頁（二層）時維持原狀，地圖藏著不銷毀，回來直接顯示同一張
 const nearAlive = ref(false)
 watch(

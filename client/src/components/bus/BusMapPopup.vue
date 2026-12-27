@@ -1,13 +1,13 @@
 <script setup>
 /**
  * 地圖（不記 history 的 popup，開發指引 bus_d2 §10）。
- * 每個點都用「在 Google 地圖開啟」外連（https://www.google.com/maps?q=緯度,經度，免金鑰）。
- * 站牌頁用這個；路線頁在 client/.env 有 VITE_GOOGLE_MAPS_KEY 時改用內嵌地圖 BusRouteMap.vue，沒有金鑰時才用這個
+ * 地圖不能放在頁面裡時（maps/index.js 的 hasMap()，例如沒設金鑰）用這個：每個點一個外部連結，在地圖網站開啟
  */
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import V3Sheet from '@/components/V3Sheet.vue'
 import BusIcon from '@/components/bus/BusIcon.vue'
+import { mapUrl, provider } from '@/maps'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -23,24 +23,24 @@ const open = computed({
   set: (v) => emit('update:modelValue', v),
 })
 const list = computed(() => props.points.filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon)))
-const gmap = (p) => `https://www.google.com/maps?q=${p.lat.toFixed(5)},${p.lon.toFixed(5)}`
+const map = computed(() => t(provider.nameKey))
 </script>
 
 <template>
   <V3Sheet v-model="open" from="bottom" :title="title || t('bus.map.title')">
     <div class="bus-pop">
-      <p class="bus-map__hint">{{ t('bus.map.hint') }}</p>
+      <p class="bus-map__hint">{{ t('bus.map.hint', { map }) }}</p>
       <p v-if="!list.length" class="bus-msg">{{ t('bus.map.none') }}</p>
       <ol v-else class="bus-map__list">
         <li v-for="p in list" :key="p.key" :class="{ 'is-current': p.current }">
-          <a :href="gmap(p)" target="_blank" rel="noopener" class="bus-map__a">
+          <a :href="mapUrl(p.lat, p.lon)" target="_blank" rel="noopener" class="bus-map__a">
             <BusIcon name="pin" :size="18" class="bus-map__pin" />
             <span class="bus-map__t">
               <b>{{ p.name }}</b>
               <small v-if="p.note">{{ p.note }}</small>
             </span>
             <BusIcon name="ext" :size="14" class="bus-map__ext" />
-            <span class="sr-only">{{ t('bus.map.open') }}</span>
+            <span class="sr-only">{{ t('bus.map.open', { map }) }}</span>
           </a>
         </li>
       </ol>

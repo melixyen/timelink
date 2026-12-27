@@ -3,7 +3,7 @@
  * 公車首頁「起訖」分頁的表單：起點、終點用和旅程、軌道運輸同一組欄位（EndPair），兩邊可以用不同的方式選，兩端都選好就查：
  *   1. 直接打站名（public_bus_stop/search，同一個地方的同名站位併成一筆，選了全部一起算），一定要從清單選定
  *   2. 路線站牌：搜路線 → 進路線頁「選站模式」（網址 odpick=from|to）→ 點一站回來
- *   3. 地圖（有 Google 地圖金鑰時）：點地圖或定位，半徑 200／300／500 m，用整個範圍或只用一個站位
+ *   3. 地圖（能用時）：點地圖或定位，半徑 200／300／500 m，用整個範圍或只用一個站位
  *   4. 目前位置（300 m）
  * 地圖開著時網址是 #/bus?m=od&map=od&side=from|to&lat=&lng=&r=（push；關掉是上一頁）
  * 手機（fold）：兩端都選好後收成一列（起點 ▶ 終點），結果才不會被欄位推到畫面外；按「改條件」展開，換了起訖就收回去
@@ -16,7 +16,7 @@ import V3Icon from '@/components/V3Icon.vue'
 import V3Sheet from '@/components/V3Sheet.vue'
 import BusRouteRow from '@/components/bus/BusRouteRow.vue'
 import BusNearbyMap from '@/components/bus/BusNearbyMap.vue'
-import { hasMapsKey } from '@/utils/googleMaps'
+import { hasMap } from '@/maps'
 import { closeMapQuery } from '@/utils/busMapRoute'
 import { busName, sortRoutes, useBusStore } from '@/stores/bus'
 import { pointName } from '@/stores/tripSearch'
@@ -34,7 +34,7 @@ const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const bus = useBusStore()
-const canMap = hasMapsKey()
+const canMap = hasMap()
 
 const WAYS = ['routes', 'map', 'here']
 /** 起訖欄位讀寫的是 useBusOd 的端點 */

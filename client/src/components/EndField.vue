@@ -17,7 +17,7 @@ import { usePublicInfoStore } from '@/stores/publicInfo'
 import { usePublicLineStore } from '@/stores/publicLine'
 import { usePublicStationStore } from '@/stores/publicStation'
 import { pointName, setHere } from '@/stores/tripSearch'
-import { hasMapsKey } from '@/utils/googleMaps'
+import { hasMap } from '@/maps'
 import { nameOf, textOn } from '@/utils/format'
 import { busKind, byOperator, MARK_WORDS, markColor, phrase, railFull, railKind, railTag, signCode, tagColor, tagSize } from '@/utils/stationMark'
 import { useStopRoutes, stopKey } from '@/composables/useStopRoutes'
@@ -52,7 +52,7 @@ const stations = usePublicStationStore()
 const lines = usePublicLineStore()
 const bus = useBusStore()
 const listId = useId()
-const canMap = hasMapsKey()
+const canMap = hasMap()
 
 const found = useEndSearch(() => props.uses, 8)
 /** 只找站牌：候選不必和車站分，全部列出來 */
