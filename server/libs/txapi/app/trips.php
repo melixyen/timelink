@@ -39,6 +39,12 @@ function appTripTrips()
             appFail(50321, ['title' => TRANSPORTS['bus']['title']], ['transport' => 'bus']);
         }
         $q['bus'] = false;
+        // 起訖是站牌、站位的要用公車資料才知道在哪裡：沒開放就不查（已開放、只是資料還沒好的，查的時候回 50320）
+        foreach (transportOpen('bus') ? [] : ['from', 'to'] as $k) {
+            if (in_array($q[$k]['type'], ['stop', 'station'], true)) {
+                appFail(50321, ['title' => TRANSPORTS['bus']['title']], ['transport' => 'bus']);
+            }
+        }
     }
     try {
         list($data, $meta) = appTripsCompute($q, $env);
@@ -472,12 +478,20 @@ function appTripsCloser(array $c, array $from, array $to, array $at, array $q, a
     // 那班車開到新的上車站是幾分（從查詢那一天 0 時起算）
     $t = $c['RailMinute'];
     if (isset($ends['Start'])) {
-        array_splice($st, 0, array_search($rides[0]['From']['StationUID'], $st, true) + 1, [$ends['Start']['station']['uid']]);
+        $i = array_search($rides[0]['From']['StationUID'], $st, true);
+        if ($i === false) {
+            return $c;
+        }
+        array_splice($st, 0, $i + 1, [$ends['Start']['station']['uid']]);
         $min = function ($hm) { return (int) substr($hm, 0, 2) * 60 + (int) substr($hm, 3, 2); };
         $t += $rides[0]['DepartureMinute'] - $j['DepartureMinute'] + ($min($ends['Start']['time']) - $min($rides[0]['DepartureTime']) + 1440) % 1440;
     }
     if (isset($ends['Goal'])) {
-        array_splice($st, max(array_keys($st, end($rides)['To']['StationUID'], true)), null, [$ends['Goal']['station']['uid']]);
+        $i = array_keys($st, end($rides)['To']['StationUID'], true);
+        if (!$i) {
+            return $c;
+        }
+        array_splice($st, max($i), null, [$ends['Goal']['station']['uid']]);
     }
     // 重查不到就照原來的，不算這次查詢沒查完（failed 另外給）
     $new = appPlanTry('rail', ['failed' => new ArrayObject()] + $env, function () use ($env, $st, $t) {
@@ -871,7 +885,7 @@ function appTripsRank(array $list, array $q, $window)
 /**
  * 沒有參考價值的公車與接駁方案不列（鐵路的已經由 journeys 挑過）：
  * 比最快的慢太多、轉乘又沒有比較少的；查一個時刻時，到得比較晚、花的時間多四成以上，轉乘和票價也都沒有比較好的；查一個時刻時，離查詢時刻比別的方案遠太多的（例如前一晚的末班車）；有別的走法時，要自己開車接駁的。
- * $both：鐵路、公車都要找。兩邊（有搭鐵路的、全程公車的）各至少留一種搭法，再慢也列
+ * $both：鐵路、公車都要找。兩邊（有搭鐵路的、全程公車的）各至少留一種搭法，再慢也列；只找一種時也至少留一種
  */
 function appTripsDrop(array $list, $back, $window, $both = false)
 {
@@ -895,8 +909,9 @@ function appTripsDrop(array $list, $back, $window, $both = false)
         $late = $back ? $first - $j['DepartureMinute'] : $j['ArrivalMinute'] - $first;
         return $j['Kind'] === 'rail' || (($j['TravelMinutes'] <= $max || $j['TransferCount'] < $few) && ($window || ($late <= $max && !$worse($j))));
     });
-    foreach ($both ? [true, false] : [] as $bus) {
-        $side = array_filter($list, function ($j) use ($bus) { return ($j['Kind'] === 'bus') === $bus; });
+    // 只找一種時整份算一邊：最快的離查詢時刻太遠、離得近的又太慢，兩個都不列就變成沒有方案
+    foreach ($both ? [true, false] : [null] as $bus) {
+        $side = $bus === null ? $list : array_filter($list, function ($j) use ($bus) { return ($j['Kind'] === 'bus') === $bus; });
         if ($side && !array_intersect_key($side, $keep)) {
             // 查一段時間時留最快的那種搭法的每一班
             $cmp = appJourneySortCmp()[$window ? 'duration' : ($back ? 'late' : 'arrival')];
@@ -981,7 +996,7 @@ function appTripsFixedParts(array $r, array $env)
     foreach ($r['Legs'] as $l) {
         if (($l['Mode'] ?? '') === 'bus') {
             $flush();
-            $parts[] = ['kind' => 'bus', 'journey' => appTripsFixedBus($l)];
+            $parts[] = ['kind' => 'bus', 'journey' => appTripsFixedBus($l, $env['until'] ?? null)];
         } elseif ($l['Type'] === 'walk' && !($isRail($l['From']) && $isRail($l['To']))) {
             $flush();
             // 兩支站牌之間沒寫分鐘的是同名的對向站牌：和一般查詢一樣不算步行，路由字串由 appTripsRoute 照樣補上
@@ -996,8 +1011,8 @@ function appTripsFixedParts(array $r, array $env)
     return $parts;
 }
 
-/** 路由字串的公車段 → public_bus_od/plan 格式的方案（只有這一段），票價一起查好 */
-function appTripsFixedBus(array $l)
+/** 路由字串的公車段 → public_bus_od/plan 格式的方案（只有這一段），票價一起查好。$until：最晚算到什麼時候（appTick） */
+function appTripsFixedBus(array $l, $until = null)
 {
     $uid = function ($code) {
         $e = appTripsEndCode($code);
@@ -1008,7 +1023,7 @@ function appTripsFixedBus(array $l)
     };
     $a = $uid($l['From']);
     $b = $uid($l['To']);
-    $plan = appBusOdPlan(appBusOdEndpoint(['kind' => 'stop', 'stops' => [$a]]), appBusOdEndpoint(['kind' => 'stop', 'stops' => [$b]]), 1, null, true);
+    $plan = appBusOdPlan(appBusOdEndpoint(['kind' => 'stop', 'stops' => [$a]]), appBusOdEndpoint(['kind' => 'stop', 'stops' => [$b]]), 1, $until, true);
     $best = null;
     foreach ($plan['Journeys'] as $j) {
         if ($j['Kind'] !== 'direct') {

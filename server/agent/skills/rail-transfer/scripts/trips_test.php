@@ -1,7 +1,7 @@
 <?php
 /**
  * app_trip/trips 的純函式測試（libs/txapi/app/trips.php 與 route.php 的公車段）：起訖代碼、路由字串、接成一個方案、標籤與挑選。
- * 資料全用假的，不讀離線資料、不連網路。改了 trips.php 或 route.php 就跑一次。
+ * 方案、車站、站牌都用假的，不連網路；別名站（臺北-環島）照實際的轉乘規則，所以本機要先有鐵路的離線資料。改了 trips.php 或 route.php 就跑一次。
  *
  *   php agent/skills/rail-transfer/scripts/trips_test.php        （在 server/ 執行；有失敗時結束代碼 1）
  */
@@ -106,6 +106,9 @@ $r = appTripsRank([$k('a', 600, 660, 0, null, ['Limited' => true]), $k('b', 610,
 same('限時段的排後面、不標最快', [$names($r), $r[0]['Tags'][0]], [['b', 'a'], 'Fastest']);
 $cheap = $k('cheap', 600, 760, 0, 10);
 same('又晚又久又沒有比較好的不列；比較便宜的照列', $names(appTripsRank([$k('a', 600, 660, 0, 50), $k('worse', 600, 700, 1, 60), $cheap], $q, false)), ['a', 'cheap']);
+
+same('最快的離查詢時刻太遠、離得近的又太慢：留最接近時刻的一種，不能全部不列',
+     [$names(appTripsRank([$k('early', 500, 560), $k('slow', 700, 1000, 1)], ['by' => 'arr', 'sort' => 'late'] + $q, false)), $names(appTripsRank([$k('far', 1000, 1060), $k('slow', 600, 860, 1)], $q, false))], [['slow'], ['slow']]);
 
 /* 鐵路、公車都要找：兩邊各至少留一種 */
 $two = ['rail' => true] + $q;
@@ -213,6 +216,11 @@ $near = function (array $c, array $at = [], array $e = []) use ($here, $dep, $en
 same('改在車會停、最近的那一站上車（通過不停的不算），時刻照那一站的', [$near($card), $asked], [['M-3.M.M-5', 'M-3', 100, 1441 - appPlanMinutes(100), 1450], [['M-3.M.M-5', 1441]]]);
 $same = ['M-1.M.M-5', 'M-1', 600, 1427, 1450];
 same('重查不到、比原來晚到、超出查的時段：照原來的', [$near($card, [], ['sameRoute' => function () { return null; }]), $near($card, [], ['sameRoute' => function ($c, $t) { return ['route' => $c, 'DepartureMinute' => $t, 'ArrivalMinute' => 1460]; }]), $near($card, ['end' => 1430])], [$same, $same, $same]);
+$odd = $card;
+$odd['Journey']['route'] = 'X-1.M.X-5';
+$asked = [];
+$r = appTripsCloser(['Goal' => ['Station' => ['StationUID' => 'M-5'], 'Meters' => 600, 'Minutes' => 11, 'Access' => 'walk'], 'Start' => ['Access' => ''] + $card['Start']] + $odd, $here, $here, $dep, [], $env);
+same('路由字串裡沒有那班車的上下車站：照原來的，不重查', [$near($odd)[0], $r['Journey']['route'], $asked], ['X-1.M.X-5', 'X-1.M.X-5', []]);
 same('本來就最近、搭公車去的：不用改', [$near(['Start' => ['Meters' => 90] + $card['Start']] + $card)[1], $near(['Start' => ['Access' => 'bus'] + $card['Start']] + $card)[1]], ['M-1', 'M-1']);
 $r = appTripsCloser(['Start' => ['Access' => ''] + $card['Start'], 'Goal' => ['Station' => ['StationUID' => 'M-5'], 'Meters' => 600, 'Minutes' => 11, 'Access' => 'walk'], 'ArrivalMinute' => 1461] + $card, $here, $here, $dep, [],
                     ['sameRoute' => function ($c, $t) { return ['route' => $c, 'DepartureMinute' => $t, 'ArrivalMinute' => 1441]; }] + $env);

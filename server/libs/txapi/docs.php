@@ -529,7 +529,7 @@ GET https://{$host}/txapi/app_trip/trips?from=THSR-1040&to=BUS-TPE-2219&use=bus&
 | `from`、`to` | 代碼：車站 `TRA-1000`、站牌 `STOP-<StopUID>`、站位 `BUS-<縣市>-<StationID>`（同一個地方登記成好幾個站位時接著寫，例如 `BUS-TPE-1793-NWT-50041`，全部算進去；同名、在其中任何一個 100 m 內的本來就會算到，不必寫）、座標 `GEO-<緯度>-<經度>`（乘以十萬的整數，可再接 `-<半徑公尺>`） |
 | `from_text`、`to_text` | 沒有代碼時用文字找：同名的車站、站牌一起比，起點和終點一起挑（在同一個生活圈的優先，再看遠近、有沒有車站、站牌多不多；分數在 `APP_PLACE_*`）。夜市、老街這類景點沒有同名的站牌時用簡稱找（「士林夜市」→「士林」），別的生活圈有一個有名得多的就選那個。有代碼時是顯示用的名稱 |
 | `from_scope`、`to_scope` | 文字的地點在哪個縣市（代碼同 `public_bus_stop` 的 scope，逗號分隔）。不確定時接每個縣市的可能性 0～1（`KHH:0.8,TNN:0.2`；沒寫是 1）：可能性高的優先，不會排除別的縣市。說的縣市沒有、找到的又離另一端很遠時，當成找不到（`Missing`） |
-| `use` | `rail`、`bus`，逗號分隔；沒給是全部 |
+| `use` | `rail`、`bus`，逗號分隔；沒給是全部。公車還沒開放時只找鐵路；只要公車、或起訖是站牌、站位的回 503（50321） |
 | `week` 或 `date`；`search_time`，或 `start`、`end`；`by`、`sort`、`extra`、`limit`、`max_transfers` | 同 `journeys` |
 | `r` | 車站、座標附近多少公尺內的站牌都算。沒給是 {$busRadiusDef}，主要車站照各站自己的設定（`transfer/data/transfer_settings.json` 的 `BusStops`，例如臺北 500、新城 650）；座標附近都沒有時用最近的站牌（10 公里內，`APP_NEAREST_MAX_METERS`），過去那一段算進整趟 |
 | `routes` | 只查這幾條路由（逗號分隔，可以有公車段；頭尾要和 `from`、`to` 相同），要和 `start`、`end` 一起給 |
@@ -540,7 +540,7 @@ GET https://{$host}/txapi/app_trip/trips?from=THSR-1040&to=BUS-TPE-2219&use=bus&
 - 方案的 `Kind`：`rail` 只有鐵路（兩端都是車站時就是 `journeys` 的結果）、`mixed` 鐵路接公車或步行、`bus` 只有公車
 - 公車段是 `Type` 為 `ride`、`Mode` 為 `bus` 的段：`LineUID` 是路由字串的寫法，`From`、`To` 的 `StationUID` 是 `STOP-…`，其他欄位同 `public_bus_od/plan`。時刻照班表推估（`DepartureSource`、`ArrivalSource` 是 `estimate`）
 - 步行段的 `Far` 為 true：走不到、也沒有接得上的公車，分鐘數是開車的估計；有別的走法時不列這種方案
-- 慢很多、轉乘和票價也沒有比較好的公車與接駁方案不列。鐵路、公車都要找（`use` 沒給或 `rail,bus`）時例外：有搭鐵路的、全程公車的各至少列一種搭法，再慢也列（那個時段沒有車、或查不到的除外）
+- 慢很多、轉乘和票價也沒有比較好的公車與接駁方案不列（至少留一種搭法）。鐵路、公車都要找（`use` 沒給或 `rail,bus`）時例外：有搭鐵路的、全程公車的各至少列一種搭法，再慢也列（那個時段沒有車、或查不到的除外）
 - 直達的公車路線有好幾條子路線（停靠方式不同）時一起對班次，列最近的一班；有的子路線沒有班次資料、有的有時，只用有的
 - 所有 `*Minute` 都從查詢那一天 0 時起算（`service_week` 等於 `week`）。同一 IP 同時最多 {$tripsRun} 個，超過回 429（42905）
 
