@@ -368,7 +368,7 @@ client/
 
 ## 頁面
 
-- `/` 旅程（`TripHomeView.vue`）：鐵路與公車一起查，畫面、動作、三層跳轉就是軌道運輸那一頁（`SearchView`），不同的地方集中在：
+- `/` 旅程（`TripView.vue`；`/trip` 是同一頁，網址參數也一樣）：鐵路與公車一起查，畫面、動作、三層跳轉就是軌道運輸那一頁（`SearchView`），不同的地方集中在：
   - `composables/useSearchPage.js`：一頁要提供的東西（store、網址、表單、選站、常用路線、起訖名稱、空結果的說明），沒有 `provide` 時是軌道運輸；`tripPage.js` 是首頁的。結果元件一律用 `useSearch()` 取 store，不直接用 `useSearchStore`
   - `stores/tripSearch.js`：用 `stores/search.js` 的 `setupSearch()`，換掉起訖、查詢與路由清單。只選鐵路、兩端都是車站時直接打 `journeys`，結果和軌道運輸一樣
   - `components/trip/TripSearchForm.vue`：「搭乘」一排開關（`TransportToggle`：一種交通工具一個核取方塊，至少留一種；完整名稱是提示）→ 起訖（`EndPair`，見「起訖欄位」）→ `SearchBoard`、`SearchAdvanced`，都和軌道運輸的表單共用。選站的方法與條件跟著選用的交通工具出現
@@ -409,15 +409,6 @@ client/
   左右捲動，點一欄捲到下方同一個組合的詳細時刻（卡片 `id="journey-<索引>"`，短暫亮框）；
   跳過去時記下原本的捲動位置，出現回上一頁的箭頭（`diagram.back`，桌面版左下角、手機版「回到頂端」旁），按了捲回圖表原位置，
   圖表大半還在畫面上時不顯示，重新查詢、換排序或勾選後不再提供。圖表與卡片都用 `visibleJourneys`，路徑勾選會同步
-- `/trip` 完整動線：AI 助理的方案卡片點開的全覽；沒帶條件時導到首頁（`TripView.vue`＋`components/trip/`、`stores/trip.js`、`utils/trip.js`）：起點、終點各一個輸入框（車站、站牌、地點、目前位置），其他條件收在一行摘要裡；
-  有結果時整個表單收成一行（起訖、日期、時刻），按「改條件」才展開。結果直接列在下面，一次看一個方案（`TripPlans.vue`：上方黏住的 tab、手機左右滑（tab 下面一條橫的彩色線段依序標出搭什麼車：TRA、THSR、捷運路線代號、BUS，長短照搭乘時間）、鍵盤左右鍵，看到第幾個記在網址的 `n`），一個方案一條縱向時間軸，步行、候車、火車捷運、公車從頭接到尾，不必點進別的畫面。導航暫時放在「其他」（桌機沒有這個選單，排在最後）
-  - 網址 `#/trip?<app_trip/plan 的參數>[&n=第幾個方案]`：手動查詢、AI 助理的卡片、分享的網址都是同一個查詢，只看網址
-  - 資料只來自 `app_trip/plan`：鐵路段是 `app_trip/journeys` 的方案，公車段是 `public_bus_od/plan` 的方案，前端只把時刻接起來，不改內容
-  - 點一段搭乘跳出對話視窗，不換網址、裡面沒有連結，按上一頁先關視窗，按下一頁不會再打開（`composables/useBackClose.js`）：臺鐵、高鐵是全程時刻表，捷運只有搭乘區間（中間站的時刻是推算的），用查詢頁的 `TrainStopsModal`；
-    公車是路線站牌列表（`TripBusStops.vue`，站序來自 `public_bus_route/detail`，只有上下車的站寫推估時刻）。都標出搭乘範圍、捲到上車站，可以切「只看這段／全線」
-  - 每個鐵路段、公車段的最後有連結，用同樣的條件開 `/search`、`/bus?m=od`（公車用實際上下車的站位當起訖）看詳細。
-    離開時記下網址參數與捲動位置（`stores/trip.js` 的 `last`），按上一頁或從導航回來都是最後的結果、同一個位置，不重查；已經在這一頁時點導航是空白重來
-  - 自己打字沒有從清單選的：完全是站名（前面可以寫系統、後面可以寫「站」）才當車站，其他當地點，由後端用站牌資料找
 - `/bus` 公車客運（英文 Bus，`BusView.vue` 外殼＋`views/bus/`，開發指引 bus_d2）：只打本站離線 API `/txapi/public_bus_*`，不直打 TDX、本版不接動態
   - 三種畫面同一個路由紀錄（`/bus/:kind(route|stop)?/:id?`，name 一律是 `bus`，導覽列在二層也亮著）；換頁的捲動由 `BusView` 處理：往前回到頂端，上一頁還原位置
   - `#/bus?q=284`（找站牌加 `m=stop`）查詢首頁：全國一起找（不帶 scope、`limit=100`），結果在前端重排：完全相符絕對最前 → 開頭相符 → 包含，

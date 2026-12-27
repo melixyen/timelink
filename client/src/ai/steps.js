@@ -39,7 +39,7 @@ const options = (v) => {
   return list.length >= 2 ? list : undefined
 }
 const PREFER = oneOf('fastest', 'shortest', 'transfers', 'cheapest')
-/** 最多轉幾次（範圍同後端 app_trip/plan） */
+/** 最多轉幾次（範圍同後端 app_trip/trips） */
 const changes = (v) => (/^[0-5]$/.test(String(v ?? '').trim()) ? Number(v) : undefined)
 /** trip_plan 和 ask_location 共用：目的地、什麼時候、用戶明說的條件 */
 const TRIP = { to: text, to_system: text, place: text, city: text, date, time, by: oneOf('dep', 'arr'), only: oneOf('rail', 'bus', 'hsr'), prefer: PREFER, no_hsr: bool, no_express: bool, max_transfers: changes }

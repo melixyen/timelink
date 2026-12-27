@@ -121,6 +121,27 @@ $uids = function ($list) { return array_column(array_column($list, 'station'), '
 $best = function ($s, $m) { return ['station' => $s, 'meters' => $m]; };
 same('走不到：有直達公車的才算，班次多的先，太遠的不要', $uids(appTripsNearby(['pos' => [25.0, 121.5]], $best($env['open'][0], 2200), false, ['week' => 1], $env)), ['TRA-C', 'TRA-B']);
 same('走得到：加一個別的系統走得到的', $uids(appTripsNearby(['pos' => [25.015, 121.5]], $best($env['open'][0], 550), false, ['week' => 1], $env)), ['TRTC-D']);
+
+/* 只有文字的起訖：同名的車站優先；說了縣市的是那裡的地點，先找地點 */
+$stop = function ($scope, $lat) { return ['Scope' => $scope, 'City' => $scope, 'StationID' => '1', 'StationName' => ['Zh_tw' => '忠義'], 'Match' => 'exact', 'StopUIDs' => [$scope . '1'], 'Position' => ['Lat' => $lat, 'Lon' => 121.5]]; };
+$env = ['until' => null, 'max' => 10000, 'failed' => new ArrayObject(), 'stations' => [['uid' => 'TRTC-R23', 'rank' => 3, 'out' => ['StationName' => ['Zh_tw' => '忠義', 'En' => 'Zhongyi']]]],
+        'stops' => function ($name) use ($stop) { return $name === '忠義' ? [$stop('TPE', 25.13), $stop('TNN', 22.99)] : []; }];
+$both = ['rail' => true, 'bus' => true];
+$text = function ($scopes, $q = null, $e = []) use ($env, $both) { $r = appTripsText('忠義', $q ?? $both, null, $e + $env, $scopes); return $r['uid'] ?? $r['lat'] ?? null; };
+same('文字：同名的車站優先', $text([]), 'TRTC-R23');
+same('文字：說了縣市先找那裡的地點', $text(['TNN']), 22.99);
+same('文字：說了縣市但沒有這個地點，還是找同名的車站', $text(['TNN'], null, ['stops' => function () { return []; }]), 'TRTC-R23');
+same('文字：只搭鐵路時不找站牌', $text(['TNN'], ['rail' => true, 'bus' => false]), 'TRTC-R23');
+
+/* 座標附近沒有站牌：改用最近的站牌 */
+$end = function ($m, $r = 300) { return ['od' => ['kind' => 'geo', 'lat' => 25.0, 'lon' => 121.5, 'r' => $r], 'stop' => $m === null ? null : ['Distance' => $m, 'Position' => ['Lat' => 25.01, 'Lon' => 121.5]]]; };
+same('範圍裡有站牌：照原來的查', appTripsStop($end(200)), [$end(200)['od'], null]);
+same('十公里內都沒有站牌：照原來的查', appTripsStop($end(null)), [$end(null)['od'], null]);
+$r = appTripsStop($end(700));
+same('改從最近的站牌查，走過去算一段', [$r[0]['lat'], $r[0]['r'], $r[1]['Legs'][0]['Meters'], $r[1]['Legs'][0]['Minutes'], isset($r[1]['Legs'][0]['Far'])], [25.01, (int) APP_PLAN_BUS_STOP, 700, appPlanMinutes(700), false]);
+same('走不到的標出來', !empty(appTripsStop($end(5000))[1]['Legs'][0]['Far']), true);
+$ride = ['Kind' => 'bus', 'Legs' => [['Far' => true]]];
+same('全程公車也一樣：有別的走法時不列要自己開車的', $names(appTripsRank([$k('a', 600, 700), $k('far', 600, 640, 0, null, $ride)], $q, false)), ['a']);
 same('台灣大學也找台大', in_array('台大', appPlanPlaceNames('國立臺灣大學'), true), true);
 
 echo $count - $fail, " 項通過、{$fail} 項失敗\n";

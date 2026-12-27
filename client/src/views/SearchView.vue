@@ -1,6 +1,6 @@
 <script setup>
 /**
- * 軌道運輸的時刻檢索（第三版），首頁的旅程（TripHomeView）也用這一頁，不同的地方見 composables/useSearchPage.js。三種版面（utils/media useLayout）：
+ * 軌道運輸的時刻檢索（第三版），首頁的旅程（TripView）也用這一頁，不同的地方見 composables/useSearchPage.js。三種版面（utils/media useLayout）：
  *   mobile ≤1023：
  *     第一層：還沒查詢時是查詢表單；查出結果後上方藍色帶子（起訖、條件、排序、篩選）＋「路由圖表／路徑」＋換時間列＋圖表。
  *       點圖表一欄 → 第二層；藍框＝目前那張卡（剛查詢是第 1 張，從第二層返回時框住最後看的那張並橫向置中）
@@ -236,7 +236,8 @@ async function searchRoutes(codes, keepView = false) {
 
 /** 查出結果後：選中第 1 張（分享連結帶 card 時選那張）；1280 版面預設打開右側的路由圖表 */
 function afterSearch(keepView) {
-  current.value = keepView && cardParam.value >= 0 ? cardParam.value : 0
+  current.value = 0
+  if (keepView) showCard()
   if (layout.value === 'mid' && search.visibleJourneys.length && !(keepView && route.query.card)) {
     search.overviewTab = 'diagram'
     panelOpen.value = true
@@ -372,9 +373,6 @@ watch(deckOpen, (v, old) => {
   if (v) trainLockScroll()
   else if (old) trainUnlockScroll()
 })
-watch(cardParam, (i) => {
-  if (i >= 0) current.value = i
-})
 onBeforeUnmount(() => {
   if (deckOpen.value) trainUnlockScroll()
 })
@@ -489,14 +487,17 @@ function scrollToCard(i) {
   el.scrollIntoView({ behavior: reduced.value ? 'auto' : 'smooth', block: 'start' })
 }
 
-/** 分享網址帶 card：桌機捲到那張 */
-watch(
-  () => [cardParam.value, layout.value],
-  ([i]) => {
-    if (i >= 0 && !isMobile.value) nextTick(() => scrollToCard(i))
-  },
-)
-
+/** 網址帶 card（分享的網址、AI 助理的方案卡片）：選中那張，桌機捲過去 */
+function showCard() {
+  const i = cardParam.value
+  if (i < 0) return
+  current.value = i
+  if (isMobile.value) return
+  // 換成另一次查詢的結果時，舊卡片要再過兩格畫面才拿掉（TransitionGroup），拿掉後位置才對
+  lockUntil = performance.now() + 900
+  setTimeout(() => i === cardParam.value && scrollToCard(i), 60)
+}
+watch(() => [cardParam.value, layout.value], showCard)
 
 /**
  * 把網址 query 套用到表單並查詢（初次進入與之後手改網址列共用）：
@@ -539,7 +540,7 @@ async function applyQuery() {
     if (search.searched || search.loading || search.journeys.length) clearResults()
     return
   }
-  if (same && search.journeys.length) return
+  if (same && search.journeys.length) return showCard()
   form.mode = mode
   Object.assign(form, ends)
   form.by = by

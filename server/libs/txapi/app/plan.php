@@ -146,13 +146,19 @@ function appPlanEndParam($p)
         }
         $pos = [(float) $lat, (float) $lon];
     }
+    return ['station' => $station, 'place' => $place, 'scopes' => appPlanScopeParam($p), 'pos' => $pos];
+}
+
+/** 地點在哪些縣市（<p>_scope，可以好幾個）：同名的地點先找這些縣市的 */
+function appPlanScopeParam($p)
+{
     $scopes = appParamList($p . '_scope');
     foreach ($scopes as $s) {
         if (!isset(busScopes()[$s])) {
             appFail(40020, ['param' => $p . '_scope', 'detail' => '不認得的縣市代碼 ' . $s . '，可用：' . implode('、', array_keys(busScopes()))]);
         }
     }
-    return ['station' => $station, 'place' => $place, 'scopes' => $scopes, 'pos' => $pos];
+    return $scopes;
 }
 
 /** 公車查不查得到：已開放（後臺身分不必等開放）而且資料庫可以用 */

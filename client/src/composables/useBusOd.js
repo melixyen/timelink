@@ -128,6 +128,14 @@ export function useBusOd() {
     else from.value = spec
     editing.value = true
   }
+  /** 結果上方的「‹」：回到填好的表單，同旅程、軌道運輸。前一筆紀錄就是表單時退回去（和返回鍵一樣），不是（分享連結直接打開的）才取代現在這一筆 */
+  function back() {
+    const at = window.history.state?.back
+    const prev = at && router.resolve(at)
+    if (prev?.path === '/bus' && prev.query.m === 'od' && !prev.query.map && !(prev.query.from && prev.query.to)) return router.back()
+    const { from: _from, to: _to, ...query } = route.query
+    return router.replace({ path: '/bus', query })
+  }
   /** 「收起」：有一端還沒選好時回到查的那一組，下次打開才是完整的 */
   function fold() {
     if (!ready.value) [from.value, to.value] = [asked.value.from, asked.value.to]
@@ -182,5 +190,5 @@ export function useBusOd() {
     },
     { immediate: true },
   )
-  return { from, to, asked, editing, limit, data, loading, error, ready, run, submit, setEnd, fold, more, nameOf, askedName, urlEnd }
+  return { from, to, asked, editing, limit, data, loading, error, ready, run, submit, setEnd, back, fold, more, nameOf, askedName, urlEnd }
 }

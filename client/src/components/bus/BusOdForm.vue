@@ -6,7 +6,7 @@
  *   3. 地圖（能用時）：點地圖或定位，半徑 200／300／500 m，用整個範圍或只用一個站位
  *   4. 目前位置（300 m）
  * 地圖開著時網址是 #/bus?m=od&map=od&side=from|to&lat=&lng=&r=（push；關掉是上一頁）
- * 手機（fold）：兩端都選好後收成一列（起點 ▶ 終點），結果才不會被欄位推到畫面外；按「改條件」展開，換了起訖就收回去
+ * 手機（fold）：兩端都選好後收成一列（起點 ▶ 終點），結果才不會被欄位推到畫面外；按「改條件」展開，按「‹」回到填好的表單
  */
 import { computed, nextTick, onBeforeUnmount, provide, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -154,6 +154,7 @@ function onPickStation(st) {
   <div class="bod-form">
     <section v-if="folded" class="v3-band bod-band">
       <div class="v3-band__l1">
+        <button type="button" class="v3-band__back" :aria-label="t('v3.band.back')" :title="t('v3.band.back')" @click="od.back()"><V3Icon name="back" :size="18" /></button>
         <b class="v3-band__od">
           <span>{{ od.askedName('from') || '…' }}</span><span class="arw" aria-hidden="true">▶</span><span>{{ od.askedName('to') || '…' }}</span>
         </b>

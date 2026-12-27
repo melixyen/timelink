@@ -176,3 +176,30 @@ test('去別頁再回來：選到一半的欄位還在', async () => {
   assert.deepEqual(x.form(), [A, ''])
   assert.equal(x.asked.length, 0)
 })
+
+test('結果上方的「‹」：前一筆是表單就退回去；分享連結直接打開的換成表單，欄位都還在', async (t) => {
+  const before = globalThis.window
+  t.after(() => (globalThis.window = before))
+  const x = await open('/bus')
+  await x.router.push('/bus?m=od')
+  x.od.setEnd('from', A, NAMES[A])
+  x.od.setEnd('to', B, NAMES[B])
+  x.od.submit(true)
+  await x.settle()
+  assert.deepEqual(x.url(), [A, B])
+  globalThis.window = { history: { state: { back: '/bus?m=od' } } }
+  x.od.back()
+  await x.settle()
+  assert.deepEqual([x.url(), x.form(), x.od.asked.value], [[undefined, undefined], [A, B], null])
+  x.router.back()
+  await x.settle()
+  assert.equal(x.router.currentRoute.value.fullPath, '/bus', '退回表單那一筆，不多寫紀錄')
+
+  for (const back of [null, '/', `/bus?m=od&from=${A}&to=${C}`]) {
+    const y = await open(`/bus?m=od&from=${A}&to=${B}`)
+    globalThis.window = { history: { state: { back } } }
+    y.od.back()
+    await y.settle()
+    assert.deepEqual([y.router.currentRoute.value.fullPath, y.form(), y.od.asked.value], ['/bus?m=od', [A, B], null], String(back))
+  }
+})

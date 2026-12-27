@@ -6,7 +6,7 @@ import { formatPosition, nameOf, SYSTEMS } from '@/ai/resolve'
 import { parseEnd } from '@/utils/tripEnd'
 
 /** 頁面的名稱，和畫面上導航的字相同；參考文件（prompt/site.md、commands.md）寫的也是這些 */
-export const PAGES = { home: '旅程（首頁）', search: '軌道運輸', bus: '公車客運', stations: '車站', lines: '路線', about: '說明', preference: '偏好', station: '車站時刻表', trip: '完整動線' }
+export const PAGES = { home: '旅程（首頁）', search: '軌道運輸', bus: '公車客運', stations: '車站', lines: '路線', about: '說明', preference: '偏好', station: '車站時刻表' }
 /** 帶幾列查詢結果：前幾列之外，最早到、最快、轉乘最少、最便宜的一定帶 */
 const RESULTS = 8
 const TAG = { Fastest: '最早到', ShortestTime: '車程最短', FewestTransfers: '轉乘最少', Cheapest: '最便宜' }

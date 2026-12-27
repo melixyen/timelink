@@ -4,6 +4,7 @@
  *   use      選用的交通工具：''（全部）、'rail'、'bus'
  *   r        車站、座標附近多少公尺內的站牌都算
  *   max      最多轉乘幾次（''＝不限）
+ * AI 助理的方案卡片用 look 照同樣的條件查，查到的用 remember 記著：點卡片打開首頁時不必再查一次，列出來的方案也一樣
  * 查詢用 app_trip/trips；只選鐵路、兩端都是車站時和軌道運輸是同一個查詢，直接用 app_trip/journeys
  */
 import { computed, ref } from 'vue'
@@ -41,7 +42,20 @@ export function usesOf(form) {
 
 const railOnly = (form) => !usesOf(form).bus && isRailEnd(form.from) && isRailEnd(form.to) && form.max === ''
 
+/** 記著幾次助理查到的結果 */
+const KEEP = 8
+/** 沒有值的參數不送出去，不算不同 */
+const paramsKey = (params) => new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined)).toString()
+
 export const useTripSearchStore = defineStore('tripSearch', () => {
+  const kept = new Map()
+  /** 送出查詢。options 給 waitTurn（助理按停止時不再等） */
+  async function fetchTrips(params, form, options) {
+    if (railOnly(form)) return api.journeys(params)
+    const res = await waitTurn(() => api.trips({ ...params, extra: usesOf(form).rail ? params.extra : 0 }), options)
+    for (const e of [res?.data?.From, res?.data?.To]) if (e?.City) useBusStore().noteCity(e.StationUID, e.City)
+    return res
+  }
   const store = setupSearch({
     extra: { fromText: '', toText: '', use: '', r: OD_RADIUS_DEFAULT, max: '' },
     ready: (f) => !!(f.from || f.fromText.trim()) && !!(f.to || f.toText.trim()),
@@ -58,12 +72,7 @@ export const useTripSearchStore = defineStore('tripSearch', () => {
       if (f.max !== '') out.max_transfers = f.max
       return out
     },
-    async journeys(params, form) {
-      if (railOnly(form)) return api.journeys(params)
-      const res = await waitTurn(() => api.trips({ ...params, extra: usesOf(form).rail ? params.extra : 0 }))
-      for (const e of [res?.data?.From, res?.data?.To]) if (e?.City) useBusStore().noteCity(e.StationUID, e.City)
-      return res
-    },
+    journeys: async (params, form) => kept.get(paramsKey(params)) || fetchTrips(params, form),
     /** 兩端都是車站時有完整的鐵路路由清單；含公車的路由沒有清單，補上查出來的（listResults） */
     async routes(form) {
       const rail = usesOf(form).rail && isRailEnd(form.from) && isRailEnd(form.to)
@@ -71,5 +80,16 @@ export const useTripSearchStore = defineStore('tripSearch', () => {
     },
     listResults: true,
   })
-  return { ...store, uses: computed(() => usesOf(store.form)) }
+  const paramsOf = (values) => store.travelerParams({ limit: config.defaultResultLimit, ...values })
+  /** 照 values（表單的欄位，旅客模式）查一次，不動畫面上的查詢。scope：打字的起訖在哪些縣市 { from, to } */
+  const look = (values, scope = {}, options) => fetchTrips({ ...paramsOf(values), from_scope: scope.from || undefined, to_scope: scope.to || undefined }, values, options)
+  function remember(values, res) {
+    // 有些資料這次沒查到：打開時再查一次
+    if (res.data.Incomplete?.length) return
+    const key = paramsKey(paramsOf(values))
+    kept.delete(key)
+    kept.set(key, res)
+    while (kept.size > KEEP) kept.delete(kept.keys().next().value)
+  }
+  return { ...store, uses: computed(() => usesOf(store.form)), look, remember }
 })

@@ -346,6 +346,9 @@ export function setupSearch({
     }
   }
 
+  /** 旅客模式：表單 → 查詢參數 */
+  const travelerParams = (f) => ({ ...ends(f), week: f.week, search_time: f.time, by: f.by, extra: f.extra, limit: f.limit })
+
   /** 回傳方案；失敗是 null；查到一半被新的查詢或 reset 取代是 false（呼叫的地方不要再動畫面與網址） */
   async function run() {
     if (!canSearch.value) {
@@ -365,14 +368,7 @@ export function setupSearch({
     if (isTraveler.value) pickedRoutes.value = []
     const routed = pickedRoutes.value.length > 0
     const params = isTraveler.value
-      ? {
-          ...ends(form),
-          week: form.week,
-          search_time: form.time,
-          by: form.by,
-          extra: form.extra,
-          limit: form.limit,
-        }
+      ? travelerParams(form)
       : {
           ...ends(form),
           week: form.week,
@@ -443,5 +439,6 @@ export function setupSearch({
     run,
     loadRouteOptions,
     searchWithRoutes,
+    travelerParams,
   }
 }

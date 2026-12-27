@@ -16,9 +16,11 @@ const SearchView = lazyPage(() => import('@/views/SearchView.vue'))
 // 載不到或使用者取消等待就不換頁（見下方 onError）
 const routes = [
   {
+    // /trip 是同一頁，網址參數也一樣
     path: '/',
+    alias: '/trip',
     name: 'home',
-    component: lazyPage(() => import('@/views/TripHomeView.vue')),
+    component: lazyPage(() => import('@/views/TripView.vue')),
     meta: { titleKey: 'nav.journey' },
   },
   {
@@ -35,14 +37,6 @@ const routes = [
     name: 'bus',
     component: lazyPage(() => import('@/views/BusView.vue')),
     meta: { titleKey: 'nav.bus', transport: 'bus' },
-  },
-  {
-    // 完整動線：AI 助理的方案卡片點開的全覽，參數同 app_trip/plan（utils/trip.js）。沒帶條件的（選單、舊書籤）到首頁查
-    path: '/trip',
-    name: 'trip',
-    component: lazyPage(() => import('@/views/TripView.vue')),
-    beforeEnter: (to) => (Object.keys(to.query).some((k) => k !== 'lang') ? true : { path: '/', query: to.query, replace: true }),
-    meta: { titleKey: 'nav.trip' },
   },
   {
     path: '/about',
@@ -96,8 +90,6 @@ const router = createRouter({
   scrollBehavior: (to, from) => {
     if (to.name === 'about' && to.query.s) return false
     if (from.name && to.name === from.name) return false
-    // 完整動線：回來時要捲回離開時的位置，由頁面自己捲
-    if (to.name === 'trip') return false
     return { top: 0 }
   },
 })

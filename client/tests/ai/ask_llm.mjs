@@ -15,11 +15,13 @@ import { writeFileSync } from 'node:fs'
 import { createAiClient } from '@/ai/client'
 import { fetchToken } from '@/ai/direct'
 import { normalizeSteps } from '@/ai/steps'
-import { planHref, planStep, railQuery } from '@/ai/plan'
+import { edgeEstimates, splitTrip, WORTH } from '@/ai/journey'
+import { planHref, planStep } from '@/ai/plan'
 import { findStation, nameOf, positionInText, systemCodes } from '@/ai/resolve'
 import { buildState } from '@/ai/state'
 import { OD_RADIUS_DEFAULT } from '@/utils/busOd'
 import { nextSlot } from '@/utils/nextSlot'
+import { isRailEnd } from '@/utils/tripEnd'
 import { QUESTIONS } from './questions.mjs'
 
 const args = Object.fromEntries(process.argv.slice(2).map((a) => a.replace(/^--/, '').split('=')))
@@ -76,7 +78,20 @@ const matches = (want, got) => {
   return String(code(want)) === String(got ?? '')
 }
 
-/** 題目的畫面 → 操作計畫要的資料，和 stores/assistant.js 的 env 同一形狀。trips：方案查詢打了幾次，一句話最多一次 */
+/** 旅程的表單值 → 查詢參數，和 stores/tripSearch.js 的 look 送出去的一樣 */
+function tripParams(v, scope) {
+  const q = { use: v.use || 'rail,bus', week: v.week, search_time: v.time, by: v.by, extra: v.use === 'bus' ? 0 : v.extra, limit: 10 }
+  for (const k of ['from', 'to']) {
+    if (v[k]) q[k] = v[k]
+    if (!isRailEnd(v[k]) && v[`${k}Text`]) q[`${k}_text`] = v[`${k}Text`]
+    if (scope[k]) q[`${k}_scope`] = scope[k]
+  }
+  if (v.use !== 'rail') q.r = v.r
+  if (v.max !== '') q.max_transfers = v.max
+  return q
+}
+
+/** 題目的畫面 → 操作計畫要的資料，和 stores/assistant.js 的 env 同一形狀。trips：方案查詢打了幾次；一句話一次，地標查不到或接不上公車時才多查一次 */
 function envOf(ctx = {}, trips = { n: 0 }) {
   const now = new Date()
   const slot = nextSlot(now)
@@ -94,7 +109,7 @@ function envOf(ctx = {}, trips = { n: 0 }) {
     busRoute: async (uid) => api('public_bus_route/detail', { route: uid }),
     position: ctx.position ? { lat: ctx.position[0], lon: ctx.position[1] } : null,
     nearestMax: 10000,
-    tripPlan: async (q) => (trips.n++, api('app_trip/plan', JSON.parse(JSON.stringify(q)))),
+    trips: async (v, scope) => (trips.n++, { data: await api('app_trip/trips', tripParams(v, scope)) }),
   }
 }
 /** 送給 LLM 的目前畫面：和網頁用同一支 buildState，只有查詢結果直接寫成文字列 */
@@ -173,8 +188,14 @@ async function ask(item, tries = 0) {
 /** 有好幾種都算對的題目（expect 是陣列）：符合其中一種就好，都不符合時列出最接近的那一種差在哪裡 */
 const judge = (expect, r) => [expect].flat().map((x) => check(x, r)).sort((a, b) => a.length - b.length)[0]
 
-/** 第一張卡片查班次用的條件，寫成軌道查詢頁的網址參數（題目用 a、b、w、time、by 核對） */
-const firstQuery = (c) => (c?.Kind === 'rail' ? railQuery(c.Query) : {})
+/** 卡片搭的火車捷運：a、b 是上車、下車的車站，w、time、by 是查詢的條件（題目用這些名稱核對） */
+function railOf(c) {
+  const trip = splitTrip(c)
+  if (!trip.rail) return null
+  const { w, time, by, noh, noe } = c.open.query
+  const legs = trip.rides.filter((l) => l.Mode !== 'bus')
+  return { a: legs[0].From.StationUID, b: legs.at(-1).To.StationUID, w, time, by, noh, noe, legs }
+}
 
 function check(x, r) {
   const bad = []
@@ -184,7 +205,7 @@ function check(x, r) {
   // 用繁體中文問的，不能夾簡體字
   if (/[這從點樣們嗎麼會請車東灣]/.test(r.q) && /[这从发车点东么样时国铁钟请问给应该们个为会说话边过还进远运达转预计钱费买换语设开关网页询机场务两见现实际长电处报书让认识谢听读较轻轨]/.test(reply)) bad.push('回話夾雜簡體字')
   if (x.none && r.effects.length) bad.push('不該有動作')
-  if (r.trips > 1) bad.push(`方案查了 ${r.trips} 次`)
+  if (r.trips > 2) bad.push(`方案查了 ${r.trips} 次`)
   if (x.plan) {
     const p = r.steps.find((s) => s.method === 'trip_plan')?.params
     if (!p) bad.push('沒有用 trip_plan')
@@ -197,21 +218,20 @@ function check(x, r) {
     else for (const [k, v] of Object.entries(x.ask || {})) if (!matches(v, r.need.params[k])) bad.push(`記住的目的地 ${k}=${r.need.params[k]}（應為 ${v}）`)
   } else if (r.need) bad.push('不該要位置')
   for (const k of ['rail', 'bus']) {
-    const n = r.cards.filter((c) => c.Kind.toLowerCase() === k).length
+    const n = r.cards.filter((c) => splitTrip(c).rail === (k === 'rail')).length
     const want = x.cards?.[k]
     if (want === 0 ? n : want && n < want) bad.push(`${k} 卡片 ${n} 張（應為 ${want}）`)
   }
-  for (const [k, v] of Object.entries(x.cards?.first || {})) if (!matches(v, firstQuery(r.cards[0])[k])) bad.push(`第一張卡片 ${k}=${firstQuery(r.cards[0])[k]}（應為 ${v}）`)
+  const rails = r.cards.map(railOf).filter(Boolean)
+  for (const [k, v] of Object.entries(x.cards?.first || {})) if (!matches(v, rails[0]?.[k])) bad.push(`第一張鐵路卡片 ${k}=${rails[0]?.[k]}（應為 ${v}）`)
   if (x.options && r.options.length < x.options) bad.push(`選項 ${r.options.length} 個（至少 ${x.options}）`)
-  if (x.busOnly && !(r.cards.length ? r.cards.every((c) => c.Kind === 'bus') : route?.query?.m === 'od')) bad.push('不是只有公車')
-  const goal = r.cards.find((c) => c.Kind === 'rail')?.Goal.Station.StationUID
-  if (x.goal !== undefined && !matches(x.goal, goal)) bad.push(`坐到 ${goal}（應為 ${x.goal}）`)
-  if (x.by && r.cards.some((c) => c.Kind === 'rail' && c.Query.by !== x.by)) bad.push(`卡片不是用 ${x.by} 查的`)
-  const rails = r.cards.filter((c) => c.Kind === 'rail')
-  const worth = { cheapest: (c) => c.Journey.Fare?.Total ?? Infinity, transfers: (c) => c.Journey.Legs.filter((l) => l.Type === 'ride').length }[x.prefer]
-  if (worth && (!rails.length || worth(rails[0]) > Math.min(...rails.map(worth)))) bad.push(`第一張不是 ${x.prefer}`)
-  if (x.noHsr && (!rails.length || rails.some((c) => !(c.Query.extra & 2) || c.Journey.Legs.some((l) => l.System === 'THSR')))) bad.push('沒有排除高鐵')
-  if (x.noExpress && (!rails.length || rails.some((c) => !(c.Query.extra & 1)))) bad.push('沒有排除對號車')
+  if (x.busOnly && !(r.cards.length ? r.cards.every((c) => !splitTrip(c).rail) : route?.query?.m === 'od')) bad.push('不是只有公車')
+  if (x.goal !== undefined && !matches(x.goal, rails[0]?.b)) bad.push(`坐到 ${rails[0]?.b}（應為 ${x.goal}）`)
+  if (x.by && r.cards.some((c) => c.by !== x.by)) bad.push(`卡片不是用 ${x.by} 查的`)
+  const worth = WORTH[x.prefer]
+  if (worth && (!r.cards.length || worth(r.cards[0]) > Math.min(...r.cards.map(worth)))) bad.push(`第一張不是 ${x.prefer}`)
+  if (x.noHsr && (!rails.length || rails.some((c) => c.noh !== '1' || c.legs.some((l) => l.System === 'THSR')))) bad.push('沒有排除高鐵')
+  if (x.noExpress && (!rails.length || rails.some((c) => c.noe !== '1'))) bad.push('沒有排除對號車')
   if (x.unsure && r.note?.key !== 'guess' && r.error?.key !== 'placeNotFound') bad.push('沒有說找不到，也沒有標明車站是推測的')
   if (x.none && r.cards.length) bad.push('不該有方案')
   if (!x.unsure && (Array.isArray(x.error) ? !x.error.includes(r.error?.key) : (x.error || null) !== (r.error?.key || null))) bad.push(`錯誤 ${r.error?.key || '無'}（應為 ${x.error || '無'}）`)
@@ -250,11 +270,13 @@ out.forEach((r, i) => {
   for (let n = r; n; n = n.next) {
     if (n !== r) console.log(`    給位置後 ${n.steps?.map((s) => `${s.method} ${JSON.stringify(s.params)}`).join(' ＋ ')}　「${n.body?.reply_chat || ''}」${n.error ? `　${n.error.key}` : ''}`)
     if (n.note?.key === 'guess') console.log(`      推測：${n.note.place} → ${n.note.station.StationName.Zh_tw} ${n.note.station.StationUID}`)
-    const link = (x) => (x.Bus ? `公車 ${x.Bus.Routes.map((r) => r.Zh_tw).join('→')} ${x.Bus.Minutes} 分` : `直線 ${(x.Meters / 1000).toFixed(1)} 公里`)
     for (const c of n.cards || []) {
-      const j = c.Journey
-      if (c.Kind === 'bus') console.log(`      ・公車 ${j.Legs.filter((l) => l.RouteName).map((l) => l.RouteName.Zh_tw).join('→')} 約 ${j.EstMinutes} 分 $${j.Fare?.Total}`)
-      else console.log(`      ・${c.Start.Place ? `${c.Start.Place}（${link(c.Start)}）→` : ''}${c.Station.StationUID} ${c.Meters}m ${j.DepartureTime}→${j.ArrivalTime} 轉乘 ${j.TransferCount} $${j.Fare?.Total}${c.Goal.Place ? ` →${c.Goal.Station.StationUID}→${c.Goal.Place}（${link(c.Goal)}）` : ''}`)
+      const est = edgeEstimates(c)
+      const legText = (l) => {
+        if (l.Type !== 'ride') return `${l.Far ? '自行前往' : '走'} ${Math.round(l.Meters || 0)}m`
+        return l.Mode === 'bus' ? `公車 ${l.LineName?.Zh_tw} ${l.From.StationName?.Zh_tw}→${l.To.StationName?.Zh_tw}` : `${l.From.StationUID}→${l.To.StationUID}`
+      }
+      console.log(`      ・第 ${c.open.query.card} 筆 ${est.from ? '約' : ''}${c.DepartureTime}→${est.to ? '約' : ''}${c.ArrivalTime} 轉乘 ${c.TransferCount} $${c.Fare?.Total}　${c.Legs.map(legText).join('、')}`)
     }
   }
   for (const b of r.bad) console.log(`    → ${b}`)

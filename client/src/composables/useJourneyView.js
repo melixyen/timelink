@@ -7,6 +7,7 @@ import { useI18n } from 'vue-i18n'
 import { usePublicLineStore } from '@/stores/publicLine'
 import { usePublicInfoStore } from '@/stores/publicInfo'
 import { usePublicStationStore } from '@/stores/publicStation'
+import { pointName } from '@/stores/tripSearch'
 import { busLegColor, isBusLeg } from '@/utils/busLeg'
 import { dayOffset, formatFare, formatMinute2HM, isChineseLocale, nameOf } from '@/utils/format'
 
@@ -103,7 +104,7 @@ export function useJourneyView() {
 
   /** 起訖、上下車的地方叫什麼：車站、站牌的名稱；選的座標沒有名稱 */
   function placeName(end) {
-    return nameOf(end?.StationName) || (String(end?.StationUID || '').startsWith('GEO-') ? t('trip.point') : '')
+    return nameOf(end?.StationName) || (String(end?.StationUID || '').startsWith('GEO-') ? pointName(end.StationUID) : '')
   }
 
   /** 步行段要前往哪個系統的車站（站牌、座標只寫名稱），例如「前往臺鐵南港站」「前往臺北捷運板南線南港站」 */

@@ -1,6 +1,6 @@
 <script setup>
 /**
- * 完整動線：點公車段跳出的路線站牌列表（對話視窗，不換頁）。樣式同列車時刻表（TrainStopsModal），搭乘範圍以底色標出，打開時捲到上車站。
+ * 旅程：點公車段跳出的路線站牌列表（對話視窗，不換頁）。樣式同列車時刻表（TrainStopsModal），搭乘範圍以底色標出，打開時捲到上車站。
  * 站序來自 public_bus_route/detail（stores/bus.js 快取）；公車沒有各站時刻，只在上下車的站寫推估的時刻
  */
 import { computed, nextTick, ref, watch } from 'vue'
@@ -9,7 +9,7 @@ import V3Icon from '@/components/V3Icon.vue'
 import V3Sheet from '@/components/V3Sheet.vue'
 import { busName, useBusStore } from '@/stores/bus'
 import { apiErrorText } from '@/utils/apiError'
-import { busStopRows } from '@/utils/trip'
+import { busStopRows } from '@/utils/busLeg'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },

@@ -14,3 +14,21 @@ export function busLineColor(line) {
   const b = busLine(line)
   return b ? BUS_COLOR[b.kind] : ''
 }
+
+/**
+ * 公車段 → 這條路線的站牌列（public_bus_route/detail 的 data）：同一個子路線、方向、變體的整條站序，標出搭乘範圍。
+ * 用站序認上下車的站（環狀路線同一支站牌會出現兩次），站序對不上（資料更新過）時才用站牌找；找不到這條站序或上下車的站回空陣列
+ */
+export function busStopRows(detail, leg) {
+  const sub = (detail?.SubRoutes || []).find((s) => s.SubRouteUID === leg.SubRouteUID && s.Direction === leg.Direction && s.Variant === leg.Variant)
+  const stops = sub?.Stops || []
+  const find = (end, after) => {
+    const same = (s, i) => i > after && s.StopUID === end.StopUID
+    const i = stops.findIndex((s, k) => same(s, k) && s.StopSequence === end.StopSequence)
+    return i >= 0 ? i : stops.findIndex(same)
+  }
+  const a = find(leg.From, -1)
+  const b = a < 0 ? -1 : find(leg.To, a)
+  if (b < 0) return []
+  return stops.map((s, i) => ({ stop: s, inRide: i >= a && i <= b, board: i === a, alight: i === b }))
+}

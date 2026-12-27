@@ -526,12 +526,13 @@ GET https://{$host}/txapi/app_trip/trips?from=THSR-1040&to=BUS-TPE-2219&use=bus&
 | --- | --- |
 | `from`、`to` | 代碼：車站 `TRA-1000`、站牌 `STOP-<StopUID>`、站位 `BUS-<縣市>-<StationID>`（同一個地方登記成好幾個站位時接著寫，例如 `BUS-TPE-1793-NWT-50041`，全部算進去；同名、在其中任何一個 100 m 內的本來就會算到，不必寫）、座標 `GEO-<緯度>-<經度>`（乘以十萬的整數，可再接 `-<半徑公尺>`） |
 | `from_text`、`to_text` | 沒有代碼時用文字找：先找名稱相同的車站，再用站牌資料找地點。有代碼時是顯示用的名稱 |
+| `from_scope`、`to_scope` | 文字的地點在哪些縣市（同 `public_bus_stop` 的 scope，逗號分隔）：先在這些縣市的站牌資料裡找，找不到才找名稱相同的車站 |
 | `use` | `rail`、`bus`，逗號分隔；沒給是全部 |
 | `week` 或 `date`；`search_time`，或 `start`、`end`；`by`、`sort`、`extra`、`limit`、`max_transfers` | 同 `journeys` |
-| `r` | 車站、座標附近多少公尺內的站牌都算 |
+| `r` | 車站、座標附近多少公尺內的站牌都算；座標附近都沒有時用最近的站牌（10 公里內，`APP_NEAREST_MAX_METERS`），過去那一段算進整趟 |
 | `routes` | 只查這幾條路由（逗號分隔，可以有公車段；頭尾要和 `from`、`to` 相同），要和 `start`、`end` 一起給 |
 
-- `data.From`、`data.To` 是實際用的起訖（`StationUID` 是上面的代碼，好幾個站位時是第一個；公車站牌另有 `City`，站牌所在的縣市，和代碼裡主管的縣市可能不同）。沒有方案時 `Reason` 是 `noPlan`、`nearDest`（起訖太近）或 `placeNotFound`（`Missing` 是哪一端）；`Incomplete` 是查不成的資料
+- `data.From`、`data.To` 是實際用的起訖（`StationUID` 是上面的代碼，好幾個站位時是第一個；公車站牌另有 `City`，站牌所在的縣市，和代碼裡主管的縣市可能不同；座標另有 `StopMeters`，離最近的站牌幾公尺，沒有時是 null）。沒有方案時 `Reason` 是 `noPlan`、`nearDest`（起訖太近）或 `placeNotFound`（`Missing` 是哪一端）；`Incomplete` 是查不成的資料
 - 起訖不是車站時，除了最近的車站，也試附近幾個有直達公車、班次多的車站（`APP_TRIPS_STATIONS`、`APP_TRIPS_STATIONS_KM`）
 - 查一個時刻、那個營運日已經沒有方案時列隔天首班起（以抵達為準時是前一天末班以前），`meta` 帶 `base`、`base_time`、`base_week`，同 `journeys`
 - 方案的 `Kind`：`rail` 只有鐵路（兩端都是車站時就是 `journeys` 的結果）、`mixed` 鐵路接公車或步行、`bus` 只有公車
@@ -632,7 +633,7 @@ POST https://{$host}/txapi/app_ai/chat     送出一句話，以 SSE 回覆
 - `chat` 的內容是 JSON：`message`（用戶的一句話）、`state`（目前畫面的文字描述，只收固定欄位）、`history`（前幾則 `{role: user|assistant, text}`）。角色設定、文件、操作指令表都由後端組，前端不能改
 - SSE 事件：`accepted`（收到了）→ 每隔幾秒一行 `: ping` → `reply`（`reply_chat` 回話、`is_need_next_chat`、`data.steps` 操作指令）或 `error`（50220）→ `done`。還沒開始串流就失敗的（參數錯誤、次數限制）回一般的 JSON 錯誤
 - 次數限制（只有本站轉發時）：同一 IP 的短時間窗與一天各一道（目前 {$aiMin} 次／{$aiMinSec} 秒、{$aiDay} 次／{$aiDaySec} 秒），超過回 429。要改值：各站在 `custom/libs/config.json` 或後臺「設定管理」設 `QUERY_AI_CHAT_IP_TIMES`、`QUERY_AI_CHAT_DAY_TIMES`，預設值在 `libs/config.json`
-- 對話內容不存在本站。用戶在聊天室按「取得所在位置」並允許瀏覽器定位後，座標（取到小數 4 位，約 11 公尺）會放在那句話裡送到聊天機器人服務；附近車站、班次、公車方案由網頁用 `app_trip/plan` 一次取得（座標由網頁帶，不經過 LLM），距離上限是 `Ai.NearestMax`
+- 對話內容不存在本站。用戶在聊天室按「取得所在位置」並允許瀏覽器定位後，座標（取到小數 4 位，約 11 公尺）會放在那句話裡送到聊天機器人服務；附近車站、班次、公車方案由網頁用 `app_trip/trips` 一次取得（座標由網頁帶，不經過 LLM），距離上限是 `Ai.NearestMax`
 
 ## 後臺（`admin_` 開頭的 action）
 

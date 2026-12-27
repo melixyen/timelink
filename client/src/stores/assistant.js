@@ -6,9 +6,8 @@ import { normalizeSteps, savedStep } from '@/ai/steps'
 import { planHref, planStep } from '@/ai/plan'
 import { buildState } from '@/ai/state'
 import { formatPosition, nameOf, positionInText } from '@/ai/resolve'
-import { cardText, cardView, distanceText, onwardText } from '@/ai/cards'
+import { cardText, cardView, distanceText } from '@/ai/cards'
 import { backToDraft, takeBatch } from '@/ai/queue'
-import { waitTurn } from '@/ai/wait'
 import { config } from '@/config'
 import { i18n, setLocale, t } from '@/i18n'
 import router from '@/router'
@@ -19,8 +18,7 @@ import { usePublicLineStore } from '@/stores/publicLine'
 import { usePublicStationStore } from '@/stores/publicStation'
 import { useSearchStore } from '@/stores/search'
 import { hasTransport } from '@/stores/transports'
-import { useTripStore } from '@/stores/trip'
-import { endName, useTripSearchStore } from '@/stores/tripSearch'
+import { endName, setHere, useTripSearchStore } from '@/stores/tripSearch'
 import { useUserPreference } from '@/stores/userPreference'
 
 /**
@@ -231,7 +229,7 @@ export const useAssistantStore = defineStore('assistant', () => {
     routeUid: router.currentRoute.value.params.kind === 'route' ? String(router.currentRoute.value.params.id || '').toUpperCase() : '',
     position: lastPosition(),
     nearestMax: Number(info.value?.NearestMax) || 10000,
-    tripPlan: async (params) => (await waitTurn(() => api.tripPlan(params), { stopped: () => now.stopped })).data,
+    trips: (values, scope) => trip.look(values, scope, { stopped: () => now.stopped }),
   })
 
   // ---------------------------------------------------------------- 執行
@@ -297,11 +295,13 @@ export const useAssistantStore = defineStore('assistant', () => {
     return { label: `${bus.scopeLabel(r.Scope)} ${busName(r.RouteName)}`, detail: ends, open: c.open }
   }
 
-  /** 方案卡片。查到的結果先交給完整動線頁，點卡片過去時不必再查一次 */
-  async function cardsOf({ cards, trip }) {
+  /** 方案卡片。查到的結果先交給旅程，點卡片過去時不必再查一次 */
+  async function cardsOf({ cards, found }) {
     await Promise.all([usePublicInfoStore().ensureLoaded(), usePublicLineStore().ensureLoaded()]).catch(() => {})
-    if (cards.length) useTripStore().remember(trip.params, { data: trip.data })
-    return cards.map((c) => ({ ...cardView(c, trip.data.At), zh: cardText(c, trip.data.At), open: c.open }))
+    trip.remember(found.values, found.res)
+    // 從用戶的位置出發：旅程的起點寫「目前位置」
+    if (found.here) setHere(found.here.lat, found.here.lon)
+    return cards.map((c) => ({ ...cardView(c), zh: cardText(c), open: c.open }))
   }
 
   /** 執行 steps，回傳要顯示在聊天室的內容；中途按了停止就不再往下做 */
@@ -324,12 +324,7 @@ export const useAssistantStore = defineStore('assistant', () => {
       else if (plan.ask) out.text = t(`ai.ask.${plan.ask.key}`, { name: plan.ask.name })
       // LLM 以為已經有位置、直接要整理方案：回話改成請用戶給位置
       if (plan.ask?.key === 'locate' && step.method !== 'ask_location') out.text = t('ai.ask.locate')
-      if (plan.note) {
-        const said = plan.note.key === 'goal' ? onwardText(plan.note.goal) : t('ai.plan.guess', { place: plan.note.place, name: stationStore.stationName(plan.note.station.StationUID) })
-        // LLM 說的車站不對、已經換掉：它寫的「幫你查到某站」就不能留
-        if (plan.moved) out.text = said
-        else out.notes.push(said)
-      }
+      if (plan.note) out.notes.push(t('ai.plan.guess', { place: plan.note.place, name: stationStore.stationName(plan.note.station.StationUID) }))
       if (plan.options) out.options = plan.options
       if (plan.cards) {
         out.cards = await cardsOf(plan)
@@ -469,8 +464,13 @@ export const useAssistantStore = defineStore('assistant', () => {
       save()
     }
   }
-  function go(target) {
+  async function go(target) {
     acted.value = { n: acted.value.n + 1, stay: false }
+    // 方案卡片寫的是查到的第幾筆：畫面上正好是同一個查詢、又切過排序或收起路徑時，先還原順序才對得上
+    if (target.query?.card) Object.assign(trip, { quickSort: '', hiddenRoutes: new Set() })
+    // 已經在那個網址（再按一次同一張卡片）：拿掉 card 再打開，才會捲回那個方案
+    const at = router.currentRoute.value
+    if (target.query?.card && router.resolve(target).fullPath === at.fullPath) await router.replace({ path: at.path, query: { ...at.query, card: undefined } })
     router.push(target)
   }
 
