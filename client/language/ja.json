@@ -777,7 +777,7 @@
   "trip.map.use": "ここにする",
   "trip.map.usePoint": "この位置を使う",
   "trip.radius": "停留所の範囲",
-  "trip.radius.hint": "出発地・目的地からこの距離までの停留所を使います",
+  "trip.radius.hint": "出発地・目的地からこの距離までの停留所を使います。{r} m（標準）のときは、主要駅ではもう少し遠くまで探します",
   "trip.radius.short": "停留所 {r} m 以内",
   "trip.busGo": "路線・運行状況",
   "trip.pickHint": "使いたい経路を選ぶと、同じ条件でその経路だけを検索します。バスを含む経路は今回見つかったものです。",

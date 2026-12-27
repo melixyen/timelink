@@ -777,7 +777,7 @@
   "trip.map.use": "Dùng trạm này",
   "trip.map.usePoint": "Dùng vị trí này",
   "trip.radius": "Phạm vi trạm buýt",
-  "trip.radius.hint": "Khoảng cách tìm trạm buýt quanh điểm đi và điểm đến",
+  "trip.radius.hint": "Khoảng cách tìm trạm buýt quanh điểm đi và điểm đến. Khi chọn {r} m (mặc định), các ga chính được tìm xa hơn một chút",
   "trip.radius.short": "Trạm trong {r} m",
   "trip.busGo": "Tuyến và thời gian thực",
   "trip.pickHint": "Chọn các tuyến muốn đi để chỉ tra những tuyến đó với cùng điều kiện. Tuyến có xe buýt là những tuyến tìm thấy lần này.",

@@ -777,7 +777,7 @@
   "trip.map.use": "Use this",
   "trip.map.usePoint": "Use this point",
   "trip.radius": "Bus stop range",
-  "trip.radius.hint": "How far around each end to look for bus stops",
+  "trip.radius.hint": "How far around each end to look for bus stops. At {r} m (default), major stations look a little farther",
   "trip.radius.short": "Stops within {r} m",
   "trip.busGo": "Route and live times",
   "trip.pickHint": "Tick the routes you want to search only those with the same settings. Routes with buses are the ones found in this search.",

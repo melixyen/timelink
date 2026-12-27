@@ -597,7 +597,7 @@ function appPlanSaidOrNearest($said, array $pos, array $env)
  */
 function appPlanLink(array $x, array $pos, $other, $out, array $at, array $env)
 {
-    $a = appPlanGeo($x['station']['pos'], (int) APP_PLAN_BUS_HERE);
+    $a = appPlanGeo($x['station']['pos'], appStationBusMeters($x['station']['uid'], APP_PLAN_BUS_HERE));
     $b = appPlanGeo($pos, (int) APP_PLAN_BUS_HERE);
     $list = $env['bus'] ? appPlanTry('bus', $env, function () use ($env, $a, $b, $out) {
         return $out ? $env['busPlan']($b, $a) : $env['busPlan']($a, $b);
@@ -1017,7 +1017,7 @@ function appPlanMore(array $ends, array $links, array $found, array $at, array $
     return [$out[0] ?: null, $out[1]];
 }
 
-/** 地標附近的公車直接開得到（$out＝false：開得過來）的範圍 → 一個座標旁邊有沒有這樣的站牌 */
+/** 地標附近的公車直接開得到（$out＝false：開得過來）的範圍 → 一個車站附近有沒有這樣的站牌 */
 function appPlanReached(array $pos, $out, array $env)
 {
     $reach = appPlanTry('bus', $env, function () use ($env, $pos, $out) {
@@ -1027,11 +1027,13 @@ function appPlanReached(array $pos, $out, array $env)
     foreach ($reach as $p) {
         $cells[floor($p[0] * 100) . ',' . floor($p[1] * 100)][] = $p;
     }
-    return function (array $pos) use ($cells) {
+    return function (array $station) use ($cells) {
+        $pos = $station['pos'];
+        $max = appStationBusMeters($station['uid'], APP_PLAN_BUS_HERE);
         for ($y = -1; $y <= 1; $y++) {
             for ($x = -1; $x <= 1; $x++) {
                 foreach ($cells[(floor($pos[0] * 100) + $y) . ',' . (floor($pos[1] * 100) + $x)] ?? [] as $p) {
-                    if (appPlanDistance($pos, $p) <= (int) APP_PLAN_BUS_HERE) {
+                    if (appPlanDistance($pos, $p) <= $max) {
                         return true;
                     }
                 }
@@ -1053,7 +1055,7 @@ function appPlanMoreStations(array $end, array $links, array $other, $out, $max,
         $rest = appPlanDistance($other['pos'], $s['pos']);
         // 離另一端比離地標近的不用：那不是去搭火車，是搭公車過去
         if (($q['only'] === 'hsr' && $s['system'] !== 'THSR') || $s['uid'] === ($other['station']['uid'] ?? null) || $m >= $rest
-            || min(array_map(function ($p) use ($s) { return appPlanDistance($p, $s['pos']); }, $had)) <= APP_PLAN_SAME_PLACE || !$near($s['pos'])) {
+            || min(array_map(function ($p) use ($s) { return appPlanDistance($p, $s['pos']); }, $had)) <= APP_PLAN_SAME_PLACE || !$near($s)) {
             continue;
         }
         $list[] = ['station' => $s, 'meters' => $m, 'back' => $rest >= $all];
@@ -1218,6 +1220,23 @@ function appPlanTags(array $cards)
 // ================================================================
 // 公車方案
 
+/** 車站附近多少公尺內的站牌都算：transfer_settings.json 的 BusStops 有這一站就照它（主要車站找得遠一點），沒有就用 $default */
+function appStationBusMeters($uid, $default)
+{
+    static $of = null;
+    if ($of === null) {
+        $groups = array_column(transferLoadGroups()['TransferGroups'] ?? [], 'Stations', 'TransferGroupID');
+        $of = [];
+        foreach (transferSettings('BusStops.Stations') as $x) {
+            $uids = isset($x['TransferGroupID']) ? array_column($groups[$x['TransferGroupID']] ?? [], 'StationUID') : $x['StationUIDs'];
+            foreach ($uids as $u) {
+                $of[$u] = max($of[$u] ?? 0, (int) $x['Meters']);
+            }
+        }
+    }
+    return $of[$uid] ?? (int) $default;
+}
+
 /** 公車起訖的端點 [緯度, 經度, 半徑]；座標取 5 位小數，和網址、public_bus_od/plan 的參數一樣 */
 function appPlanGeo(array $pos, $r)
 {
@@ -1234,9 +1253,12 @@ function appPlanBus(array $from, array $to, array $at, array $q, array $env)
     if ($near === null || $near['Position'] === null) {
         return [null, []];
     }
-    $here = $near['Distance'] <= APP_PLAN_BUS_HERE;
-    $a = $here ? appPlanGeo($from['pos'], APP_PLAN_BUS_HERE) : appPlanGeo([$near['Position']['Lat'], $near['Position']['Lon']], APP_PLAN_BUS_STOP);
-    $b = appPlanGeo($to['pos'], APP_PLAN_BUS_HERE);
+    $range = function (array $end) {
+        return ($end['station'] ?? null) ? appStationBusMeters($end['station']['uid'], APP_PLAN_BUS_HERE) : (int) APP_PLAN_BUS_HERE;
+    };
+    $here = $near['Distance'] <= $range($from);
+    $a = $here ? appPlanGeo($from['pos'], $range($from)) : appPlanGeo([$near['Position']['Lat'], $near['Position']['Lon']], APP_PLAN_BUS_STOP);
+    $b = appPlanGeo($to['pos'], $range($to));
     if ($a === $b) {
         return [$near, []];
     }

@@ -1,6 +1,7 @@
 <script setup>
 /** 旅程多出來的條件：站牌範圍（有用公車才有）、最多轉乘。查詢表單的進階條件與手機的「篩選」共用 */
 import { useI18n } from 'vue-i18n'
+import { OD_RADIUS_DEFAULT } from '../../utils/busOd'
 
 defineProps({ bus: { type: Boolean, default: true } })
 const r = defineModel('r', { type: Number, required: true })
@@ -17,7 +18,7 @@ const MAX = ['', '0', '1', '2', '3']
       <div class="v3-seg" role="radiogroup" :aria-label="t('trip.radius')">
         <button v-for="x in RADII" :key="x" type="button" role="radio" :class="{ 'is-on': r === x }" :aria-checked="r === x ? 'true' : 'false'" @click="r = x">{{ x }} m</button>
       </div>
-      <p class="trip-opt__hint">{{ t('trip.radius.hint') }}</p>
+      <p class="trip-opt__hint">{{ t('trip.radius.hint', { r: OD_RADIUS_DEFAULT }) }}</p>
     </template>
     <div class="trip-opt__k">{{ t('trip.max') }}</div>
     <div class="v3-seg" role="radiogroup" :aria-label="t('trip.max')">

@@ -144,6 +144,7 @@ description: 本站 軌道轉乘的資料與演算法——轉乘群組 Transfer
 
 - 使用者要求：純資料（靜態資料）一律存成 JSON，PHP 演算法讀檔，格式要讓 PHP 與 Node.js 都能解析（物件、陣列、字串、數字；不用正規表示式）
 - `libs/txapi/transfer/settings.php` 讀 `data/transfer_settings.json`，以 define() 產生 TRANSFER_MAX_TRIPS、TRANSFER_HORIZON；`transferSettings('Router.MaxTrips')` 讀任一欄位；`transferDataFile('Seed')` 取檔案路徑（Files 對照表）
+- settings 的 `BusStops`：車站附近多少公尺內的公車站牌都算，一站一站設定（主要車站與站牌較遠的車站；用法見 ai-assistant 的 SKILL，`route_regression.php` 檢查代碼）
 - settings 另含 Distance（StationAliases、SplitSegments 山線區段、TripLineAvoidTags、THSRLineTag）與 GroupSources（捷運 LineTransfer／StationTransfer／TransferStations 讀哪些系統、OperatorAliases、SharedStationIdOperators、ZeroPadStationId）
 
 ### 驗證參考值（週一，2026-10，舊 func=route）
@@ -519,7 +520,7 @@ description: 本站 軌道轉乘的資料與演算法——轉乘群組 Transfer
   以前取整班車 LineIDs[0]，潮州開出的自強號在高雄→板橋被標成南迴線；`TrainLines`＝整班列車經過的全部路線。前端路線資訊欄主要路線在前、Path 其他路線小標籤接在後面，路由文字用主要路線；方向用 TDX 的 `Direction` 0／1（使用者：TDX 有就用 TDX 的值；臺鐵 0 順行＝順時針［西部北上、東部南下］、1 逆行；高雄輕軌 0＝順時針），`direction=0|1` 篩選（舊名 dir 照收）；繞東部的車照列、由使用者判斷（使用者：只要經過路線、停靠站、時刻都查得到）。
 - 使用者 2026-10 決定：只給 start 時 end＝start＋系統最長查詢時段（QUERY_MAX_RANGE_MINUTES，appTimeWindowSpan；只給 end 往前同樣長度）；路線時刻表支援 by=arr（比最後一個顯示車站的時刻 ArrivalSortMinute），單站時刻表不用；時刻欄位不寫 24 時以後，維持 00～23 時，但每個時刻都附營運日分鐘數（*Minute、Times 的 ArrMinute／DepMinute、停靠站的 ArrivalMinute／DepartureMinute，appMinuteNear／appStopMinutes），前端用分鐘數判斷跨日；離線資料只用星期幾（不接指定日期時刻表）；會員系統先保留
 - 使用者 2026-10 決定（不要再提案）：方向不靠 TDX 的 Direction 判斷（找車一律看同一班車先停上車站、後停下車站，區間車、支線自然正確；大橋頭往迴龍、往蘆洲在 TDX 都是 Direction 0，只看 Direction 會錯）；路網搜尋不用方向剪枝，也不加「同一營運路線同方向不搭兩次」：有時是必要且比較快，例如新店→松山在古亭轉中和新蘆線到松江南京再搭回松山新店線、南港展覽館→土城在南港轉高鐵到板橋再搭回板南線（實測 17,790 條基本路由中同一路線反方向再搭的 569 條裡有 8 條是最佳解）。
-- 線上 TDX 資料（未來的票價、指定用 TDX 最新時刻表）：用 railCacheFetchData($path, $forceCheck)（libs/railcache.php），與 /api/ 共用快取；憑證看 X-TDX-Authorization（requestUserToken；/txapi/ 的 Authorization 是本站身分，不送 TDX），沒帶用本站金鑰，自帶被拒不改用本站金鑰；回傳 source（cache／revalidated／tdx／stale／error）與 credential
+- 要用線上 TDX 資料時（例如指定用 TDX 最新時刻表，見 `agent/TODO.md`）：用 railCacheFetchData($path, $forceCheck)（libs/railcache.php），與 /api/ 共用快取；憑證看 X-TDX-Authorization（requestUserToken；/txapi/ 的 Authorization 是本站身分，不送 TDX），沒帶用本站金鑰，自帶被拒不改用本站金鑰；回傳 source（cache／revalidated／tdx／stale／error）與 credential
 - 路線時刻表 app_line/timetable：臺鐵、高鐵用路網時刻資料的車次（只有停靠站），捷運用整列車 mroutes，沒有的路線（文湖線、臺中捷運）用營運路線首站發車＋站間時間推算。appLineCells 把停靠站依序對到列：相鄰兩停靠站都在路線上才相連，中間的列是「通過」；不相連的單一站丟掉（山線車在海線的竹南、彰化），多數相鄰站往反方向的車排除。臺鐵 TripLine 1＝山線、2＝海線，兩站間沒停靠時用它避免把海線車畫成通過山線。環狀線（有班次首末站相同）首站接在最後。欄依 SortMinute（換算到第一個顯示車站的時刻，appLineOffsets 用相鄰列的時間差中位數累加）排序，start／end 也比它，翻頁用 next
 
 ## railtime 與 rocptx 的轉乘演算法（2026-10 讀過，唯讀參考）
@@ -637,7 +638,7 @@ description: 本站 軌道轉乘的資料與演算法——轉乘群組 Transfer
 
 ### 路由回歸測試（改路由演算法或找路規則後一定要跑）
 
-- `php agent/skills/rail-transfer/scripts/trips_test.php`：`app_trip/trips` 的起訖代碼、公車路由字串、合成方案與挑選（假資料）。改了 `trips.php`、`route.php` 就跑
+- `php agent/skills/rail-transfer/scripts/trips_test.php`：`app_trip/trips` 的起訖代碼、公車路由字串、合成方案與挑選、公車估計車程（假資料）。改了 `trips.php`、`route.php`、`busod.php` 就跑
 - `php agent/skills/rail-transfer/scripts/route_regression.php`：跑 `agent/skills/rail-transfer/tests/route_cases.json` 的案例，全部要通過；`--case=ID` 只跑一條。
 - 案例檔不存班次時刻（使用者規則 2026-12：存時刻的話時刻表一改就失敗）。每次執行都用目前的時刻表當場判斷：
   - 最佳值對照 RAPTOR：同一份時刻表、同一個排除條件，RAPTOR 直接在班次上搜尋（不經過路由）算出時段內的最早到達（抵達時刻模式：最晚出發）與最少轉乘；journeys（與 API 同一個 appJourneysCompute，帶 variants）的代表方案、最少轉乘比它差就是路由不見或被篩掉，算失敗。比它好只提示（RAPTOR 的模型差異）。案例不用特例站碼（例如臺北-環島 TRA-1001，資料上的別名站），起訖用一般車站。

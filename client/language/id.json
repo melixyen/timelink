@@ -777,7 +777,7 @@
   "trip.map.use": "Pakai ini",
   "trip.map.usePoint": "Pakai titik ini",
   "trip.radius": "Jangkauan halte",
-  "trip.radius.hint": "Seberapa jauh halte dicari di sekitar asal dan tujuan",
+  "trip.radius.hint": "Seberapa jauh halte dicari di sekitar asal dan tujuan. Pada {r} m (bawaan), stasiun utama dicari sedikit lebih jauh",
   "trip.radius.short": "Halte dalam {r} m",
   "trip.busGo": "Rute dan waktu langsung",
   "trip.pickHint": "Centang rute yang diinginkan untuk mencari hanya rute itu dengan pengaturan yang sama. Rute dengan bus adalah yang ditemukan pada pencarian ini.",

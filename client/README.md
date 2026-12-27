@@ -377,7 +377,7 @@ client/
   - 不打字的選法是起訖下面一排按鈕：車站、地圖、目前位置（只選公車時沒有車站）
     - 車站：見「選站視窗」
     - 地圖（`TripMapPicker`）：點一個位置，列出方圓 400 公尺內的車站（本地算距離）與站位（`public_bus_stop/nearby`），形狀與顏色見 `utils/stationMark.js`
-  - 網址：和軌道運輸相同（`a b m w time by startTime endTime r noe noh card train`），多了 `ta`、`tb`（文字或名稱）、`use`（只用一種時）、`rad`（站牌範圍）、`mt`（最多轉乘）
+  - 網址：和軌道運輸相同（`a b m w time by startTime endTime r noe noh card train`），多了 `ta`、`tb`（文字或名稱）、`use`（只用一種時）、`rad`（站牌範圍；預設值不寫、查詢時也不送，由後端照各車站的設定找）、`mt`（最多轉乘）
   - 公車段是 `Mode: 'bus'` 的搭乘段（`utils/busLeg.js`）：路由圖表、路徑條、時間軸、選擇路由共用原本的元件，標誌寫路線號碼；時刻前面標「約」；
     時間軸多營運時段、可以搭的其他路線與路線頁連結；第三層是站牌列表（`TripBusStops`），網址 `train=leg<段號>`
 - `/search` 軌道運輸（導覽列名稱，英文 Railway）時刻檢索：出發站／到達站（一定要選定車站，見「起訖欄位」）、乘車時間、星期幾、出發或到達時刻、排序、不搭的列車；

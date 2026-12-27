@@ -743,6 +743,15 @@ function appRegions()
     return $r;
 }
 
+/** 兩個縣市代碼的生活圈是不是不同而且不相鄰（中間至少隔一個生活圈）；離島和表裡沒有的當成不是 */
+function appCitiesApart($a, $b)
+{
+    $R = appRegions();
+    $a = $R['city'][$a ?? ''] ?? null;
+    $b = $R['city'][$b ?? ''] ?? null;
+    return $a !== null && $b !== null && $a !== $b && !isset($R['adj'][$a][$b]);
+}
+
 /** 起訖站要不要套用幹線規則：套用時回傳允許高鐵／對號轉乘的生活圈 [生活圈 => true]，不套用（同一或相鄰生活圈、表裡沒有）回 null */
 function appRegionRule($from, $to)
 {

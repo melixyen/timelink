@@ -246,5 +246,11 @@ $ride = ['Kind' => 'bus', 'Legs' => [['Far' => true]]];
 same('全程公車也一樣：有別的走法時不列要自己開車的', $names(appTripsRank([$k('a', 600, 700), $k('far', 600, 640, 0, null, $ride)], $q, false)), ['a']);
 same('台灣大學也找台大', in_array('台大', appPlaceNames('國立臺灣大學'), true), true);
 
+/* 公車的估計車程：國道客運上下車站中間隔一個生活圈以上才乘以比例 */
+$min = function ($type, $from, $to, $scope = 'THB') { return (int) round(appBusOdMinutes(['scope' => $scope, 'route_type' => $type], 60000, 0, ['city' => $from], ['city' => $to])); };
+$fast = (int) round(100 * (int) APP_BUS_OD_FREEWAY_PERCENT / 100);
+same('台北到新竹以南、反方向都算', [$min(13, 'TPE', 'HSZ'), $min(13, 'NWT', 'KHH'), $min(13, 'KHH', 'NWT')], [$fast, $fast, $fast]);
+same('同一個或相鄰的生活圈、一般公路客運、市區公車照原來的', [$min(13, 'TPE', 'NWT'), $min(13, 'TPE', 'TAO'), $min(12, 'TPE', 'KHH'), $min(null, 'TPE', 'KHH'), $min(13, 'TPE', null), $min(null, 'TPE', 'HSZ', 'TPE')], [100, 100, 100, 100, 100, 240]);
+
 echo $count - $fail, " 項通過、{$fail} 項失敗\n";
 exit($fail ? 1 : 0);

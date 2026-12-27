@@ -777,7 +777,7 @@
   "trip.map.use": "Usar esta",
   "trip.map.usePoint": "Usar este punto",
   "trip.radius": "Alcance de paradas",
-  "trip.radius.hint": "Hasta qué distancia de cada extremo se buscan paradas",
+  "trip.radius.hint": "Hasta qué distancia de cada extremo se buscan paradas. Con {r} m (predeterminado), en las estaciones principales se busca un poco más lejos",
   "trip.radius.short": "Paradas a {r} m",
   "trip.busGo": "Ruta y tiempo real",
   "trip.pickHint": "Marca las rutas que quieras para buscar solo esas con las mismas condiciones. Las que incluyen autobús son las encontradas en esta búsqueda.",

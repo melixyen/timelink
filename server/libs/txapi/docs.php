@@ -129,6 +129,7 @@ MD;
     $busLimitMax = (int) APP_BUS_SEARCH_LIMIT_MAX;
     $busRadiusDef = (int) APP_BUS_NEARBY_RADIUS_DEFAULT;
     $busRadiusMax = (int) APP_BUS_NEARBY_RADIUS_MAX;
+    $busFreeway = (int) APP_BUS_OD_FREEWAY_PERCENT;
     $nearestMax = (int) APP_NEAREST_MAX_METERS;
     $busTitle = TRANSPORTS['bus']['title'];
     $coreTitles = implode('、', array_map(function ($c) { return $c['title']; }, array_filter(TRANSPORTS, function ($c) { return !empty($c['core']); })));
@@ -464,7 +465,7 @@ GET https://{$host}/txapi/public_bus_od/plan?from_station=TPE:2219&to_station=TP
   `from_lat`＋`from_lon`（`from_r` 半徑，預設 {$busRadiusDef}、上限 {$busRadiusMax} 公尺），終點同樣用 `to_`。
   同 `StationID` 不分範圍合併（不同範圍要在 500 m 內，碰巧同號的不併）；用站位或站牌指定時，同名 100 m 內的對向站位一起比對。
   直達＝起點之後的站序裡有終點；一次轉乘＝起點之後與終點之前有同一站位（同站牌、同 `StationID`，或同名 100 m 內，換到不同站牌時中間是步行段）。
-  不看時刻：依站間距離估計時間（`EstMinutes`、`DataTier: estimate`）排序，每段附營運時段 `Service`（不到 4 小時 `Limited`，排在後面）。
+  不看時刻：依站間距離估計時間（`EstMinutes`、`DataTier: estimate`）排序；國道客運上下車站中間隔了一個生活圈以上（台北到新竹以南）時，大半在高速公路上，車程乘以 {$busFreeway}%（`APP_BUS_OD_FREEWAY_PERCENT`）。每段附營運時段 `Service`（不到 4 小時 `Limited`，排在後面）。
   回應比照軌道方案：`Journeys[]` 的 `Kind`（direct｜transfer）、`Tags`（Fastest、FewestStops、Cheapest）、`Legs`（ride｜walk）、
   `Fare.Segments`（每段全票，同 `fare/pair`，各段相加、不算轉乘優惠）；轉乘的同一段可以搭的其他路線在 `Alternatives`。
   轉乘方案依轉乘站與路線合併，`limit` 1～30（預設 10），直達全列；最快的要 2 小時以上且兩端都靠近軌道車站時 `SuggestRail` 並附 `Rail` 的起訖車站
@@ -529,7 +530,7 @@ GET https://{$host}/txapi/app_trip/trips?from=THSR-1040&to=BUS-TPE-2219&use=bus&
 | `from_scope`、`to_scope` | 文字的地點在哪個縣市（代碼同 `public_bus_stop` 的 scope，逗號分隔）。不確定時接每個縣市的可能性 0～1（`KHH:0.8,TNN:0.2`；沒寫是 1）：可能性高的優先，不會排除別的縣市。說的縣市沒有、找到的又離另一端很遠時，當成找不到（`Missing`） |
 | `use` | `rail`、`bus`，逗號分隔；沒給是全部 |
 | `week` 或 `date`；`search_time`，或 `start`、`end`；`by`、`sort`、`extra`、`limit`、`max_transfers` | 同 `journeys` |
-| `r` | 車站、座標附近多少公尺內的站牌都算；座標附近都沒有時用最近的站牌（10 公里內，`APP_NEAREST_MAX_METERS`），過去那一段算進整趟 |
+| `r` | 車站、座標附近多少公尺內的站牌都算。沒給是 {$busRadiusDef}，主要車站照各站自己的設定（`transfer/data/transfer_settings.json` 的 `BusStops`，例如臺北 500、新城 650）；座標附近都沒有時用最近的站牌（10 公里內，`APP_NEAREST_MAX_METERS`），過去那一段算進整趟 |
 | `routes` | 只查這幾條路由（逗號分隔，可以有公車段；頭尾要和 `from`、`to` 相同），要和 `start`、`end` 一起給 |
 
 - `data.From`、`data.To` 是實際用的起訖（`StationUID` 是上面的代碼，好幾個站位時是第一個；公車站牌另有 `City`，站牌所在的縣市，和代碼裡主管的縣市可能不同；座標另有 `StopMeters`，離最近的站牌幾公尺，沒有時是 null）。沒有方案時 `Reason` 是 `noPlan`、`nearDest`（起訖太近）或 `placeNotFound`（`Missing` 是哪一端）；`Incomplete` 是查不成的資料

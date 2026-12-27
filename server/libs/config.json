@@ -288,6 +288,12 @@
             "default": 30,
             "desc": "public_bus_od/plan 的 limit 上限（轉乘方案數）"
         },
+        "APP_BUS_OD_FREEWAY_PERCENT": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 60,
+            "desc": "國道客運（BusRouteType 13）上下車站的生活圈不同而且不相鄰時（台北到新竹以南），估計的車程乘以百分之幾（60＝0.6 倍）。用在 public_bus_od/plan、app_trip/plan、app_trip/trips"
+        },
         "APP_BUS_NEARBY_RADIUS_DEFAULT": {
             "group": "查詢限制",
             "level": "public",

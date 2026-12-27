@@ -18,7 +18,7 @@ API 說明在網站的 `/txapi/readme`（內容由 `server/libs/txapi/docs.php` 
 | `server/` | 網站本體（PHP）。`server/` 的內容＝網站根目錄，checkout 後可以目錄對目錄覆蓋到主機 |
 | `server/libs/` | 程式、`config.json` 設定項目與預設值、轉乘的人工維護資料、公開面板與後臺頁面 |
 | `server/agent/` | 給 AI 代理的通則、skills 與腳本；`server/agent/claude/` 是 Claude 的比對工具與基準資料 |
-| `client/` | 保留給未來的查詢網站（只透過公開的 `/txapi/` 與 server 溝通） |
+| `client/` | 查詢網站（Vue；只透過公開的 `/txapi/` 與 server 溝通），說明見 [client/README.md](client/README.md) |
 
 不進版控（見 `.gitignore`）：`server/` 底下的 `custom/`（站台設定與私密值、轉乘產生檔、後臺資料庫、私密維護筆記）、`download/`、`sqlite/`（TDX 離線資料、資料庫與快取）、`backup/`，以及根目錄除了 `index.php` 以外的 `*.php`。
 
@@ -123,14 +123,14 @@ SPDX-License-Identifier: Unicode-3.0
 
 ## 開發接續（給 AI 代理與新的開發對話）
 
-這一節是給 AI 代理的操作指引：開始前要讀的文件、協作規則與已定案的設計決策，讓新的對話不必重新討論。目前狀態與待辦是工作交接，寫在 [`server/agent/claude_session_transger_task.md`](server/agent/claude_session_transger_task.md)，不寫在這裡。這裡是公開 repo，**只寫通則**；站址、主機操作方式、密碼與 PAT 都不在 repo 裡。
+這一節是給 AI 代理的操作指引：開始前要讀的文件、協作規則與已定案的設計決策，讓新的對話不必重新討論。目前狀態寫在工作交接 [`server/agent/claude_session_transger_task.md`](server/agent/claude_session_transger_task.md)，待辦全部寫在 [`server/agent/TODO.md`](server/agent/TODO.md)，不寫在這裡。這裡是公開 repo，**只寫通則**；站址、主機操作方式、密碼與 PAT 都不在 repo 裡。
 
 ### 開始前依序讀
 
 1. 本節
 2. [`server/agent/README.md`](server/agent/README.md)：agent 資料夾的規則、目錄與私密資料的分工
 3. 主機上的 `custom/agent/README.md`（私密筆記，不進版控）：站址、主機操作與部署、後臺帳號、本機開發環境的重建方式。連線方式與憑證由 Melix 在對話開頭提供，憑證只放環境變數
-4. [`server/agent/claude_session_transger_task.md`](server/agent/claude_session_transger_task.md)：工作交接（接手步驟、目前狀態、待辦、操作上踩過的坑）
+4. [`server/agent/claude_session_transger_task.md`](server/agent/claude_session_transger_task.md)：工作交接（接手步驟、目前狀態、操作上踩過的坑）；待辦在 [`server/agent/TODO.md`](server/agent/TODO.md)
 5. 要改哪一塊就讀哪個 skill：`server/agent/skills/*/SKILL.md`（找路與轉乘的決策都在 `rail-transfer`）
 6. [`server/agent/claude/README.md`](server/agent/claude/README.md)：比對工具、基準與驗證流程
 7. 網站的 `/txapi/readme`：對外 API 的完整說明
@@ -148,7 +148,7 @@ SPDX-License-Identifier: Unicode-3.0
 - 網站自己呼叫 TDX 每分鐘最多 3 次
 - 票價只用官方公式文件或 TDX API，不做反推的公式
 - 票價是受版控的離線資料（`server/libs/txapi/data/rail_fare.json`，只存全票）：很少變動，由 AI 代理照 `server/agent/skills/rail-fare/SKILL.md` 經由本站 `/api/` 下載、封裝後 commit，不放主機排程的離線資料下載。臺鐵兩個方向只留距離短的一側；EMU3000 用自強號票價，騰雲座艙（商務座）有 TDX 價格才列
-- Melix 的規劃文件只留尚未解決與新發現的項目，完成的就移除（說明寫進 `/txapi/readme` 與 agent 文件）
+- 待辦只寫在 `server/agent/TODO.md` 一份，只留尚未解決與新發現的項目，完成的就移除（說明寫進 `/txapi/readme` 與 agent 文件）；Melix 的規劃文件也一樣
 - 網頁以手機優先的 RWD 設計
 
 ### 已定案的設計決策
@@ -168,11 +168,11 @@ SPDX-License-Identifier: Unicode-3.0
 - 時刻不寫 24 時以後，一律 00–23 時，另外給分鐘數欄位（`*Minute`），前端用分鐘數判斷跨日
 - 路線時刻表支援 `by=arr`；單站時刻表不需要
 - `app_trip/direct` 也列繞東部等遠路的直達車，由使用者判斷；每班帶 `Path`（路線代號與該路線內的起訖站代號）與 TDX 的 `Direction`（臺鐵 0＝順行＝順時針），可用 `direction=0|1` 篩選
-- 自帶 TDX token 用 `X-TDX-Authorization: Bearer <TDX access token>`：有帶就用使用者自己的額度，被拒絕時直接回錯誤，不改用伺服器的金鑰；未來的指定使用 TDX 最新時刻表走這個標頭（票價改用版控的離線資料）
+- 自帶 TDX token 用 `X-TDX-Authorization: Bearer <TDX access token>`：有帶就用使用者自己的額度，被拒絕時直接回錯誤，不改用伺服器的金鑰；票價用版控的離線資料，不走這個標頭
 - 可依主機等級調整的上限與逾時都在 `libs/config.json`，各站在 `custom/libs/config.json` 或後臺「設定管理」覆蓋
 - 離線資料只分星期幾，不分實際日期
 
 **Repo 與佈署**
 
-- 單一 public repo，`server/` 放網站、`client/` 留給未來的查詢網站
+- 單一 public repo，`server/` 放網站主機的程式、`client/` 放查詢網站
 - 程式放在 `server/` 子目錄，所以主機商內建的 Git 佈署（拉整個 repo）不適用

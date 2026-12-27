@@ -55,7 +55,7 @@ Claude 自己的比對工具、基準資料與重建指引（railtime 比對、�
 ## 網站目錄
 
 在 git repo 裡，下面這些都在 `server/` 底下（`server/` 的內容＝網站根目錄，checkout 後可以目錄對目錄覆蓋到主機）；
-`client/` 保留給未來的查詢網站（只透過公開的 `/txapi/` 與本站溝通）。
+`client/` 是查詢網站（只透過公開的 `/txapi/` 與本站溝通），說明見 repo 的 `client/README.md`。
 
 程式、通用資料、私密資料分開存放：
 

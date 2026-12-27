@@ -777,7 +777,7 @@
   "trip.map.use": "用这一站",
   "trip.map.usePoint": "用这个位置",
   "trip.radius": "站牌范围",
-  "trip.radius.hint": "起点、终点附近多远以内的站牌都算进来",
+  "trip.radius.hint": "起点、终点附近多远以内的站牌都算进来。选 {r} m（默认）时，主要车站会找远一点",
   "trip.radius.short": "站牌 {r} 米内",
   "trip.busGo": "路线与动态",
   "trip.pickHint": "勾选想走的路由，按确定后用相同的条件只查这几条。含公交的路由列的是这次查到的。",

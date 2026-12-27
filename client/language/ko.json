@@ -777,7 +777,7 @@
   "trip.map.use": "여기로",
   "trip.map.usePoint": "이 위치 사용",
   "trip.radius": "정류장 범위",
-  "trip.radius.hint": "출발지·도착지에서 이 거리 안의 정류장을 이용합니다",
+  "trip.radius.hint": "출발지·도착지에서 이 거리 안의 정류장을 이용합니다. {r} m(기본)일 때 주요 역은 조금 더 멀리 찾습니다",
   "trip.radius.short": "정류장 {r} m 안",
   "trip.busGo": "노선·실시간",
   "trip.pickHint": "원하는 경로를 고르면 같은 조건으로 그 경로만 검색합니다. 버스가 포함된 경로는 이번에 찾은 것입니다.",

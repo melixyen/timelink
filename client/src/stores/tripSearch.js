@@ -68,7 +68,8 @@ export const useTripSearchStore = defineStore('tripSearch', () => {
         // 車站的名稱後端自己有；座標、文字才要帶
         if (!isRailEnd(f[side])) out[`${side}_text`] = f[`${side}Text`].trim() || undefined
       }
-      if (use.bus) out.r = f.r
+      // 預設的範圍不帶：後端照各車站自己的設定（主要車站找得遠一點）
+      if (use.bus && f.r !== OD_RADIUS_DEFAULT) out.r = f.r
       if (f.max !== '') out.max_transfers = f.max
       return out
     },

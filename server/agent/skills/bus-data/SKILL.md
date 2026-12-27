@@ -133,7 +133,8 @@ TDX /v2/Bus/{API}/{範圍路徑}
   Melix 原話「StationID 一樣就是同一套比對，要合併，這跟縣市無關」。離線資料跨範圍同號只有兩種：17 組範圍對（雙北 2,652、公路客運與各縣市…）
   同號必同地（300 m 內），其他同號必相距 1 km 以上，所以不同範圍同號加 500 m 確認。同一處常有好幾個 StationID（馬路兩側、公路客運與市區公車各自編號），
   起訖展開與轉乘點都另外算「同名 100 m 內」。兩支 SQL（起點之後、終點之前的所有站）＋記憶體比對；篩選（轉乘站離起訖 300 m 內、繞路 2 倍、
-  慢於最佳 1.5 倍＋15 分）與卡片合併規則寫在檔頭。票價每段用 `appBusFareLegCalc`（和 `fare/pair` 同一個函式）。
+  慢於最佳 1.5 倍＋15 分）與卡片合併規則寫在檔頭。估計車程（`appBusOdMinutes`）：國道客運（`BusRouteType` 13，一般公路客運是 12）上下車站的生活圈不同而且不相鄰時
+  乘以 `APP_BUS_OD_FREEWAY_PERCENT`%（Melix 2026-12-27：0.6 倍）。2026-12 的離線資料裡，有逐站時刻的國道客運跨這麼遠時，班表時間是原本估計的 0.63 倍（中位數）。票價每段用 `appBusFareLegCalc`（和 `fare/pair` 同一個函式）。
   回歸：`regress_check.mjs --only od`
 - 資料品質摘要（唯讀）：後臺「離線資料」頁公車分頁，或 `/txapi/admin_download_to_sqlite/quality?transport=bus`（`busquality.php`）。
   只給人看，資料一律來自 TDX 自動更新，不在這裡手動修正

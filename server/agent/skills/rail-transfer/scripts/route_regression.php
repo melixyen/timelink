@@ -16,6 +16,7 @@
  *   - 臺鐵、高鐵不分線：系統直達段只要時刻表有班車同時停兩站就算找到（路由代碼「站.TRA.站」「站.THSR.站」），走哪一條線不是判斷依據。
  *     系統直達段的 Paths（寫成「站.路線.站.路線.站」）只是參考資料：paths_include 檢查的是它頭尾兩站的系統直達段在不在
  *     （不在算失敗），那條路線串本身沒列出只提示；routes_exclude 的字串只出現在 Paths 時也只提示
+ *   - 車站附近的站牌範圍（transfer_settings.json 的 BusStops）：寫的車站、轉乘群組都要存在，查得到設定的公尺數（--case 時不檢查）
  *   - 查詢條件：每個方案都要遵守 extra（不搭高鐵就沒有高鐵、不搭對號就沒有臺鐵對號車）、max_transfers、via（途中停靠站有那一站）、
  *     抵達時刻模式不晚於時段迄。案例有 via 或 max_transfers 時不和 RAPTOR 比最佳值（RAPTOR 找的是不限條件的最佳）
  *
@@ -120,6 +121,33 @@ $secAll = 0.0;
 $pass = 0;
 $fail = 0;
 $t0 = microtime(true);
+// 車站附近的站牌範圍：寫錯的代碼不會報錯，只會悄悄照預設，所以在這裡檢查
+if ($only === null) {
+    $errs = [];
+    $want = [];
+    foreach (transferSettings('BusStops.Stations') as $x) {
+        $uids = isset($x['TransferGroupID']) ? array_column($m['groups'][$x['TransferGroupID']]['Stations'] ?? [], 'StationUID') : ($x['StationUIDs'] ?? []);
+        if (!$uids || array_filter($uids, function ($u) { return !appDb()->row('SELECT 1 FROM station WHERE uid = ?', [$u]); })) {
+            $errs[] = "{$x['Name']}：沒有這個車站或轉乘群組";
+        }
+        foreach ($uids as $u) {
+            $want[$u] = max($want[$u] ?? 0, $x['Meters']);
+        }
+    }
+    foreach ($want as $u => $meters) {
+        if ($meters <= 0 || appStationBusMeters($u, 1) !== $meters) {
+            $errs[] = "{$u}：應該是 {$meters} 公尺";
+        }
+    }
+    if (appStationBusMeters('沒有這一站', 1) !== 1) {
+        $errs[] = '沒列的車站要照預設';
+    }
+    $errs ? $fail++ : $pass++;
+    printf("%s %-36s %s\n", $errs ? '✗' : '✓', 'bus-stop-range', '車站附近的站牌範圍（BusStops）');
+    foreach ($errs as $x) {
+        echo "    - $x\n";
+    }
+}
 foreach ($doc['cases'] as $c) {
     if ($only !== null && $c['id'] !== $only) {
         continue;

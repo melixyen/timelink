@@ -777,7 +777,7 @@
   "trip.map.use": "用這一站",
   "trip.map.usePoint": "用這個位置",
   "trip.radius": "站牌範圍",
-  "trip.radius.hint": "起點、終點附近多遠以內的站牌都算進來",
+  "trip.radius.hint": "起點、終點附近多遠以內的站牌都算進來。選 {r} m（預設）時，主要車站會找遠一點",
   "trip.radius.short": "站牌 {r} 公尺內",
   "trip.busGo": "路線與動態",
   "trip.pickHint": "勾選想走的路由，按確定後用相同的條件只查這幾條。含公車的路由列的是這次查到的。",

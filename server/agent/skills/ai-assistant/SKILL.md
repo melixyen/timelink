@@ -141,6 +141,9 @@ AssistantChat → stores/assistant.js → ai/client.js（CHANG_JSON SDK）
   - **不叫人走去比較遠的站**（`trips.php` 的 `appTripsCloser`，只有旅程有）：走路去搭的那班車，中途會停走路更近的站時，改在那一站上車，下車也一樣（台北101 不用走到象山，在台北101/世貿上同一班）。同一條路由從那一站重查，時刻、票價照查到的；會比較早出門或比較晚到時不改
   - **鐵路、公車各至少一種**（`trips.php` 的 `appTripsDrop`，只有旅程有）：兩種都要找時，慢很多而被拿掉的那一邊留一種搭法；`use` 只選一種時不管。
     公車路線有好幾條子路線（停靠方式不同，例如國道客運）時一起對班次（`appTripsBusWays`），不能只看估計最快的那一條，它可能一天只有幾班
+  - **車站附近多遠以內的站牌都算**（`plan.php` 的 `appStationBusMeters`）：`server/libs/txapi/transfer/data/transfer_settings.json` 的 `BusStops` 一站一站設定公尺數（寫 `TransferGroupID` 是整個群組，或寫 `StationUIDs`），
+    主要車站 500，轉運站或熱門景點的站牌更遠的另外加大（臺南轉運站、往太魯閣的「興田」）。沒列的車站：起訖站用 `APP_BUS_NEARBY_RADIUS_DEFAULT`，要接公車的車站用 `APP_PLAN_BUS_HERE`。用戶自己在「進階條件」選了別的範圍時，起訖站照用戶選的。
+    某一站找不到該有的公車時，先量站牌離車站多遠，改這張表就好，改完跑 `route_regression.php`
   - **最近的車站接不上時多試幾站**（`appPlanMore`）：從地標附近公車直接開得到的車站裡挑，離另一端比地標近的優先，火車班次多的先，最多 `APP_PLAN_MORE_STATIONS` 個，不維護大站清單
 - 從用戶的位置出發時，沒有公車接、要自己過去超過 `APP_NEAREST_MAX_METERS` 的方案不列（旅程頁照列）
 - 離最近的車站與站牌都超過 `APP_NEAREST_MAX_METERS`（`libs/config.json`，經 `public_info/init` 的 `Ai.NearestMax` 給前端）→「離任何車站都還很遠」；有站但到不了（離島）→「沒有找到方案」

@@ -61,7 +61,7 @@ function appTripsNone($reason = 'noPlan')
 }
 
 /**
- * 讀參數：['from', 'to'（appTripsEndParam）, 'rail', 'bus', 'week', 'date', 'by', 'search'（一個時刻）｜'start'＋'end', 'sort', 'extra', 'limit', 'max_transfers', 'r', 'routes']。
+ * 讀參數：['from', 'to'（appTripsEndParam）, 'rail', 'bus', 'week', 'date', 'by', 'search'（一個時刻）｜'start'＋'end', 'sort', 'extra', 'limit', 'max_transfers', 'r'（沒給是 null：照預設，主要車站各有自己的範圍）, 'routes']。
  * start、end 是相對於 week 那天 0 時的分鐘
  */
 function appTripsParams()
@@ -91,7 +91,7 @@ function appTripsParams()
         'extra' => appParamExtra(),
         'limit' => appParamInt('limit', APP_JOURNEYS_LIMIT_DEFAULT, 1, APP_JOURNEYS_LIMIT_MAX),
         'max_transfers' => appParam('max_transfers') !== null ? appParamInt('max_transfers', null, 0, APP_MAX_TRANSFERS_MAX) : null,
-        'r' => appParamInt('r', APP_BUS_NEARBY_RADIUS_DEFAULT, 1, APP_BUS_NEARBY_RADIUS_MAX),
+        'r' => appParam('r') !== null ? appParamInt('r', null, 1, APP_BUS_NEARBY_RADIUS_MAX) : null,
         'routes' => $routes,
     ];
 }
@@ -205,7 +205,7 @@ function appTripsEnd(array $p, array $q, array $env)
         $s = $env['stations'][$p['uid']];
         $pos = $s['pos'];
         return ['kind' => 'station', 'pos' => $pos, 'station' => $s, 'code' => $s['uid'], 'name' => $s['out']['StationName'],
-                'od' => $pos === null ? null : ['kind' => 'geo', 'lat' => $pos[0], 'lon' => $pos[1], 'r' => $q['r']],
+                'od' => $pos === null ? null : ['kind' => 'geo', 'lat' => $pos[0], 'lon' => $pos[1], 'r' => $q['r'] ?? appStationBusMeters($s['uid'], APP_BUS_NEARBY_RADIUS_DEFAULT)],
                 'plan' => ['kind' => 'station', 'pos' => $pos, 'station' => $s, 'place' => '', 'out' => ['Guess' => false]]];
     }
     $name = null;
@@ -213,7 +213,7 @@ function appTripsEnd(array $p, array $q, array $env)
     if ($p['type'] === 'geo') {
         $pos = [$p['lat'], $p['lon']];
         $name = $p['name'] ?? (($p['label'] ?? '') !== '' ? ['Zh_tw' => $p['label'], 'En' => $p['label']] : null);
-        $od = ['kind' => 'geo', 'lat' => $pos[0], 'lon' => $pos[1], 'r' => $p['r'] ?? $q['r']];
+        $od = ['kind' => 'geo', 'lat' => $pos[0], 'lon' => $pos[1], 'r' => (int) ($p['r'] ?? $q['r'] ?? APP_BUS_NEARBY_RADIUS_DEFAULT)];
         $code = appTripsGeoCode($pos);
     } else {
         // 站位可以有好幾個：位置、名稱、路由字串用第一個；其他的已經不在資料裡就略過
@@ -247,7 +247,7 @@ function appTripsCompute(array $q, array $env)
     $out = appTripsNone('');
     $meta = ['week' => $q['week'], 'weekday' => FINDER_WEEKDAYS[$q['week']], 'service_week' => $q['week'], 'date' => $q['date'], 'by' => $q['by']]
           + ($window ? ['start' => appHM((($q['start'] % 1440) + 1440) % 1440), 'end' => appHM((($q['end'] % 1440) + 1440) % 1440)] : ['search_time' => appHM($q['search'] % 1440)])
-          + ['sort' => $q['sort'], 'use' => array_keys(array_filter(['rail' => $q['rail'], 'bus' => $q['bus']])), 'r' => $q['r']] + appExtraInfo($q['extra']);
+          + ['sort' => $q['sort'], 'use' => array_keys(array_filter(['rail' => $q['rail'], 'bus' => $q['bus']])), 'r' => $q['r'] ?? (int) APP_BUS_NEARBY_RADIUS_DEFAULT] + appExtraInfo($q['extra']);
     foreach (['from' => &$from, 'to' => &$to] as $k => &$end) {
         if ($end === null) {
             if (count($failed)) {
@@ -509,7 +509,7 @@ function appTripsNearby(array $end, array $best, $out, array $at, array $env)
     $list = [];
     foreach ($env['open'] as $s) {
         $m = appPlanDistance($end['pos'], $s['pos']);
-        if ($m <= $max && $s['uid'] !== $best['station']['uid'] && $s['system'] !== 'THSR' && ($walk ? $s['system'] !== $best['station']['system'] : $near($s['pos']))) {
+        if ($m <= $max && $s['uid'] !== $best['station']['uid'] && $s['system'] !== 'THSR' && ($walk ? $s['system'] !== $best['station']['system'] : $near($s))) {
             $list[] = ['station' => $s, 'meters' => $m];
         }
     }
