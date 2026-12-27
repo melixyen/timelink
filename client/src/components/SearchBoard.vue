@@ -71,10 +71,18 @@ function setNow() {
           <small v-else class="bc">{{ d.date }}</small>
         </button>
       </div>
-      <div class="v3-board__k">{{ t('search.time') }}</div>
-      <div class="v3-board__row">
+      <!-- 時刻預設就是現在，「設成現在」退成標籤旁的黃字；出發／到達切換器接在時鐘右邊，填滿剩下的寬度 -->
+      <div class="v3-board__k">{{ t('search.time') }}<button type="button" class="v3-now" @click="setNow">{{ t('search.setNow') }}</button></div>
+      <div class="v3-board__row is-time">
         <FlipTime v-model="form.time" :label="t('search.time')" />
-        <button type="button" class="v3-now" @click="setNow">{{ t('search.setNow') }}</button>
+        <div class="v3-dseg" :class="{ 'is-arr': form.by === 'arr' }" role="radiogroup" :aria-label="t('search.by')">
+          <button type="button" role="radio" :class="{ 'is-on': form.by === 'dep' }" :aria-checked="form.by === 'dep' ? 'true' : 'false'" @click="form.by = 'dep'">
+            {{ t(short ? 'search.result.byDepShort' : 'by.dep') }}
+          </button>
+          <button type="button" role="radio" :class="{ 'is-on': form.by === 'arr' }" :aria-checked="form.by === 'arr' ? 'true' : 'false'" @click="form.by = 'arr'">
+            {{ t(short ? 'search.result.byArrShort' : 'by.arr') }}
+          </button>
+        </div>
       </div>
     </template>
     <template v-else>
@@ -94,24 +102,22 @@ function setNow() {
           <b>{{ w.label }}</b>
         </button>
       </div>
-      <div class="v3-board__k">{{ t('search.startFrom') }}〜{{ t('search.endAt') }}</div>
+      <div class="v3-board__k">{{ t('search.startFrom') }}〜{{ t('search.endAt') }}<button type="button" class="v3-now" @click="setNow">{{ t('search.setNow') }}</button></div>
       <div class="v3-board__row is-range">
         <FlipTime v-model="form.start" :label="t('search.startFrom')" />
         <span class="v3-range-sep" aria-hidden="true">〜</span>
         <FlipTime v-model="form.end" :label="t('search.endAt')" />
       </div>
-      <div class="v3-board__row">
-        <button type="button" class="v3-now" @click="setNow">{{ t('search.setNow') }}</button>
+      <div class="v3-board__k">{{ t('search.by') }}</div>
+      <div class="v3-dseg" :class="{ 'is-arr': form.by === 'arr' }" role="radiogroup" :aria-label="t('search.by')">
+        <button type="button" role="radio" :class="{ 'is-on': form.by === 'dep' }" :aria-checked="form.by === 'dep' ? 'true' : 'false'" @click="form.by = 'dep'">
+          {{ t(short ? 'search.result.byDepShort' : 'by.dep') }}
+        </button>
+        <button type="button" role="radio" :class="{ 'is-on': form.by === 'arr' }" :aria-checked="form.by === 'arr' ? 'true' : 'false'" @click="form.by = 'arr'">
+          {{ t(short ? 'search.result.byArrShort' : 'by.arr') }}
+        </button>
       </div>
     </template>
-    <div class="v3-board__k">{{ t('search.by') }}</div>
-    <div class="v3-dseg" :class="{ 'is-arr': form.by === 'arr' }" role="radiogroup" :aria-label="t('search.by')">
-      <button type="button" role="radio" :class="{ 'is-on': form.by === 'dep' }" :aria-checked="form.by === 'dep' ? 'true' : 'false'" @click="form.by = 'dep'">
-        {{ t(short ? 'search.result.byDepShort' : 'by.dep') }}
-      </button>
-      <button type="button" role="radio" :class="{ 'is-on': form.by === 'arr' }" :aria-checked="form.by === 'arr' ? 'true' : 'false'" @click="form.by = 'arr'">
-        {{ t(short ? 'search.result.byArrShort' : 'by.arr') }}
-      </button>
-    </div>
+
   </div>
 </template>

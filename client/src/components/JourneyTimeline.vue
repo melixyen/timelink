@@ -158,8 +158,15 @@ function openStops(leg) {
             @keydown.enter.prevent="openStops(it.leg)"
             @keydown.space.prevent="openStops(it.leg)"
           >
-            <div class="np">{{ it.r.sign }}</div>
-            <div class="st" :style="{ background: it.r.color, color: it.r.fg }">{{ it.r.line }}</div>
+            <!-- 公車：路線編號是重點，左邊一塊路線色大號碼、右邊行先（「往」接在站名前，長的換行完整顯示） -->
+            <div v-if="it.r.bus" class="bh">
+              <span class="bh__no" :style="{ background: it.r.color, color: it.r.fg }">{{ it.r.line }}</span>
+              <span class="bh__to">{{ it.r.sign }}</span>
+            </div>
+            <template v-else>
+              <div class="np">{{ it.r.sign }}</div>
+              <div class="st" :style="{ background: it.r.color, color: it.r.fg }">{{ it.r.line }}</div>
+            </template>
             <div v-if="it.r.others.length" class="subs">
               <span v-for="o in it.r.others" :key="o.uid" class="sub">{{ o.name }}</span>
             </div>
@@ -190,9 +197,13 @@ function openStops(leg) {
             @keydown.enter.prevent="openStops(it.leg)"
             @keydown.space.prevent="openStops(it.leg)"
           >
-            <div class="np">{{ it.r.sign }}</div>
+            <div v-if="it.r.bus" class="bh">
+              <span class="bh__no" :style="{ background: it.r.color, color: it.r.fg }">{{ it.r.line }}</span>
+              <span class="bh__to">{{ it.r.sign }}</span>
+            </div>
+            <div v-else class="np">{{ it.r.sign }}</div>
             <div class="mid">
-              <div class="ls" :style="{ background: it.r.color, color: it.r.fg }">{{ it.r.line }}</div>
+              <div v-if="!it.r.bus" class="ls" :style="{ background: it.r.color, color: it.r.fg }">{{ it.r.line }}</div>
               <div class="row">
                 <span><span class="k">{{ t('train.stopsLabel') }}</span><b class="v">{{ it.r.stops === '' ? '—' : it.r.stops }}</b></span>
                 <button type="button" class="no" :title="it.r.open" :aria-label="`${it.r.bus ? it.r.line : it.r.plate}：${it.r.open}`" tabindex="-1" @click.stop="openStops(it.leg)">
