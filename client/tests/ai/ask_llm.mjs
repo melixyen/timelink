@@ -1,17 +1,22 @@
 #!/usr/bin/env node
 /**
- * AI 助理的實測：每一題用前端同一份連線程式（ai/client.js）真的問 LLM，再用同一份程式解析指令、查站碼、算出網址與表單值，和 questions.mjs 的預期比對。
+ * AI 助理的實測：每一題的回答用前端同一份程式解析指令、查站碼、算出網址與表單值，和 questions.mjs 的預期比對。
+ * 回答從哪裡來有兩種，都會消耗 token，跑之前先問過開發者要用哪一種、跑哪些題：
+ *   AI 代理作答：--list 印出題目與當時的畫面（不印標準答案）→ 只照 server/libs/txapi/ai/prompt/ 的文件作答，存成 JSON → --answers=檔案 核對，不連 LLM 服務
+ *   問真的 LLM 服務：不加這兩個選項，用前端同一份連線程式（ai/client.js）
  *
  *   TDX_BASE=http://127.0.0.1:8098 [TDX_PAT=<後臺 PAT，不受次數限制>] node --import ./tests/bus/_setup/register.mjs tests/ai/ask_llm.mjs [選項]
  *   --only=r01,b0   只跑代號符合開頭的題目
  *   --jobs=4        同時幾題（預設 4）
  *   --repeat=1      每題問幾次（LLM 每次回答不一定相同）
  *   --save=檔案     把每題的原始回應與結果存成 JSON
+ *   --list          只印題目：代號、問句、之前的對話、送給 LLM 的畫面。用戶按了提供位置之後的那一句，代號是「題號.2」
+ *   --answers=檔案  核對寫好的回答：{ "h01": { "reply": "回話", "steps": [指令…] } }，只核對檔案裡有的題目
  * 怎麼連看後端的設定 AI_CHAT_DIRECT，和網頁一樣：true＝每題換一張短效 token、直接呼叫聊天機器人服務；false＝經過 /txapi/app_ai/chat。
  * 要經過 HTTP 代理才能對外時，加上環境變數 NODE_USE_ENV_PROXY=1
- * 會用到 LLM 的額度，不放進 npm test；改了提示文件、指令表或解析程式後跑一次。結束碼：有題目不符合時 1
+ * 不放進 npm test。結束碼：有題目不符合時 1
  */
-import { writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { createAiClient } from '@/ai/client'
 import { fetchToken } from '@/ai/direct'
 import { normalizeSteps } from '@/ai/steps'
@@ -30,6 +35,7 @@ if (!BASE) {
   console.error('要設定 TDX_BASE')
   process.exit(2)
 }
+const ANSWERS = args.answers ? JSON.parse(readFileSync(args.answers, 'utf8')) : null
 const HEAD = { Origin: process.env.AI_ORIGIN || 'http://localhost', ...(process.env.TDX_PAT ? { Authorization: `Bearer ${process.env.TDX_PAT}` } : {}) }
 
 const cache = new Map()
@@ -144,10 +150,11 @@ async function ask(item, tries = 0) {
   const trips = { n: 0 }
   const env = { ...envOf(ctx, trips), text: item.q }
   const started = Date.now()
-  const client = await connect()
   let body
   try {
-    const res = await client.send(item.q, stateOf(ctx, env), ctx.history || [])
+    const mine = ANSWERS?.[item.id]
+    if (ANSWERS && !mine) throw new Error(`沒有 ${item.id} 的回答`)
+    const res = mine ? { reply: mine.reply, data: { steps: mine.steps || [] } } : await (await connect()).send(item.q, stateOf(ctx, env), ctx.history || [])
     body = { success: true, reply_chat: res.reply, data: res.data }
   } catch (e) {
     body = { success: false, errorCode: e.code, errorMsg: e.message, wait: Number(e.vars?.retry) || 0 }
@@ -185,7 +192,7 @@ async function ask(item, tries = 0) {
   if (item.then) {
     // 用戶按了按鈕：帶著剛才真的對話，把座標代送出去
     const history = [...(ctx.history || []), { role: 'user', text: item.q }, { role: 'assistant', text: body.reply_chat || '' }]
-    out.next = await ask({ q: `我現在的座標位置是 ${item.then.at.map((x) => x.toFixed(4)).join(', ')}`, ctx: { ...item.ctx, history, auto: true }, expect: item.then.expect })
+    out.next = await ask({ id: `${item.id}.2`, q: `我現在的座標位置是 ${item.then.at.map((x) => x.toFixed(4)).join(', ')}`, ctx: { ...item.ctx, history, auto: true }, expect: item.then.expect })
     out.bad.push(...out.next.bad.map((b) => `給位置後：${b}`))
   }
   return out
@@ -268,7 +275,14 @@ function check(x, r) {
 }
 
 const only = args.only ? args.only.split(',') : null
-const list = QUESTIONS.filter((x) => !only || only.some((o) => x.id.startsWith(o))).flatMap((x) => Array(Number(args.repeat) || 1).fill(x))
+const list = QUESTIONS.filter((x) => (!only || only.some((o) => x.id.startsWith(o))) && (!ANSWERS || ANSWERS[x.id])).flatMap((x) => Array(Number(args.repeat) || 1).fill(x))
+if ('list' in args) {
+  for (const { id, q, ctx, then } of list) {
+    console.log(JSON.stringify({ id, q, history: ctx?.history, state: stateOf(ctx || {}, envOf(ctx)) }))
+    if (then) console.log(JSON.stringify({ id: `${id}.2`, q: `我現在的座標位置是 ${then.at.map((x) => x.toFixed(4)).join(', ')}` }))
+  }
+  process.exit(0)
+}
 const out = new Array(list.length)
 let next = 0
 await Promise.all(Array.from({ length: Number(args.jobs) || 4 }, async () => {

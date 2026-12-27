@@ -156,6 +156,11 @@ AssistantChat → stores/assistant.js → ai/client.js（CHANG_JSON SDK）
 
 - `cd client && npm test`：指令檢查、連線（換 token、情境、語言、重試、忙碌、停止、SSE）、操作計畫（不連網路）
 - `cd server && php agent/skills/ai-assistant/scripts/plan_test.php`：挑方案的規則（假資料，不讀離線資料、不連網路）。改了 `plan.php` 就跑
-- 真的 LLM 來回：`TDX_BASE=<本機後端> TDX_PAT=<後臺 PAT> node --import ./tests/bus/_setup/register.mjs tests/ai/ask_llm.mjs`（在 `client/` 執行）。
+- 測試題（`client/tests/ai/questions.mjs`）：改了提示文件、指令表、`plan.js`、`trips.php` 或 `plan.php` 之後可以用下面兩種方式測。**兩種都會消耗 token，跑之前一定要先問過開發者**：用哪一種、跑哪些題、大約幾題，不要自己決定（Melix 2026-12-27）
+- 由 AI 代理作答：在 `client/` 執行，前面都加 `TDX_BASE=<本機後端> node --import ./tests/bus/_setup/register.mjs`：
+  1. `tests/ai/ask_llm.mjs --list --only=h` 印出題目與當時的畫面（不印標準答案）
+  2. 只照 `server/libs/txapi/ai/prompt/` 的文件作答，文件沒寫的就當作不知道，存成 `{ "h01": { "reply": "回話", "steps": [指令…] } }`
+  3. `tests/ai/ask_llm.mjs --answers=檔案` 核對；不符合時先看是文件沒寫清楚，還是題目的標準答案過期
+- 問真的 LLM 服務：`TDX_BASE=<本機後端> TDX_PAT=<後臺 PAT> node --import ./tests/bus/_setup/register.mjs tests/ai/ask_llm.mjs`（在 `client/` 執行）。
   題目在 `client/tests/ai/questions.mjs`，每題寫明最後的網址、表單值或回話條件（有好幾種都算對時寫成陣列），站在首頁問的加 `ctx.page: 'home'`；`--only=r,b` 只跑部分、`--jobs=3` 同時幾題、`--save=檔案` 存原始回應。
-  連法看後端的 `AI_CHAT_DIRECT`，和網頁相同；本機要經過 HTTP 代理才能對外時加 `NODE_USE_ENV_PROXY=1`。沒帶 PAT 會碰到次數限制。改了提示文件、指令表、`plan.js`、`trips.php` 或 `plan.php` 之後跑一次；LLM 每次回答不同，偶爾一兩題不符合時先用 `--only` 重問幾次再判斷
+  連法看後端的 `AI_CHAT_DIRECT`，和網頁相同；本機要經過 HTTP 代理才能對外時加 `NODE_USE_ENV_PROXY=1`。沒帶 PAT 會碰到次數限制。LLM 每次回答不同，偶爾一兩題不符合時先用 `--only` 重問幾次再判斷

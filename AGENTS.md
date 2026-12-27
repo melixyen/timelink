@@ -18,7 +18,8 @@ agent 資料夾的規則與 skills 在 [server/agent/README.md](server/agent/REA
 | 助理可以回答的範圍、回話語言與寫法 | `prompt/role.md` |
 
 - 參考文件照**現在的畫面**寫：按鈕、分頁、欄位用畫面上的字，手機和電腦不同就分開寫；拿掉的功能不能留在文件裡
-- 改到參考文件或指令時：先 `cd client && npm test`，再用真的 LLM 跑測試題（`client/tests/ai/questions.mjs`），和改之前比，答對的題數不能變少；新的頁面或指令要補題目
+- 改到參考文件或指令時：先 `cd client && npm test`，並檢查內容合不合理；新的頁面或指令要補題目（`client/tests/ai/questions.mjs`）
+- **跑測試題之前一定要先問過開發者，不要自己決定**：不論是問真的 LLM 服務，或由 AI 代理自己作答，都會消耗 token。問的時候寫明要用哪一種、跑哪些題、大約幾題；同意後才跑，和改之前比，答對的題數不能變少
 - 回報時寫明參考文件和指令改了哪些，或是檢查過不用改
 - 做法與測試指令：[server/agent/skills/ai-assistant/SKILL.md](server/agent/skills/ai-assistant/SKILL.md)
 
