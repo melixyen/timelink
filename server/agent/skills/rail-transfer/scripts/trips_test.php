@@ -174,6 +174,20 @@ same('站牌寫「捷運○○站」、前面有縣市的也是同名；市政�
 same('不遠就有同名的車站時，不選只是有這幾個字的站牌', $ends('高雄', '新市'), ['TRA-4400', 'TRA-4190']);
 same('前面說了系統的就是那個系統的車站', [$ends('高鐵台中', '新市')[0], $ends('台中', '新市')[0]], ['THSR-1040', 'TRA-3300']);
 same('只是有這幾個字的：挑站牌多的那一帶', $ends('台中', '逢甲夜市')[1], '逢甲大學(福星路)24.18');
+/* 夜市、老街只能用簡稱去找：別的生活圈有名得多的，不輸給近的同名站牌 */
+$spot = function ($name, $region, $km, $worth, $exact, $short = 'head') { return ['name' => $name, 'region' => $region, 'pos' => [25.0 - $km / 111, 121.5], 'worth' => $worth, 'exact' => $exact, 'short' => $short]; };
+$goal = [['name' => '這裡', 'region' => 'near', 'pos' => [25.0, 121.5], 'worth' => 0, 'exact' => true]];
+$pick = function (array $list) use ($goal) { return [appPlacePair($list, $goal)[0]['name'], appPlacePair($goal, $list)[1]['name']]; };
+$far = $spot('有名的', 'far', 60, 50, true);
+same('簡稱：別處有一個有名得多的，選它；差不多有名時選近的', [$pick([$far, $spot('近的', 'near', 20, 15, true)]), $pick([$far, $spot('近的', 'near', 20, 25, true)])], [['有名的', '有名的'], ['近的', '近的']]);
+same('簡稱：近的只是以簡稱開頭，那一帶站牌夠多就算有名', $pick([$spot('有名的', 'far', 60, 15, true), $spot('近的別墅', 'near', 5, 45 - APP_PLACE_LOOSE, false)]), ['近的別墅', '近的別墅']);
+$loose = function ($km, $short) use ($pick, $spot) { return $pick([$spot('有名的', 'far', 60, 15, true), $spot('近的', 'near', $km, 45 - APP_PLACE_LOOSE, false, $short)])[0]; };
+same('簡稱：在站名中間的，附近的才優先；只在括號裡的不優先', [$loose(5, 'inside'), $loose(20, 'inside'), $loose(20, 'head'), $loose(5, 'aside')], ['近的', '有名的', '近的', '有名的']);
+unset($far['short']);
+$here = array_diff_key($spot('近的', 'near', 20, 15, true), ['short' => 1]);
+same('不是簡稱的照舊：同一個生活圈的優先', $pick([$far, $here]), ['近的', '近的']);
+same('簡稱在站名的哪裡：前面的捷運、縣市名不算', array_map(function ($n) { return appPlacePart($n, '逢甲'); }, ['逢甲大學(福星路)', '捷運逢甲站', '臺中逢甲', '瑞芳火車站(逢甲路)', '新逢甲路口']), ['head', 'head', 'head', 'aside', 'inside']);
+same('用簡稱找到的會記下來，完整名稱找到的不會', [array_column(appPlaces('逢甲夜市', true, true, $env), 'short') !== [], array_column(appPlaces('龍山寺', true, true, $env), 'short')], [true, []]);
 same('說的縣市沒有、選到的又離另一端很遠：當成找不到', [$ends('中正公園', '三多商圈', ['KHH' => 0.9]), $ends('中正公園', '三多商圈', ['KEE' => 0.9])], [[null, 'KRTC-R8'], ['中正公園25.13', 'KRTC-R8']]);
 same('只搭公車：車站也算地點；只搭鐵路：不找站牌', [$ends('龍山寺', '三重', [], [], ['rail' => false]), $ends('龍山寺', '三重', [], [], ['bus' => false])], [['TRTC-BL10', '三重25.06'], ['TRTC-BL10', null]]);
 same('車站沒有座標也找得到', $ends('沒有座標', '新市'), ['TRA-9990', 'TRA-4190']);

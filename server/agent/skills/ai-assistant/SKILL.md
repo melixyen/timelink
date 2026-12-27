@@ -113,7 +113,8 @@ AssistantChat → stores/assistant.js → ai/client.js（CHANG_JSON SDK）
   - 只填表單先不查（`submit:false`）→ 直接開旅程，填好等用戶按
 - **說的是哪個縣市，由 LLM 回可能性**：`commands.md` 有縣市代碼表，LLM 依整句話替起點、終點（`from_area`、`to_area`）和站牌（`bus_stop` 的 `area`）回每個縣市 0～1 的可能性，最多 5 個（`steps.js` 的 `area` 檢查）。
   只用來加分和排序，不排除別的縣市，因為 LLM 會判斷錯：
-  - 起訖：換成 `app_trip/trips` 的 `*_scope`，由後端 `server/libs/txapi/app/place.php` 挑（同一個生活圈、兩端的距離、有沒有車站、站牌多不多一起算分，分數在 `APP_PLACE_*`）。所以同名的車站（`isAmbiguous`）和帶了可能性的都把**站名**送去後端，不在前端先選一個
+  - 起訖：換成 `app_trip/trips` 的 `*_scope`，由後端 `server/libs/txapi/app/place.php` 挑（同一個生活圈、兩端的距離、有沒有車站、站牌多不多一起算分，分數在 `APP_PLACE_*`）。所以同名的車站（`isAmbiguous`）和帶了可能性的都把**站名**送去後端，不在前端先選一個。
+    夜市、老街這類景點常要用簡稱去找（「士林夜市」→「士林」），很多地方都有：別的生活圈有一個有名得多的（`APP_PLACE_KNOWN`）、簡稱只在站名的括號裡，或在站名中間又離另一端超過 `APP_PLACE_NEAR_KM`，就不加同一個生活圈的分
   - 找站牌：可能性高的縣市排前面，其他縣市照樣列在後面（`public_bus_stop/search` 的 `first`、公車客運頁網址的 `c`）；`SURE` 以上時只看那個縣市的，剛好一筆就直接打開那個站牌
 - **座標由前端從對話裡讀**（`positionInText`），LLM 只寫 `@here`，不讓它抄數字。取到小數 4 位、30 分鐘內有效；一律由用戶按按鈕才定位，不會自己跳授權詢問
 - **沒說起點就先問位置**：表單上的起站是用戶選過的（或已經查過）才能沿用；預設站不能拿來查，也不寫進送給 LLM 的畫面狀態（`state.js` 的 `chosen`）

@@ -5,11 +5,13 @@
  * 同名的地方很多（「龍山寺」：台北、台南、高雄都有站牌），所以：
  *   1. 候選要齊：同名的車站、「捷運○○站」「○○(路名)」和同名的站牌都算名稱相同；名稱裡有這幾個字的另外列，分數低
  *   2. 兩端一起挑：在同一個生活圈的優先，再比兩端的距離、有沒有車站、站牌多不多
+ *      （夜市、老街這類景點只能用簡稱去找時，別的生活圈有一個有名得多的，就不優先：「士林夜市」用「士林」找，新竹縣也有叫「士林」的站牌）
  *   3. 可以帶每個縣市的可能性（<p>_scope，AI 助理依整句話判斷的 0～1）：只加分，不排除別的縣市，因為會判斷錯
  * 分數的大小在 config.json 的 APP_PLACE_*。
  *
  * 候選地點：['pos' => [緯度, 經度]｜null, 'name' => 多語名稱, 'city' => 縣市代碼｜null, 'region' => 生活圈, 'size' => 站牌數,
- *           'station' => 車站（$env['stations'] 的一筆）｜null, 'exact' => 名稱是不是相同]
+ *           'station' => 車站（$env['stations'] 的一筆）｜null, 'exact' => 名稱是不是相同,
+ *           'short' => 用景點的簡稱找到的才有，簡稱在站名的哪裡：'head' 開頭（或名稱相同）、'inside' 中間（「新墾丁路口」）、'aside' 只在後面的括號裡（「瑞芳火車站(逢甲路)」）]
  */
 
 /** 說站名時會加在前面的系統名稱；沒列的是捷運 */
@@ -19,6 +21,9 @@ const APP_PLACE_SYSTEMS = ['TRA' => ['台鐵', '火車'], 'THSR' => ['高鐵'], 
 const APP_PLACE_CITIES = ['基隆' => ['KEE'], '台北' => ['TPE'], '新北' => ['NWT'], '桃園' => ['TAO'], '新竹' => ['HSZ', 'HSQ'], '苗栗' => ['MIA'], '台中' => ['TXG'], '彰化' => ['CHA'],
                           '南投' => ['NAN'], '雲林' => ['YUN'], '嘉義' => ['CYI', 'CYQ'], '台南' => ['TNN'], '高雄' => ['KHH'], '屏東' => ['PIF'], '宜蘭' => ['ILA'], '花蓮' => ['HUA'], '台東' => ['TTT'],
                           '澎湖' => ['PEN'], '金門' => ['KIN'], '連江' => ['LIE'], '馬祖' => ['LIE']];
+
+/** 景點名稱後面常被省略的字（「士林夜市」的站牌叫「士林」） */
+const APP_PLACE_SIGHTS = '/(觀光夜市|夜市|老街|大街|商圈|風景區|遊樂區|森林遊樂區|國家公園)$/u';
 
 /** 縣市代碼 → 生活圈（transfer_regions.json 的 Cities）；離島和表裡沒有的各自一區 */
 function appPlaceRegion($city)
@@ -44,7 +49,7 @@ function appPlaceCity($name)
 function appPlaceNames($name)
 {
     $raw = trim($name);
-    $short = function ($x) { return preg_replace('/(觀光夜市|夜市|老街|大街|商圈|風景區|遊樂區|森林遊樂區|國家公園)$/u', '', $x); };
+    $short = function ($x) { return preg_replace(APP_PLACE_SIGHTS, '', $x); };
     $head = appPlaceCity($raw)[1] ?? preg_replace('/^(國立|市立)/u', '', $raw);
     return array_values(array_unique(array_filter([$raw, $short($raw), $head, $short($head), preg_replace('/^(國立)?[台臺]灣大學/u', '台大', $raw)], function ($x) { return mb_strlen($x) >= 2; })));
 }
@@ -62,6 +67,16 @@ function appPlaceSame($stop, $word)
         }
     }
     return false;
+}
+
+/** $word（appPlaceBare 過的）在站牌名稱的哪裡：'head'、'inside'、'aside'（見檔頭的 short）；前面的「捷運」和縣市名不算 */
+function appPlacePart($stop, $word)
+{
+    $n = preg_replace('/^捷運/u', '', appPlanNorm(preg_replace('/[(（].*$/u', '', $stop)));
+    if (mb_strpos($n, $word) === 0 || mb_strpos(appPlaceCity($n)[1] ?? '', $word) === 0) {
+        return 'head';
+    }
+    return mb_strpos($n, $word) === false ? 'aside' : 'inside';
 }
 
 /** 名稱是 $word 的車站；同一個生活圈裡同名的只留一個（依台鐵、高鐵、捷運的順序） */
@@ -105,7 +120,9 @@ function appPlaces($word, $rail, $bus, array $env)
             $list = array_values($city && !array_filter($region, function ($c) { return $c['station'] !== null; }) ? $city : $region);
         }
         if ($list) {
-            return $list;
+            // 省略「夜市」「老街」才找到的：簡稱很多地方都有，記下來給 appPlacePair 用
+            $short = preg_match(APP_PLACE_SIGHTS, trim($word)) && !preg_match(APP_PLACE_SIGHTS, $name);
+            return !$short ? $list : array_map(function ($c) use ($same) { return $c + ['short' => $c['exact'] ? 'head' : appPlacePart($c['name']['Zh_tw'] ?? '', $same)]; }, $list);
         }
     }
     return [];
@@ -220,8 +237,26 @@ function appPlaceTop(array $list, array $chance)
 }
 
 /**
+ * 用景點的簡稱找到的候選（appPlaceTop 過的）→ 哪些生活圈的夠有名 [生活圈 => 分數]：那裡最有名的一個，沒有比全部最有名的差 APP_PLACE_KNOWN 分以上。
+ * 名稱是不是完全相同不管（「東海夜市」在「東海別墅」），簡稱只在括號裡的不算
+ */
+function appPlaceKnown(array $list)
+{
+    $out = [];
+    foreach ($list as $c) {
+        if (($c['short'] ?? null) !== 'aside') {
+            $out[$c['region']] = max($out[$c['region']] ?? -INF, $c['worth'] + ($c['exact'] ? 0 : APP_PLACE_LOOSE));
+        }
+    }
+    $top = $out ? max($out) : 0;
+    return array_filter($out, function ($n) use ($top) { return $n > $top - APP_PLACE_KNOWN; });
+}
+
+/**
  * 兩端的候選（appPlaceTop 過的）→ 分數最高的一組 [起點, 終點]；有一邊是空的時另一邊挑自己分數最高的。
- * 不遠（APP_PLACE_ELSEWHERE_KM 內）就有同名的地方時，只是有這幾個字的不加同一個生活圈的分（「高雄到新市」不是從「高雄榮總臺南分院」出發）
+ * 不遠（APP_PLACE_ELSEWHERE_KM 內）就有同名的地方時，只是有這幾個字的不加同一個生活圈的分（「高雄到新市」不是從「高雄榮總臺南分院」出發）；
+ * 用景點的簡稱找到的，這幾種也不加：別的生活圈有一個有名得多的（appPlaceKnown：「士林夜市到新竹」不是從新竹縣的「士林」出發）、簡稱只在括號裡的、
+ * 簡稱在站名中間而且離另一端超過 APP_PLACE_NEAR_KM 的（「墾丁大街到台北」不是「新墾丁路口」；「永康商圈到台北」是「信義永康街口」）
  */
 function appPlacePair(array $from, array $to)
 {
@@ -239,10 +274,14 @@ function appPlacePair(array $from, array $to)
             }
         }
     }
+    $known = [appPlaceKnown($from), appPlaceKnown($to)];
+    $local = function ($c, $k, $km) use ($known) {
+        return !isset($c['short']) || (isset($known[$k][$c['region']]) && ($c['short'] === 'head' || ($c['short'] === 'inside' && $km <= APP_PLACE_NEAR_KM)));
+    };
     $best = null;
     foreach ($from as $i => $a) {
         foreach ($to as $j => $b) {
-            $same = $a['region'] === $b['region'] && ($a['exact'] || empty($near[1][$j])) && ($b['exact'] || empty($near[0][$i]));
+            $same = $a['region'] === $b['region'] && $local($a, 0, $km[$i][$j]) && $local($b, 1, $km[$i][$j]) && ($a['exact'] || empty($near[1][$j])) && ($b['exact'] || empty($near[0][$i]));
             $n = $a['worth'] + $b['worth'] + ($same ? APP_PLACE_REGION : 0) - min($km[$i][$j], APP_PLACE_KM_MAX);
             if ($best === null || $n > $best[0]) {
                 $best = [$n, $a, $b];

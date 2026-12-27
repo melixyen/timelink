@@ -510,6 +510,18 @@
             "default": 400,
             "desc": "找同名的地點（旅程只打字的起訖、地標、AI 助理）：名稱不完全相同的在幾個以內時，用周圍一帶（APP_PLAN_PLACE_ZONE）的站牌數比，不只看自己的"
         },
+        "APP_PLACE_KNOWN": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 30,
+            "desc": "找同名的地點（旅程只打字的起訖、地標、AI 助理）：夜市、老街這類景點用簡稱去找時，別的生活圈同名的比這裡最有名的高幾分以上，就不加同一個生活圈的分"
+        },
+        "APP_PLACE_NEAR_KM": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 10,
+            "desc": "找同名的地點（旅程只打字的起訖、地標、AI 助理）：夜市、老街這類景點用簡稱去找時，簡稱在站名中間的（「新墾丁路口」），離另一端幾公里以內才加同一個生活圈的分"
+        },
         "APP_PLACE_ELSEWHERE_PERCENT": {
             "group": "方案查詢",
             "level": "public",

@@ -307,6 +307,9 @@ export const QUESTIONS = [
   { id: 'n08', q: '市政府到西門町', expect: { trip: {}, near: { from: [25.0411, 121.5665], to: [25.042, 121.508] } } },
   { id: 'n09', q: '找鹿港的龍山寺站牌', expect: { path: /^\/bus/, stopName: /龍山寺/, city: 'CHA' } },
   { id: 'n10', q: '公館站牌有哪些公車', expect: { path: '/bus', query: { m: 'stop', q: /公館/, c: /^TPE/ } } },
+  // 站牌只有簡稱（士林、逢甲）、另一端附近也有同名的站牌
+  { id: 'n11', q: '士林夜市到新竹車站怎麼去', expect: { trip: {}, near: { from: [25.09, 121.525], to: [24.8016, 120.9717] } } },
+  { id: 'n12', q: '高雄車站到逢甲夜市', expect: { trip: {}, near: { from: [22.6394, 120.3021], to: [24.179, 120.646] } } },
   // 等回覆時接連說的話，合併成一次送出
   { id: 'j01', q: '從台北到台中\n明天早上九點\n啊不對，改成下午三點', expect: { trip: { a: AT_TPE, b: AT_TXG, w: TOMORROW, time: '15:00' } } },
   { id: 'j02', q: '台北到花蓮\n不要，改去宜蘭好了', expect: { trip: { a: AT_TPE, b: '@台鐵/宜蘭' } } },
