@@ -8,8 +8,12 @@
  *     公車站牌（找站牌時）：打路線編號（或用小鍵盤）找路線，選了路線換成它的站牌；電腦左邊路線、右邊兩個方向的站牌
  *       選了一站，同一個地方的同名站牌全部算進去，和打字選的一樣
  *     地圖（開放時）：這一頁的地圖選站嵌在分頁裡（slot map，流程不改）
- *     目前位置（開放時）：只有一個按鈕，按了才問定位的權限
- *   打開時固定停在：路線清單 > 路網圖 > 公車站牌（有開放的第一個）
+ *     目前位置（開放時）：站牌範圍的滑桿（100～500 公尺，每格 10，預設跟著進階條件的站牌範圍、沒有時 300）和一個按鈕，按了才問定位的權限；
+ *       範圍和進階條件的站牌範圍一樣時不寫進代碼（之後改進階條件會跟著變），不一樣時寫進這一端的代碼（只管這一端）
+ *   沒有從這個選擇器選過時（第一次打開、上次沒選就關掉）停在固定的順序：路線清單 > 路網圖 > 公車站牌（有開放的第一個）。
+ *     從這個選擇器選過（清單、路網圖、站牌、地圖、目前位置、上面的快速選單都算），再打開就回到選的時候的樣子：同一個分頁、捲動位置、
+ *     找過的公車路線與站牌、路網圖的位置都留著（起點、終點各有一個選擇器，各記各的）；只有選定的站從別處換了時，清單和路網圖移到新的那一站
+ *   手機的工具列：分頁平分寬度；每格要 76px 才放得下，不夠寬時格子裡的圖示和字一起等比例縮小（transform: scale），不左右捲
  *   選取狀態：選的是車站時，路線清單與路網圖標出那一站；選的是公車站位時，公車站牌裡屬於它的站牌都標出來，經過它的路線也標出來。地圖不標
  *   一定要選定的頁面（軌道運輸、公車客運）只打了字、沒有選定時關不掉（關閉鈕、Esc、上一頁都一樣），提示要選定；清空了可以關
  */
@@ -30,6 +34,7 @@ import { placeOfStop } from '@/utils/busOd'
 import { canLocate, locateMe } from '@/utils/locate'
 import { useMediaQuery } from '@/utils/media'
 import { placeCode } from '@/utils/tripEnd'
+import { OD_RADIUS_DEFAULT } from '@/utils/busOd'
 import '@/assets/bus.css'
 
 const open = defineModel({ type: Boolean, default: false })
@@ -67,6 +72,8 @@ const tabs = computed(() => {
   if (ways.includes('here')) out.push('here')
   return out
 })
+/** 只有一個分頁時不放分頁列（標籤直接寫在內容上） */
+const hasTabs = computed(() => tabs.value.length > 1)
 const first = () => ['rail', 'line', 'net', 'bus'].find((x) => tabs.value.includes(x)) || tabs.value[0] || ''
 const tab = ref('')
 // 手機、電腦的分頁不一樣（電腦的路線清單、路網圖在同一個分頁）：寬度換了跟著換
@@ -140,6 +147,33 @@ function reveal() {
   })
 }
 watch(tab, reveal)
+
+/* 手機的工具列：分頁平分寬度，每格要 BAR_MIN 才放得下；格子不夠寬（或字比較長）時，內容等比例縮小到放得下 */
+const BAR_MIN = 76
+const bar = ref(null)
+const fits = ref({})
+function fitBar() {
+  const el = bar.value
+  if (!el) return
+  const out = {}
+  for (const b of el.querySelectorAll('button[data-tab]')) {
+    const inner = b.firstElementChild
+    const room = b.clientWidth - 8
+    const need = Math.max(BAR_MIN - 8, inner?.scrollWidth || 0)
+    out[b.dataset.tab] = room > 0 ? Math.min(1, room / need) : 1
+  }
+  fits.value = out
+}
+let barWatch = null
+watch(bar, (el) => {
+  barWatch?.disconnect()
+  if (!el) return
+  barWatch = new ResizeObserver(fitBar)
+  barWatch.observe(el)
+  fitBar()
+})
+watch(() => tabs.value.join(), () => nextTick(fitBar))
+onBeforeUnmount(() => barWatch?.disconnect())
 
 /* ---------- 選定的是什麼 ---------- */
 const parsed = computed(() => props.end.codes.parse(props.end.code))
@@ -239,24 +273,39 @@ async function chooseStop(s, dir) {
 /* ---------- 目前位置 ---------- */
 const locating = ref(false)
 const hereMsg = ref('')
+/** 站牌範圍（公尺）：滑桿 100～500，每格 10 */
+const HERE_MIN = 100
+const HERE_MAX = 500
+const baseR = () => {
+  const r = Number(props.end.radius) || OD_RADIUS_DEFAULT
+  return Math.min(HERE_MAX, Math.max(HERE_MIN, r))
+}
+const hereR = ref(baseR())
+/** 定位要等一下：等的時候關掉、換了一端或又按一次，舊的結果不寫進來 */
+let hereSeq = 0
 async function useHere() {
   if (!canLocate()) {
     hereMsg.value = t('bus.board.noGps')
     return
   }
+  const my = ++hereSeq
+  const end = props.end
+  const stale = () => my !== hereSeq || !open.value || props.end !== end
   locating.value = true
   hereMsg.value = ''
   try {
     const p = await locateMe()
-    if (!open.value) return
+    if (stale()) return
     // 取到小數 4 位（約 11 公尺）：找附近的站夠用，又不會把位置記得太細。不記名稱：之後打開時已經不是「目前位置」（setHere）
     const at = [p.lat.toFixed(4), p.lng.toFixed(4)]
-    setHere(...at)
-    done(props.end.codes.point(...at))
+    // 和進階條件的站牌範圍一樣時不寫半徑（之後改進階條件會跟著變）
+    const r = hereR.value === (Number(props.end.radius) || OD_RADIUS_DEFAULT) ? undefined : hereR.value
+    setHere(...at, r)
+    done(props.end.codes.point(...at, r))
   } catch {
-    hereMsg.value = t('trip.denied')
+    if (!stale()) hereMsg.value = t('trip.denied')
   } finally {
-    locating.value = false
+    if (my === hereSeq) locating.value = false
   }
 }
 
@@ -271,10 +320,36 @@ watch(
     if (!blocked.value) warn.value = false
   },
 )
+/** 關掉時選定的是哪一站：再打開時換了，清單和路網圖才移過去 */
+let lastSel = null
+/** 從這個選擇器選過：再打開回到上次的樣子；沒選過（或上次沒選就關掉）照固定的順序 */
+let picked = false
+/** 關掉時捲到哪裡（視窗只是藏起來，回來時照原樣捲回去） */
+let scrolls = []
+const root = ref(null)
+function saveScroll() {
+  const box = root.value
+  scrolls = box ? [box, ...box.querySelectorAll('*')].filter((el) => el.scrollTop || el.scrollLeft).map((el) => [el, el.scrollTop, el.scrollLeft]) : []
+}
+function restoreScroll() {
+  for (const [el, top, left] of scrolls) {
+    if (!el.isConnected) continue
+    el.scrollTop = top
+    el.scrollLeft = left
+  }
+  scrolls = []
+}
+function aimRail() {
+  tapped.value = ''
+  line.value = linesOf(selected.value)[0] || ''
+  focus.value = { uids: [selected.value].filter(Boolean) }
+}
 watch(
   open,
   (v) => {
     seq += 1
+    hereSeq += 1
+    locating.value = false
     if (!v) {
       // 關閉鈕、Esc、上一頁都走這裡：只打了字、還沒選定時不關，提示要選定
       if (blocked.value) {
@@ -284,23 +359,29 @@ watch(
           open.value = true
           field.value?.focus()
         })
+        return
       }
+      // 這時畫面還沒藏起來：記下捲動位置
+      saveScroll()
+      lastSel = selected.value
       return
     }
     if (warn.value) return
-    tab.value = first()
-    tapped.value = ''
-    line.value = linesOf(selected.value)[0] || ''
-    focus.value = { uids: [selected.value].filter(Boolean) }
-    listReady.value = showList.value
-    netReady.value = showNet.value
-    mapAlive.value = tab.value === 'map'
-    routeWord.value = ''
-    busRoute.value = null
-    busDir.value = null
     hereMsg.value = ''
+    if (!picked || !tabs.value.includes(tab.value)) {
+      // 沒從這裡選過（或可以用的分頁變了）：照固定的順序停在第一個分頁，範圍回到進階條件的站牌範圍
+      tab.value = first()
+      aimRail()
+      hereR.value = baseR()
+      scrolls = []
+    } else if (selected.value !== lastSel) aimRail()
+    picked = false
+    if (showList.value) listReady.value = true
+    if (showNet.value) netReady.value = true
+    if (tab.value === 'map') mapAlive.value = true
     loadPasses()
     reveal()
+    nextTick(restoreScroll)
     // 電腦直接可以打字；手機不自動跳出鍵盤（會蓋住半個畫面）
     if (wide.value) nextTick(() => field.value?.focus())
   },
@@ -316,22 +397,24 @@ function done(code, name = '') {
   end.text = end.codes.parse(code)?.kind === 'rail' ? '' : name
   end.locked?.(code, name)
   warn.value = false
+  picked = true
   open.value = false
 }
 /** 快速選單選定了（EndField 已經寫好代碼與文字）：關掉 */
 function onLocked(code, name) {
   props.end.locked?.(code, name)
   warn.value = false
+  picked = true
   open.value = false
 }
 </script>
 
 <template>
-  <train-modal v-model="open" fullscreen :close-label="t('common.close')" body-class="spk-body">
+  <train-modal v-model="open" fullscreen keep-alive :close-label="t('common.close')" body-class="spk-body">
     <template #header>
       <div class="spk__head">
         <b>{{ end.label }}</b>
-        <div v-if="wide && tabs.length > 1" class="spk__tabs" :class="{ 'can-l': canL, 'can-r': canR }">
+        <div v-if="wide && hasTabs" class="spk__tabs" :class="{ 'can-l': canL, 'can-r': canR }">
           <button type="button" class="spk__ar is-l" tabindex="-1" :aria-label="t('station.map.prev')" @click="step(-1)"><V3Icon name="chevl" :size="15" /></button>
           <div ref="scroller" class="spk__tabsc" role="tablist" :aria-label="t('bus.od.method')" :data-tabs="id" @scroll.passive="arrows" @keydown="onTabKey">
             <button
@@ -354,7 +437,7 @@ function onLocked(code, name) {
       </div>
     </template>
 
-    <div class="spk">
+    <div ref="root" class="spk">
       <div class="spk__in">
         <EndField
           :key="shake"
@@ -376,7 +459,14 @@ function onLocked(code, name) {
         <p v-if="warn" class="v3-sr" role="alert">{{ t(end.uses.rail ? 'trip.lock.must' : 'trip.lock.mustBus') }}</p>
       </div>
 
-      <div :id="`${id}-panel`" class="spk__body" :class="[`is-${tab}`]" role="tabpanel" :aria-labelledby="`${id}-${tab}`">
+      <div
+        :id="`${id}-panel`"
+        class="spk__body"
+        :class="[`is-${tab}`]"
+        :role="hasTabs ? 'tabpanel' : undefined"
+        :aria-labelledby="hasTabs ? `${id}-${tab}` : undefined"
+        :aria-label="hasTabs || !tab ? undefined : t(TAB[tab].key)"
+      >
         <!-- 路線清單、路網圖（電腦並排） -->
         <template v-if="end.uses.rail && onRail">
           <section class="spk__list" :class="{ 'is-off': !showList }" :aria-label="t('station.byLine')">
@@ -413,19 +503,25 @@ function onLocked(code, name) {
 
         <!-- 地圖：這一頁的地圖選站，嵌在這裡 -->
         <section v-if="mapAlive" v-show="tab === 'map'" class="spk__map" :aria-label="t('trip.map.open')">
-          <slot name="map" :alive="open && mapAlive" :done="done" />
+          <!-- 建好之後一直留著（關掉選擇器、切到別的分頁只是藏起來），回來時是同一張地圖 -->
+          <slot name="map" :alive="mapAlive" :shown="open && tab === 'map'" :done="done" />
         </section>
 
         <!-- 目前位置：只有一個按鈕，按了才問權限 -->
         <section v-if="tab === 'here'" class="spk__here" :aria-label="t('bus.od.here')">
           <V3Icon name="locate" :size="44" />
+          <div v-if="end.uses.bus" class="spk__range">
+            <label :for="`${id}-r`">{{ t('trip.radius') }}<b>{{ t('trip.radius.short', { r: hereR }) }}</b></label>
+            <input :id="`${id}-r`" v-model.number="hereR" type="range" :min="HERE_MIN" :max="HERE_MAX" step="10" :aria-valuetext="t('trip.radius.short', { r: hereR })" />
+            <div class="spk__rends" aria-hidden="true"><span>{{ t('bus.nearby.meters', { r: HERE_MIN }) }}</span><span>{{ t('bus.nearby.meters', { r: HERE_MAX }) }}</span></div>
+          </div>
           <button type="button" class="spk__getloc" :disabled="locating" @click="useHere">{{ t(locating ? 'ai.loc.busy' : 'ai.loc.get') }}</button>
           <p v-if="hereMsg" class="spk__hmsg" role="alert">{{ hereMsg }}</p>
         </section>
       </div>
 
       <!-- 手機：最下面的深色工具列 -->
-      <div v-if="!wide && tabs.length > 1" class="spk__bar" role="tablist" :aria-label="t('bus.od.method')" :data-tabs="id" @keydown="onTabKey">
+      <div v-if="!wide && hasTabs" ref="bar" class="spk__bar" role="tablist" :aria-label="t('bus.od.method')" :data-tabs="id" @keydown="onTabKey">
         <button
           v-for="x in tabs"
           :id="`${id}-${x}`"
@@ -438,7 +534,7 @@ function onLocked(code, name) {
           :tabindex="tab === x ? 0 : -1"
           @click="tab = x"
         >
-          <V3Icon :name="TAB[x].icon" :size="20" /><span>{{ t(TAB[x].key) }}</span><i v-if="holds(x)" class="spk__dot" aria-hidden="true"></i>
+          <span class="spk__bi" :style="fits[x] < 1 ? { transform: `scale(${fits[x]})` } : null"><V3Icon :name="TAB[x].icon" :size="20" /><span>{{ t(TAB[x].key) }}</span><i v-if="holds(x)" class="spk__dot" aria-hidden="true"></i></span>
         </button>
       </div>
     </div>
@@ -631,6 +727,38 @@ function onLocked(code, name) {
   color: var(--v3-blue-dk);
   text-align: center;
 }
+.spk__range {
+  display: grid;
+  gap: 6px;
+  width: min(100%, 320px);
+  color: var(--v3-text-2, #3c4a5e);
+  font-size: 14px;
+  font-weight: 700;
+  text-align: left;
+}
+.spk__range label {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.spk__range label b {
+  color: var(--v3-blue-dk);
+  font-size: 16px;
+}
+.spk__range input {
+  width: 100%;
+  height: 32px;
+  margin: 0;
+  accent-color: var(--v3-blue-dk);
+  cursor: pointer;
+}
+.spk__rends {
+  display: flex;
+  justify-content: space-between;
+  color: var(--v3-text-3, #6b7a90);
+  font-size: 12px;
+  font-weight: 600;
+}
 .spk__getloc {
   min-width: 240px;
   min-height: 56px;
@@ -666,24 +794,16 @@ function onLocked(code, name) {
 /* 手機：最下面的深色工具列，高度約導航列的八成，放不下時左右滑 */
 .spk__bar {
   display: flex;
-  overflow-x: auto;
-  scroll-snap-type: x mandatory;
-  scrollbar-width: none;
   background: var(--v3-navy-dk);
   padding-bottom: env(safe-area-inset-bottom);
 }
-.spk__bar::-webkit-scrollbar {
-  display: none;
-}
 .spk__bar button {
   position: relative;
-  flex: 1 0 76px;
-  scroll-snap-align: start;
+  flex: 1 1 0;
+  min-width: 0;
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 1px;
   height: 46px;
   padding: 0 4px;
   border: 0;
@@ -694,6 +814,14 @@ function onLocked(code, name) {
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
+}
+.spk__bi {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  transform-origin: center;
 }
 .spk__bar button[aria-selected='true'] {
   color: var(--v3-yellow);
@@ -711,7 +839,7 @@ function onLocked(code, name) {
 }
 .spk__bar .spk__dot {
   position: absolute;
-  top: 6px;
+  top: 0;
   right: calc(50% - 18px);
   box-shadow: 0 0 0 2px var(--v3-navy-dk);
 }

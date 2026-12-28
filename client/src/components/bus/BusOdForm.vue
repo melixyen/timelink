@@ -37,18 +37,23 @@ const canMap = hasMap()
 
 const USES = { rail: false, bus: true }
 const WAYS = ['stations', 'map', 'here']
-/** 起訖選擇器正在選的那一端（EndPair 給的讀寫與設定） */
-const pickEnd = shallowRef(null)
+/** 起訖選擇器：起點、終點各一個（打開過才建立），各自留著上次的分頁與找過的路線；pickEnd 是各端 EndPair 給的讀寫與設定 */
+const SIDES = ['from', 'to']
+const pickEnd = shallowRef({})
+/** 現在打開的是哪一端 */
+const opened = ref('')
+function setOpen(s, v) {
+  if (v) opened.value = s
+  else if (opened.value === s) opened.value = ''
+}
 /** 起訖欄位讀寫的是 useBusOd 的端點 */
 const endOf = (side) => computed({ get: () => props.od[side].value, set: (v) => props.od.setEnd(side, v) })
 const form = reactive({ from: endOf('from'), to: endOf('to') })
 /** 站名搜尋的結果只有選的時候知道叫什麼 */
 const onLocked = (side, spec, name) => (bus.odLabels[spec] = name || pointName(spec))
-const side = ref('from')
 provide('browseStations', (s, end) => {
-  side.value = s
-  pickEnd.value = end
-  stopsOpen.value = true
+  pickEnd.value = { ...pickEnd.value, [s]: end }
+  opened.value = s
 })
 /** 按了尋找、還有一端沒有輸入：提示，沒輸入的加紅框（填好就收掉） */
 const missing = ref(false)
@@ -76,7 +81,6 @@ const line = computed(() => {
 })
 
 /* ---------- 起訖選擇器 ---------- */
-const stopsOpen = ref(false)
 /** 地圖分頁：圓內全部站位，或只用一個站位 */
 const areaSpec = (p) => formatOdEnd({ kind: 'geo', lat: p.lat, lon: p.lng, r: p.r })
 const stationSpec = (st) => (st.StationID ? formatOdEnd({ kind: 'station', scope: st.Scope, station: st.StationID }) : formatOdEnd({ kind: 'stop', stop: st.StopUIDs[0] }))
@@ -129,11 +133,13 @@ function onPickStation(st) {
       <button v-if="fold && od.asked.value" type="button" class="bod-form__fold" @click="od.fold()"><V3Icon name="chevu" :size="13" />{{ t('bus.od.fold') }}</button>
     </form>
 
-    <StationPicker v-if="pickEnd" v-model="stopsOpen" :end="pickEnd" :has-map="canMap">
-      <template #map="{ alive, done }">
-        <BusNearbyMap embed :alive="alive" :visible="alive" :pick="side" @pick-area="(p) => done(areaSpec(p), t('trip.point'))" @pick-station="(st) => done(stationSpec(st), busName(st.StationName))" />
-      </template>
-    </StationPicker>
+    <template v-for="s in SIDES" :key="s">
+      <StationPicker v-if="pickEnd[s]" :model-value="opened === s" :end="pickEnd[s]" :has-map="canMap" @update:model-value="setOpen(s, $event)">
+        <template #map="{ alive, shown, done }">
+          <BusNearbyMap embed :alive="alive" :visible="shown" :pick="s" @pick-area="(p) => done(areaSpec(p), t('trip.point'))" @pick-station="(st) => done(stationSpec(st), busName(st.StationName))" />
+        </template>
+      </StationPicker>
+    </template>
 
     <BusNearbyMap
       v-if="canMap"

@@ -159,13 +159,20 @@ const picked = computed(() => {
 })
 const shownStops = computed(() => picked.value.filter((x) => x.stop).map((x) => x.stop))
 // 每一筆公車站位都寫經過的路線（public_bus_stop/detail，多一次查詢）
-watch(shownStops, (list) => loadRoutes(list, { all: true }))
+// 打字時等字停下來 250 毫秒才問；問過的站牌不再問
+watch(shownStops, (list) => loadRoutes(list, { all: true, wait: 250 }))
 const options = computed(() =>
   picked.value.map(({ rail: s, stop: g }) =>
     s
       ? { key: s.StationUID, name: nameOf(s.StationName), alt: railAlt(s), pill: railPill(s), color: railColor(s), sub: railSub(s), code: s.StationUID }
       : { key: stopKey(g), name: busName(g.StationName), alt: busAlt(g), pill: busSub(g), color: tagColor(busKind(g.Scope)), routes: routesOf.value[stopKey(g)] || '', code: props.codes.stop(g) },
   ),
+)
+
+// 候選換了（字改了、後端結果回來變少）：鍵盤游標回到沒有選的狀態，Enter 不會指到不存在的那一筆
+watch(
+  () => options.value.map((o) => o.key).join('\n'),
+  () => (at.value = -1),
 )
 
 /** 鎖定：代碼＋名稱（車站的名稱跟著語言走，不必記） */
@@ -215,7 +222,7 @@ function onKey(e) {
     e.preventDefault()
     open.value = true
     at.value = at.value < 0 && e.key === 'ArrowUp' ? n - 1 : (at.value + (e.key === 'ArrowDown' ? 1 : -1) + n) % n
-  } else if (e.key === 'Enter' && open.value && at.value >= 0) {
+  } else if (e.key === 'Enter' && open.value && options.value[at.value]) {
     e.preventDefault()
     pick(options.value[at.value])
     settled.value = true

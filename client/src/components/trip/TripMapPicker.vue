@@ -29,6 +29,8 @@ const props = defineProps({
   code: { type: String, default: '' },
   /** 嵌在起訖選擇器的「地圖」分頁裡（MapWindow 的 embed） */
   embed: { type: Boolean, default: false },
+  /** 建好但藏起來（起訖選擇器關掉或切到別的分頁）：地圖原封不動留著，回來直接顯示 */
+  visible: { type: Boolean, default: true },
 })
 /** 選定：代碼、名稱 */
 const emit = defineEmits(['pick'])
@@ -190,6 +192,7 @@ watch(open, (v) => (v ? start() : stop()), { immediate: true })
   <MapWindow
     :embed="embed"
     :alive="open"
+    :visible="visible"
     :title="title"
     :center="DEFAULT_CENTER"
     :zoom="16"

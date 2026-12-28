@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createSaved } from '@/composables/useSavedRoutes'
 import { BUS_COLOR, busLegColor, busLineColor, isBusLeg } from '@/utils/busLeg'
-import { mergeStops, parseOdEnd, stopSpec } from '@/utils/busOd'
+import { mergeStops, odCodes, parseOdEnd, stopSpec } from '@/utils/busOd'
 import { busLine, parseRouteCode } from '@/utils/routeCode'
 import { busStationCode, geoCode, isRailEnd, parseEnd, parseUse, placeCode, searchable, stationsNear, tripCodes, useText } from '@/utils/tripEnd'
 
@@ -82,6 +82,11 @@ test('記住站牌縣市用的代碼：旅程和公車客運兩種寫法指到�
   assert.equal(placeCode(parseOdEnd('p:TTT77')), tripCodes.stop({ Scope: 'TTT', StationID: '0', StopUIDs: ['TTT77'] }))
   assert.equal(placeCode(tripCodes.parse('BUS-NWT-60077')), 'BUS-NWT-60077')
   assert.equal(tripCodes.point(25.0143, 121.4638), 'GEO-2501430-12146380')
+  // 目前位置分頁選的範圍：寫在代碼後面，讀得回來；公車客運的起訖寫在 g: 的第三段
+  assert.equal(tripCodes.point(25.0143, 121.4638, 250), 'GEO-2501430-12146380-250')
+  assert.deepEqual(parseEnd('GEO-2501430-12146380-250'), { kind: 'geo', lat: 25.0143, lon: 121.4638, r: 250 })
+  assert.equal(odCodes.point(25.0143, 121.4638, 250), 'g:25.01430,121.46380,250')
+  assert.equal(odCodes.point(25.0143, 121.4638), 'g:25.01430,121.46380,300')
 })
 
 test('從清單選站牌：併成一筆的站位全部寫進代碼，和公車客運的起訖同一套；遠的、別的縣市的同名站牌不會進來', () => {

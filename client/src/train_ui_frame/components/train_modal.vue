@@ -6,7 +6,7 @@
  * v-model 控制開關；title 或 #header 為標題列；default slot 為內容（內容區自己捲動）；#footer 底部按鈕列。
  * inset：只改這個視窗的桌面版邊距（例如 '6%'、'40px 15%'）；fullscreen：桌面版也佔滿。
  * closeOnBackdrop、closeOnEsc、showClose 控制關閉方式。事件：open、opened、close、closed。
- * 關閉時內容會卸載（下次開啟重新建立）。
+ * 關閉時內容會卸載（下次開啟重新建立）。keepAlive：第一次開啟後一直留著，關閉只是藏起來（內容的狀態、捲動位置都還在）。
  */
 import { computed, nextTick, onBeforeUnmount, ref, useSlots, watch } from 'vue'
 import TrainIcon from './train_icon.vue'
@@ -22,6 +22,7 @@ const props = defineProps({
   showClose: { type: Boolean, default: true },
   closeLabel: { type: String, default: 'Close' },
   bodyClass: { type: [String, Array, Object], default: '' },
+  keepAlive: { type: Boolean, default: false },
 })
 
 const emit = defineEmits(['update:modelValue', 'open', 'opened', 'close', 'closed'])
@@ -30,6 +31,8 @@ const panel = ref(null)
 const titleId = trainUid('train-modal-title')
 const hasHeader = computed(() => !!(props.title || slots.header || props.showClose))
 const panelStyle = computed(() => (props.inset ? { '--train-ui-modal-inset': props.inset } : null))
+/** keepAlive：開過一次就建好、之後只用 v-show 藏起來 */
+const built = ref(false)
 
 // 疊在最上面的視窗才回應 Esc
 const stack = trainModalStack
@@ -83,7 +86,10 @@ function deactivate() {
 watch(
   () => props.modelValue,
   (v) => {
-    if (v) activate()
+    if (v) {
+      built.value = true
+      activate()
+    }
     else {
       deactivate()
       emit('close')
@@ -105,7 +111,8 @@ onBeforeUnmount(deactivate)
   <Teleport to="body">
     <Transition name="train-modal" @after-enter="emit('opened')" @after-leave="onAfterLeave">
       <div
-        v-if="modelValue"
+        v-if="keepAlive ? built : modelValue"
+        v-show="modelValue"
         class="train-modal"
         @pointerdown="onBackdropDown"
         @pointerup="onBackdropUp"
