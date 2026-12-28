@@ -1,25 +1,27 @@
 <script setup>
 /**
- * 起點或終點：一塊站牌，直接在上面打字（旅程、軌道運輸、公車客運的起訖共用，兩端與對調鈕見 EndPair）。左邊是欄位名稱與短框，中間到右邊整塊是站名（最多兩行，高度固定）。
- *   打字 → 下面列出符合的車站與站牌（名稱＋公司、路線或縣市），點一個就「鎖定」：站牌變黃底、左邊出現短框（車站編號，或是哪一家），查詢用的是它的代碼
- *   沒有點、只打字 → 看 fuzzy：
- *     開放模糊比對（旅程）：白底，查詢時由後端用文字比對；查完寫出實際用的是哪裡
- *     一定要選定（軌道運輸、公車客運）：紅底白字，打的字只用來找站，不能拿去查
- * 下排是不打字的選法，開放哪些由 ways 決定，一排放得下
+ * 起點或終點：一塊站牌（旅程、軌道運輸、公車客運的起訖共用，兩端與對調鈕見 EndPair）。左邊是欄位名稱與短框，中間到右邊整塊是站名（最多兩行，高度固定）。
+ * 兩種用法（mode）：
+ *   button：表單上的那一塊，不能打字，點整塊就打開起訖選擇器（StationPicker，emit browse）
+ *   input：選擇器最上面共用的輸入框，在上面打字
+ *     打字 → 下面浮出快速選單：最接近的 10 筆車站與站位，每個 StationUID／站位一列；左邊站名（大字）與另一種語言（小字），
+ *       右邊是路線或營運公司（代表色底），公車站位多一行經過的路線。點一個就「鎖定」：站牌變黃底、左邊出現短框，查詢用的是它的代碼
+ *     沒有點、只打字 → 看 fuzzy：
+ *       開放模糊比對（旅程）：白底，查詢時由後端用文字比對；查完寫出實際用的是哪裡
+ *       一定要選定（軌道運輸、公車客運）：紅底白字，打的字只用來找站，不能拿去查（選擇器也關不掉，見 StationPicker）
+ *     選定後改了任何一個字就不算選定，打的字都留著
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import StationMark from '@/components/StationMark.vue'
 import V3Icon from '@/components/V3Icon.vue'
 import { useEndSearch } from '@/composables/useEndSearch'
-import { busName, useBusStore } from '@/stores/bus'
+import { busAltName, busName, useBusStore } from '@/stores/bus'
 import { usePublicInfoStore } from '@/stores/publicInfo'
 import { usePublicLineStore } from '@/stores/publicLine'
 import { usePublicStationStore } from '@/stores/publicStation'
-import { pointName, setHere } from '@/stores/tripSearch'
-import { hasMap } from '@/maps'
+import { pointName } from '@/stores/tripSearch'
 import { nameOf, textOn } from '@/utils/format'
-import { busKind, byOperator, MARK_WORDS, markColor, phrase, railFull, railKind, railTag, signCode, tagColor, tagSize } from '@/utils/stationMark'
+import { busKind, byOperator, MARK_WORDS, markColor, otherName, phrase, railFull, railKind, railTag, signCode, tagColor, tagSize } from '@/utils/stationMark'
 import { useStopRoutes, stopKey } from '@/composables/useStopRoutes'
 import { placeCode, tripCodes } from '@/utils/tripEnd'
 
@@ -27,8 +29,10 @@ const props = defineProps({
   label: { type: String, required: true },
   /** { rail, bus }：找哪幾種站 */
   uses: { type: Object, required: true },
-  /** 開放哪些不打字的選法：stations 車站或站牌（先選路線，見 StationPicker）、map 街道地圖、here 目前位置 */
-  ways: { type: Array, required: true },
+  /** button：表單上點了打開選擇器；input：選擇器上方的輸入框 */
+  mode: { type: String, default: 'button' },
+  /** 按了尋找、這一端卻沒有輸入：紅框 */
+  missing: { type: Boolean, default: false },
   /** 開放模糊比對：只打字、沒有選定也能查。不開放＝一定要選定一站 */
   fuzzy: { type: Boolean, default: false },
   /** 位置附近多少公尺內的站牌都算 */
@@ -43,23 +47,22 @@ const props = defineProps({
 /** 代碼（空字串＝沒有鎖定）與名稱或打的字；一定要選定時，打的字不要拿去查 */
 const code = defineModel('code', { type: String, default: '' })
 const text = defineModel('text', { type: String, default: '' })
-/** browse(ways 的一種)：打開選站的視窗（起點、終點共用，見 EndPicker）；locked(代碼, 名稱)：選定了 */
+/** browse：打開起訖選擇器（起點、終點共用，見 EndPicker）；locked(代碼, 名稱)：選定了 */
 const emit = defineEmits(['browse', 'locked'])
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const info = usePublicInfoStore()
 const stations = usePublicStationStore()
 const lines = usePublicLineStore()
 const bus = useBusStore()
 const listId = useId()
-const canMap = hasMap()
+const typable = computed(() => props.mode === 'input')
 
-const found = useEndSearch(() => props.uses, 8)
-/** 只找站牌：候選不必和車站分，全部列出來 */
+/** 快速選單最多幾筆（車站與站位合起來） */
+const MENU_MAX = 10
+const found = useEndSearch(() => props.uses, MENU_MAX)
 const busOnly = computed(() => !props.uses.rail)
-const stops = computed(() => (busOnly.value ? found.stops.value : found.stops.value.slice(0, 8)))
 const { routesOf, load: loadRoutes } = useStopRoutes()
-watch(stops, (list) => loadRoutes(list))
 const input = ref(null)
 const open = ref(false)
 const at = ref(-1)
@@ -67,8 +70,6 @@ const at = ref(-1)
 const typing = ref(null)
 /** 剛用鍵盤選好，還停在輸入框上：照選定的樣子顯示 */
 const settled = ref(false)
-const locating = ref(false)
-const message = ref('')
 
 const end = computed(() => props.codes.parse(code.value))
 const station = computed(() => (end.value?.kind === 'rail' ? stations.stationMap.get(end.value.uid) : null))
@@ -98,7 +99,24 @@ function railSub(s) {
   const parts = [byOperator(s) ? railFull(system, word(railKind(s.System))) : system, line, signCode(s)]
   return [...new Set(parts)].filter(Boolean).join('・')
 }
-const busSub = (g) => [bus.scopeLabel(g.City || g.Scope), t(`trip.kind.${busKind(g.Scope)}`)].join('・')
+const busSub = (g) => [...new Set([bus.scopeLabel(g.City || g.Scope), t(`trip.kind.${busKind(g.Scope)}`)])].join('・')
+/** 快速選單右邊：台鐵、高鐵寫公司，捷運、輕軌寫路線 */
+function railPill(s) {
+  if (byOperator(s)) return railFull(info.systemName(s.System), word(railKind(s.System)))
+  return (s.Lines || []).map((uid) => lines.lineName(uid)).filter(Boolean).join('・') || info.systemName(s.System)
+}
+/** 站名下面的小字：另一種語言（中文介面是英文）；捷運、輕軌接著寫車站編號 */
+const railAlt = (s) => [otherName(s.StationName, nameOf(s.StationName)), signCode(s)].filter(Boolean).join(' ・ ')
+const busAlt = (g) => (String(locale.value).startsWith('zh') ? g.StationName?.En || '' : busAltName(g.StationName))
+const fold = (x) => String(x || '').toLowerCase().replace(/\s+/g, '').replace(/臺/g, '台')
+/** 相符程度：完全相同 0、開頭 1、包含 2、後端模糊比對才找到的 3（公車站位用後端給的 Match） */
+function railRank(s, q) {
+  const names = [s.StationName?.Zh_tw, s.StationName?.En].map(fold)
+  if (names.includes(q)) return 0
+  if (names.some((n) => n.startsWith(q))) return 1
+  return names.some((n) => n.includes(q)) ? 2 : 3
+}
+const MATCH_RANK = { exact: 0, prefix: 1, contains: 2 }
 
 function railPlate(s) {
   const kind = railKind(s.System)
@@ -129,21 +147,33 @@ const strip = ref('')
 /** 查完可以直接鎖定實際用的那個地方 */
 const canFix = computed(() => !code.value && !!props.used && !!props.codes.parse(props.used.code))
 
-const options = computed(() => {
+/** 快速選單：車站（本地）與公車站位（後端）合起來照相符程度排，同分時車站在前，取前 10 筆 */
+const picked = computed(() => {
   if (!found.asked.value) return []
-  return [
-    ...found.rail.value.map((s) => ({ key: s.StationUID, kind: railKind(s.System), color: railColor(s), name: nameOf(s.StationName), sub: railSub(s), code: s.StationUID })),
-    ...stops.value.map((g) => ({ key: stopKey(g), kind: busKind(g.Scope), name: busName(g.StationName), sub: [busSub(g), routesOf.value[stopKey(g)]].filter(Boolean).join('・'), code: props.codes.stop(g) })),
+  const q = fold(found.asked.value)
+  const all = [
+    ...found.rail.value.map((s, i) => ({ rank: railRank(s, q), order: i, rail: s })),
+    ...found.stops.value.map((g, i) => ({ rank: MATCH_RANK[g.Match] ?? 2, order: 1000 + i, stop: g })),
   ]
+  return all.sort((a, b) => a.rank - b.rank || a.order - b.order).slice(0, MENU_MAX)
 })
+const shownStops = computed(() => picked.value.filter((x) => x.stop).map((x) => x.stop))
+// 每一筆公車站位都寫經過的路線（public_bus_stop/detail，多一次查詢）
+watch(shownStops, (list) => loadRoutes(list, { all: true }))
+const options = computed(() =>
+  picked.value.map(({ rail: s, stop: g }) =>
+    s
+      ? { key: s.StationUID, name: nameOf(s.StationName), alt: railAlt(s), pill: railPill(s), color: railColor(s), sub: railSub(s), code: s.StationUID }
+      : { key: stopKey(g), name: busName(g.StationName), alt: busAlt(g), pill: busSub(g), color: tagColor(busKind(g.Scope)), routes: routesOf.value[stopKey(g)] || '', code: props.codes.stop(g) },
+  ),
+)
 
 /** 鎖定：代碼＋名稱（車站的名稱跟著語言走，不必記） */
 function lock(c, label = '') {
-  emit('locked', c, label)
   code.value = c
   text.value = props.codes.parse(c)?.kind === 'rail' ? '' : label
-  message.value = ''
   close()
+  emit('locked', c, label)
 }
 function close() {
   open.value = false
@@ -161,6 +191,7 @@ function clear() {
 }
 /** 整段選起來，直接打就是換一個；還沒選定的字再列一次候選 */
 function onFocus(e) {
+  if (!typable.value) return
   e.target.select()
   if (locked.value || !shown.value) return
   open.value = true
@@ -173,7 +204,6 @@ function onInput(e) {
   // 改了字就不再是原本鎖定的那一站
   code.value = ''
   text.value = v
-  message.value = ''
   open.value = true
   at.value = -1
   found.search(v)
@@ -199,34 +229,8 @@ function tap(o) {
   input.value?.blur()
 }
 
-function useHere() {
-  if (!navigator.geolocation) {
-    message.value = t('bus.board.noGps')
-    return
-  }
-  locating.value = true
-  message.value = ''
-  const was = code.value + text.value
-  navigator.geolocation.getCurrentPosition(
-    ({ coords }) => {
-      locating.value = false
-      // 等定位時已經改選別的地方：不蓋掉
-      if (code.value + text.value !== was) return
-      // 取到小數 4 位（約 11 公尺）：找附近的站夠用，又不會把位置記得太細。不記名稱：之後打開時已經不是「目前位置」（setHere）
-      const at = [coords.latitude.toFixed(4), coords.longitude.toFixed(4)]
-      setHere(...at)
-      lock(props.codes.point(...at))
-    },
-    () => {
-      locating.value = false
-      message.value = t('trip.denied')
-    },
-    { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 },
-  )
-}
-// 從別處換了（用視窗選好、按了對調）：前一次的訊息和打到一半的字都收掉
+// 從別處換了（用選擇器選好、按了對調）：打到一半的字收掉
 watch([code, text], () => {
-  message.value = ''
   if (typing.value !== null && (code.value || text.value !== typing.value)) close()
   if (code.value && !props.fuzzy) text.value = ''
 })
@@ -271,21 +275,27 @@ onMounted(() => {
   watcher.observe(face.value.parentElement)
 })
 onBeforeUnmount(() => watcher.disconnect())
+
+const placeholder = computed(() => (waiting.value ? '…' : t(busOnly.value ? 'trip.phBus' : props.uses.bus ? 'trip.phAll' : 'trip.phRail')))
+defineExpose({ focus: () => input.value?.focus() })
 </script>
 
 <template>
-  <div class="endf" :class="{ 'is-locked': locked, 'is-bad': bad, 'is-open': open, 'is-settled': settled }">
+  <div class="endf" :class="{ 'is-locked': locked, 'is-bad': bad, 'is-open': open, 'is-settled': settled, 'is-button': !typable, 'is-missing': missing && !code && !shown.trim() }">
     <div class="endf__plate">
+      <!-- 表單上：整塊是一個按鈕，點了打開起訖選擇器 -->
+      <button v-if="!typable" type="button" class="endf__open" :aria-label="`${label}：${shown || placeholder}`" :aria-describedby="strip ? `${listId}-strip` : undefined" @click="emit('browse')"></button>
       <div class="endf__top">
-        <label class="endf__k" :for="`${listId}-in`">
+        <label class="endf__k" :for="typable ? `${listId}-in` : undefined">
           {{ label }}<span v-if="locked" class="v3-sr">{{ t('trip.lock.on') }}</span>
           <span v-if="waiting" class="endf__tag is-skel" aria-hidden="true"></span>
           <b v-else-if="plate" class="endf__tag" :style="{ background: plate.color, color: textOn(plate.color), fontSize: `${tagSize(plate.word || '')}px` }"><V3Icon v-if="plate.icon" :name="plate.icon" :size="19" /><template v-else>{{ plate.word }}</template></b>
         </label>
         <span class="endf__in">
           <span ref="ruler" class="endf__ruler" aria-hidden="true">{{ shown }}</span>
-          <span ref="face" class="endf__name" :class="{ 'is-words': words }" aria-hidden="true">{{ words || shown }}</span>
+          <span ref="face" class="endf__name" :class="{ 'is-words': words, 'is-ph': !typable && !shown }" aria-hidden="true">{{ words || shown || (typable ? '' : placeholder) }}</span>
           <input
+            v-if="typable"
             :id="`${listId}-in`"
             ref="input"
             type="text"
@@ -294,7 +304,7 @@ onBeforeUnmount(() => watcher.disconnect())
             spellcheck="false"
             enterkeyhint="search"
             :value="shown"
-            :placeholder="waiting ? '…' : t(busOnly ? 'trip.phBus' : uses.bus ? 'trip.phAll' : 'trip.phRail')"
+            :placeholder="placeholder"
             :aria-expanded="open && options.length ? 'true' : 'false'"
             :aria-controls="`${listId}-list`"
             :aria-activedescendant="at >= 0 ? `${listId}-${at}` : undefined"
@@ -309,25 +319,21 @@ onBeforeUnmount(() => watcher.disconnect())
         <button v-if="shown" type="button" class="endf__x" :aria-label="t('trip.clear', { name: label })" :title="t('trip.clear', { name: label })" @click="clear"><V3Icon name="close" :size="14" /></button>
       </div>
       <button v-if="canFix" :id="`${listId}-strip`" type="button" class="endf__strip is-text is-fix" @click="lock(used.code, used.name)"><span>{{ strip }}</span><b>{{ t('trip.lock.fix') }}</b></button>
-      <div v-else :id="`${listId}-strip`" ref="bar" class="endf__strip" :class="{ 'is-text': !locked }" @click="locked || input.focus()">{{ strip || '\u00a0' }}</div>
+      <div v-else :id="`${listId}-strip`" ref="bar" class="endf__strip" :class="{ 'is-text': !locked }" @click="locked || input?.focus()">{{ strip || '\u00a0' }}</div>
     </div>
-    <div class="endf__drop">
+    <div v-if="typable" class="endf__drop">
       <ul v-show="open && found.asked.value" :id="`${listId}-list`" class="endf__list" role="listbox" :aria-label="label" @mousedown.prevent>
-        <li v-for="(o, i) in options" :id="`${listId}-${i}`" :key="o.key" role="option" :aria-selected="i === at ? 'true' : 'false'" :class="{ 'is-on': i === at }" @click="tap(o)">
-          <StationMark :kind="o.kind" :color="o.color" /><b>{{ o.name }}</b><small>{{ o.sub }}</small>
+        <li v-for="(o, i) in options" :id="`${listId}-${i}`" :key="o.key" role="option" :aria-selected="i === at ? 'true' : 'false'" :class="{ 'is-on': i === at }" :title="o.sub" @click="tap(o)">
+          <span class="endf__nm"><b>{{ o.name }}</b><small v-if="o.alt">{{ o.alt }}</small></span>
+          <span class="endf__rt">
+            <span class="endf__pill" :style="{ background: o.color, color: textOn(o.color) }">{{ o.pill }}</span>
+            <small v-if="o.routes">{{ o.routes }}</small>
+          </span>
         </li>
         <li v-if="found.searching.value" class="endf__more" role="presentation">{{ t('common.loading') }}</li>
         <li v-else-if="!options.length" class="endf__more" role="presentation">{{ t(busOnly ? 'trip.lock.noneBus' : uses.bus ? 'trip.lock.none' : 'station.notFound') }}</li>
-        <li v-else-if="busOnly && found.tooMany.value" class="endf__more" role="presentation">{{ t('bus.tooMany', found.tooMany.value) }}</li>
       </ul>
     </div>
-
-    <div class="endf__by">
-      <button v-if="ways.includes('stations')" type="button" class="endf__btn" @click="emit('browse', 'stations')"><V3Icon :name="busOnly ? 'bus' : 'station'" :size="15" />{{ t(busOnly ? 'trip.plate.stop' : 'nav.stations') }}</button>
-      <button v-if="ways.includes('map') && canMap" type="button" class="endf__btn" @click="emit('browse', 'map')"><V3Icon name="map" :size="15" />{{ t('trip.map.open') }}</button>
-      <button v-if="ways.includes('here')" type="button" class="endf__btn" :disabled="locating" @click="useHere"><V3Icon name="locate" :size="15" />{{ locating ? t('bus.board.locating') : t('bus.od.here') }}</button>
-    </div>
-    <p v-if="message" class="endf__msg" role="alert">{{ message }}</p>
   </div>
 </template>
 
@@ -572,24 +578,57 @@ onBeforeUnmount(() => watcher.disconnect())
 }
 .endf__list li {
   display: grid;
-  grid-template-columns: 22px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  column-gap: 8px;
-  min-height: 46px;
+  column-gap: 10px;
+  min-height: 52px;
   padding: 5px 8px;
   border-radius: 8px;
   cursor: pointer;
 }
-.endf__list li b {
-  font-size: 16px;
-  line-height: 1.3;
+/* 左：站名大字，下面另一種語言小字 */
+.endf__nm {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.endf__nm b {
+  font-size: 17px;
+  line-height: 1.25;
   overflow-wrap: anywhere;
 }
-.endf__list li small {
-  grid-column: 2;
+.endf__nm small {
   font-size: 12px;
-  line-height: 1.35;
+  line-height: 1.3;
   color: var(--v3-text-3);
+  overflow-wrap: anywhere;
+}
+/* 右：路線或營運公司（代表色底），公車站位下面是經過的路線 */
+.endf__rt {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  max-width: 11em;
+  min-width: 0;
+}
+.endf__pill {
+  max-width: 100%;
+  padding: 3px 9px;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+  font-size: 12.5px;
+  font-weight: 800;
+  line-height: 1.35;
+  text-align: center;
+}
+.endf__rt small {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--v3-text-3);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .endf__list li.is-on,
 .endf__list li[role='option']:hover {
@@ -603,51 +642,42 @@ onBeforeUnmount(() => watcher.disconnect())
   color: var(--v3-text-3);
   cursor: default;
 }
-/* 一排排滿，寬度照字的長短分：九種語言在最窄的 296px 都放得下 */
-.endf__by {
-  display: flex;
-  gap: 6px;
-  margin-top: 7px;
-}
-.endf__btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  justify-content: center;
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 34px;
-  padding: 4px;
-  border: 1px solid var(--v3-line);
-  border-radius: 999px;
-  background: #fff;
-  color: var(--v3-blue-dk);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 700;
-  white-space: nowrap;
+/* 表單上的站牌：整塊是按鈕，清除鈕與「選定」在它上面 */
+.endf.is-button .endf__plate {
+  position: relative;
   cursor: pointer;
 }
-.endf__btn:hover {
-  border-color: var(--v3-blue);
+.endf__open {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  cursor: pointer;
 }
-.endf__btn:disabled {
-  opacity: 0.55;
-  cursor: default;
+.endf__open:focus-visible {
+  outline: none;
 }
-.endf__btn:focus-visible,
+.endf.is-button .endf__x,
+.endf.is-button .endf__strip.is-fix {
+  position: relative;
+  z-index: 2;
+}
+.endf__name.is-ph {
+  color: #6b788b;
+  font-size: 16px;
+  font-weight: 600;
+}
+/* 按了尋找、這一端卻沒有輸入 */
+.endf.is-missing .endf__plate {
+  box-shadow: 0 0 0 2.5px #c62828, 0 6px 14px rgba(198, 40, 40, 0.15);
+}
 .endf__x:focus-visible {
   outline: 2.5px solid var(--v3-blue);
   outline-offset: 1px;
-}
-.endf__msg {
-  margin: 6px 2px 0;
-  font-size: 13px;
-  color: #b3261e;
-}
-@media (pointer: coarse) {
-  .endf__btn {
-    min-height: 40px;
-  }
 }
 </style>

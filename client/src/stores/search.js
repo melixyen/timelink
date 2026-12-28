@@ -66,6 +66,7 @@ export const useSearchStore = defineStore('search', () => {
  *   journeys    (params, form) => 查詢，回應格式同 app_trip/journeys
  *   routes      (form) => 可以勾選的路由清單，格式同 app_trip/routes 的 routes
  *   listResults 路由清單要不要補上查詢結果裡的路由（含公車的路由後端沒有清單）
+ *   noEnd       起訖沒填好就按尋找時的提示（語系檔的 key）
  */
 export function setupSearch({
   extra = {},
@@ -74,6 +75,7 @@ export function setupSearch({
   journeys: fetchJourneys = (params) => api.journeys(params),
   routes: fetchRoutes = async (f) => (await api.routes({ from: f.from, to: f.to, extra: f.extra, limit: config.routeListLimit })).data?.routes || [],
   listResults = false,
+  noEnd = 'search.error.noStation',
 } = {}) {
   const publicLine = usePublicLineStore()
   /**
@@ -352,7 +354,7 @@ export function setupSearch({
   /** 回傳方案；失敗是 null；查到一半被新的查詢或 reset 取代是 false（呼叫的地方不要再動畫面與網址） */
   async function run() {
     if (!canSearch.value) {
-      error.value = t('search.error.noStation')
+      error.value = t(noEnd)
       return null
     }
     // 起訖站或不搭的列車改了，原本指定的路由就不適用，回到一般查詢

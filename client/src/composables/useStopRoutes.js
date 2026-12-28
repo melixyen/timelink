@@ -1,5 +1,6 @@
 /**
- * 站牌清單裡名稱、縣市都一樣的站位（在不同位置），補上經過的路線才分得出來：一次 stop/detail，最多問 100 個站牌
+ * 站牌清單裡名稱、縣市都一樣的站位（在不同位置），補上經過的路線才分得出來：一次 stop/detail，最多問 100 個站牌。
+ * load(清單, { all: true })：每一個站位都補（起訖選擇器的快速選單）
  */
 import { ref } from 'vue'
 import { busName, naturalCmp, useBusStore } from '@/stores/bus'
@@ -16,12 +17,12 @@ export function useStopRoutes() {
   const routesOf = ref({})
   let seq = 0
 
-  async function load(items) {
+  async function load(items, { all = false } = {}) {
     const my = ++seq
     routesOf.value = {}
     const count = new Map()
     for (const g of items) count.set(looks(g), (count.get(looks(g)) || 0) + 1)
-    const dup = items.filter((g) => count.get(looks(g)) > 1)
+    const dup = all ? items : items.filter((g) => count.get(looks(g)) > 1)
     if (!dup.length) return
     // 每個站位輪流各取一個站牌，站牌多的才不會把額度用完、後面的沒有路線可寫
     const owner = new Map()

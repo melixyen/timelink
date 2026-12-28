@@ -44,12 +44,12 @@ function usedEnd(side) {
 <template>
   <form class="v3-form" :class="`is-${variant}`" @submit.prevent="emit('submit')">
     <TransportToggle v-if="items.length > 1" v-model="uses" :items="items" />
-    <EndPair :form="form" :uses="uses" :ways="['stations', 'map', 'here']" :used="usedEnd" fuzzy />
+    <EndPair :form="form" :uses="uses" :ways="['stations', 'map', 'here']" :used="usedEnd" fuzzy :missing="!!search.error && !search.canSearch" />
     <SearchBoard :search="search" short />
     <SearchAdvanced :search="search" :rail="uses.rail" :more="more">
       <TripOptions v-model:r="form.r" v-model:max="form.max" :bus="uses.bus" />
     </SearchAdvanced>
-    <button type="submit" class="v3-go" :disabled="!search.canSearch || search.loading">
+    <button type="submit" class="v3-go" :disabled="search.loading">
       <V3Icon name="search" :size="20" />
       {{ search.loading ? t('search.loading') : buttonLabel || t('search.button') }}
     </button>

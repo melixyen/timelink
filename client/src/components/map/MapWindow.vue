@@ -9,6 +9,7 @@
  *   預設、popup、failed  見 MapView.vue
  *
  * 顯示時才鎖住頁面捲動、回應 Esc、把焦點移進面板；藏起來或銷毀時放開
+ * embed：不滑出、不要標題列，直接畫在放它的地方（起訖選擇器的「地圖」分頁）；捲動、Esc、焦點都歸外面的視窗管
  */
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -23,6 +24,8 @@ const props = defineProps({
   /** 顯示中。存在但不顯示時只是藏起來（進站牌頁時），回上一頁直接顯示同一張地圖，不重建、不重打 API */
   visible: { type: Boolean, default: true },
   title: { type: String, default: '' },
+  /** 嵌在別的視窗裡（見上） */
+  embed: { type: Boolean, default: false },
 })
 const emit = defineEmits(['close'])
 const { t } = useI18n()
@@ -39,7 +42,7 @@ function onKey(e) {
   emit('close')
 }
 function hold() {
-  if (held) return
+  if (held || props.embed) return
   held = true
   lastFocus = document.activeElement
   trainModalStack.push(token)
@@ -69,7 +72,18 @@ onBeforeUnmount(() => release(false))
 </script>
 
 <template>
-  <Teleport to="body">
+  <div v-if="embed && alive" v-show="visible" class="map-win-emb">
+    <div v-if="$slots.bar" class="map-win__bar"><slot name="bar" :state="state" /></div>
+    <div class="map-win" :class="{ 'has-side': $slots.side }">
+      <MapView v-bind="$attrs" v-model:state="state" :visible="visible" :label="title">
+        <template v-for="name in ['default', 'popup', 'failed'].filter((x) => $slots[x])" #[name]="p">
+          <slot :name="name" v-bind="p" />
+        </template>
+      </MapView>
+      <section v-if="$slots.side" class="map-win__side"><slot name="side" :state="state" /></section>
+    </div>
+  </div>
+  <Teleport v-else-if="!embed" to="body">
     <transition name="v3-sheet-right">
       <div
         v-if="alive"
@@ -104,6 +118,16 @@ onBeforeUnmount(() => release(false))
 </template>
 
 <style scoped>
+.map-win-emb {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  padding-top: 8px;
+}
+.map-win-emb .map-win {
+  min-height: 0;
+}
 /* 面板貼齊螢幕邊，標題自己留白 */
 .v3-sheet__head {
   margin: 0;

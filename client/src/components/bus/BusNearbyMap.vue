@@ -28,6 +28,8 @@ const props = defineProps({
   visible: { type: Boolean, default: false },
   /** 起訖查詢的選點：'from'｜'to'（空字串＝一般的地圖選站） */
   pick: { type: String, default: '' },
+  /** 嵌在起訖選擇器的「地圖」分頁裡（MapWindow 的 embed）：不寫網址 */
+  embed: { type: Boolean, default: false },
 })
 const emit = defineEmits(['close', 'stop', 'pickArea', 'pickStation'])
 const { t } = useI18n()
@@ -85,7 +87,7 @@ const tooMany = computed(() => !!result.value && result.value.Total > (result.va
 
 /** 點、半徑寫回網址（replace，不多一筆瀏覽紀錄） */
 function writeState() {
-  if (!props.visible || route.query.map !== MODE.map) return
+  if (props.embed || !props.visible || route.query.map !== MODE.map) return
   const lat = point.value.lat.toFixed(5)
   const lng = point.value.lng.toFixed(5)
   const r = String(radius.value)
@@ -146,7 +148,7 @@ function onReady() {
 
 /** 打開時從網址（沒有就從 store）取點與半徑 */
 function start() {
-  const q = route.query
+  const q = props.embed ? {} : route.query
   const r = Number(q.r)
   const last = bus.home[MODE.last]
   radius.value = MODE.radii.includes(r) ? r : MODE.radii.includes(last?.radius) ? last.radius : MODE.radius
@@ -192,6 +194,7 @@ async function onPick({ id }) {
 
 <template>
   <MapWindow
+    :embed="embed"
     v-model:view="view"
     :alive="alive"
     :visible="visible"

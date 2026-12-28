@@ -80,6 +80,7 @@ export const useTripSearchStore = defineStore('tripSearch', () => {
       return rail ? (await api.routes({ from: form.from, to: form.to, extra: form.extra, limit: config.routeListLimit })).data?.routes || [] : []
     },
     listResults: true,
+    noEnd: 'trip.error.noEnd',
   })
   const paramsOf = (values) => store.travelerParams({ limit: config.defaultResultLimit, ...values })
   /** 照 values（表單的欄位，旅客模式）查一次，不動畫面上的查詢。scope：打字的起訖在哪些縣市 { from, to } */

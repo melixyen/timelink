@@ -27,6 +27,8 @@ const props = defineProps({
   side: { type: String, required: true },
   /** 那一端目前的代碼：打開時地圖停在那裡 */
   code: { type: String, default: '' },
+  /** 嵌在起訖選擇器的「地圖」分頁裡（MapWindow 的 embed） */
+  embed: { type: Boolean, default: false },
 })
 /** 選定：代碼、名稱 */
 const emit = defineEmits(['pick'])
@@ -181,11 +183,12 @@ function stop() {
   loading.value = false
   error.value = ''
 }
-watch(open, (v) => (v ? start() : stop()))
+watch(open, (v) => (v ? start() : stop()), { immediate: true })
 </script>
 
 <template>
   <MapWindow
+    :embed="embed"
     :alive="open"
     :title="title"
     :center="DEFAULT_CENTER"

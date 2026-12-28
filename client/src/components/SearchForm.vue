@@ -25,11 +25,11 @@ const search = useSearchStore()
 
 <template>
   <form class="v3-form" :class="`is-${variant}`" @submit.prevent="emit('submit')">
-    <EndPair :form="search.form" />
+    <EndPair :form="search.form" :missing="!!search.error && !search.canSearch" />
     <SearchBoard :search="search" />
     <SearchAdvanced :search="search" />
 
-    <button type="submit" class="v3-go" :disabled="!search.canSearch || search.loading">
+    <button type="submit" class="v3-go" :disabled="search.loading">
       <V3Icon name="search" :size="20" />
       {{ search.loading ? t('search.loading') : buttonLabel || t('search.button') }}
     </button>

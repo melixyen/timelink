@@ -19,6 +19,8 @@ const props = defineProps({
   side: { type: String, default: 'from' },
   /** 標示出來的站牌（StopUID） */
   current: { type: String, default: '' },
+  /** 選定的公車站位 { keys: ['TPE|1234', …], stop: StopUID }：屬於它的站牌都標出來（起訖選擇器的選取狀態） */
+  marks: { type: Object, default: null },
   both: { type: Boolean, default: false },
 })
 /** 看哪個方向（Direction）；null＝有標示站牌的那一個，都沒有就是第一個 */
@@ -52,7 +54,14 @@ async function load() {
 watch(() => props.route.RouteUID, load, { immediate: true })
 
 const dirs = computed(() => routeDirs(detail.value))
-const has = (s) => !!props.current && s.Stops.some((x) => x.StopUID === props.current)
+/** 這一支站牌要標出來：是標示的那一支，或屬於選定的站位（範圍取 StopUID 的前三碼） */
+function isOn(stop) {
+  if (props.current && stop.StopUID === props.current) return true
+  const m = props.marks
+  if (!m) return false
+  return stop.StopUID === m.stop || (!!stop.StationID && m.keys.includes(`${stop.StopUID.slice(0, 3)}|${stop.StationID}`))
+}
+const has = (s) => s.Stops.some(isOn)
 const subOf = (g) => g.list.find((s) => subKey(s) === subs.value[g.dir]) || (has(g.main) ? g.main : g.list.find(has)) || g.main
 const at = computed(() => dirs.value.find((g) => g.dir === dir.value) || dirs.value.find((g) => g.list.some(has)) || dirs.value[0])
 const cols = computed(() =>
@@ -99,7 +108,7 @@ watch(() => [detail.value, at.value?.dir, subs.value, props.both], settle, { imm
           <button v-for="s in g.list" :key="subKey(s)" type="button" role="radio" :aria-checked="s === g.sub ? 'true' : 'false'" :class="{ 'is-on': s === g.sub }" @click="subs = { ...subs, [g.dir]: subKey(s) }">{{ labelOf(s, g) }}</button>
         </div>
         <div ref="lists" class="option-list">
-          <button v-for="x in g.stops" :key="x.index" type="button" class="option" :class="{ active: x.stop.StopUID === current }" :disabled="!x.ok" @click="emit('choose', x.stop, g.dir)">
+          <button v-for="x in g.stops" :key="x.index" type="button" class="option" :class="{ active: isOn(x.stop) }" :aria-current="isOn(x.stop) ? 'true' : undefined" :disabled="!x.ok" @click="emit('choose', x.stop, g.dir)">
             <span class="seq">{{ x.index + 1 }}</span>
             <span class="brs__name">
               <span class="name">{{ busName(x.stop.StopName) || x.stop.StopUID }}</span>

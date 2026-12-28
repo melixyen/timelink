@@ -1,21 +1,21 @@
 <script setup>
 /**
- * 公車首頁「起訖」分頁的表單：起點、終點用和旅程、軌道運輸同一組欄位（EndPair），兩邊可以用不同的方式選，兩端都選好就查：
- *   1. 直接打站名（public_bus_stop/search，同一個地方的同名站位併成一筆，選了全部一起算），一定要從清單選定
- *   2. 站牌：和旅程、軌道運輸同一個選站視窗（StationPicker），這裡只找公車：先選路線，再點一站
- *   3. 地圖（能用時）：點地圖或定位，半徑 200／300／500 m，用整個範圍或只用一個站位
- *   4. 目前位置（300 m）
- * 地圖開著時網址是 #/bus?m=od&map=od&side=from|to&lat=&lng=&r=（push；關掉是上一頁）
+ * 公車首頁「起訖」分頁的表單：起點、終點用和旅程、軌道運輸同一組欄位（EndPair），點了打開同一個起訖選擇器（StationPicker），這裡只找公車，兩端都選好就查：
+ *   1. 在選擇器上方打站名（public_bus_stop/search，同一個地方的同名站位併成一筆，選了全部一起算），一定要從快速選單選定
+ *   2. 公車站牌分頁：先選路線，再點一站
+ *   3. 地圖分頁（能用時）：點地圖或定位，半徑 200／300／500 m，用整個範圍或只用一個站位（BusNearbyMap 嵌在分頁裡）
+ *   4. 目前位置分頁（300 m）
+ * 還有一端沒有輸入就按尋找：不查，表單上提示，沒輸入的那一端加紅框
+ * 網址是 #/bus?m=od&map=od&side=from|to&lat=&lng=&r=（舊的連結）時照樣打開整頁的地圖選點（push；關掉是上一頁）
  * 手機（fold）：兩端都選好後收成一列（起點 ▶ 終點），結果才不會被欄位推到畫面外；按「改條件」展開，按「‹」回到填好的表單
  */
-import { computed, nextTick, provide, reactive, ref, watch } from 'vue'
+import { computed, nextTick, provide, reactive, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import EndPair from '@/components/EndPair.vue'
 import StationPicker from '@/components/StationPicker.vue'
 import V3Icon from '@/components/V3Icon.vue'
 import BusNearbyMap from '@/components/bus/BusNearbyMap.vue'
-import { useBackClose } from '@/composables/useBackClose'
 import { hasMap } from '@/maps'
 import { closeMapQuery } from '@/utils/busMapRoute'
 import { busName, useBusStore } from '@/stores/bus'
@@ -37,17 +37,29 @@ const canMap = hasMap()
 
 const USES = { rail: false, bus: true }
 const WAYS = ['stations', 'map', 'here']
+/** 起訖選擇器正在選的那一端（EndPair 給的讀寫與設定） */
+const pickEnd = shallowRef(null)
 /** 起訖欄位讀寫的是 useBusOd 的端點 */
 const endOf = (side) => computed({ get: () => props.od[side].value, set: (v) => props.od.setEnd(side, v) })
 const form = reactive({ from: endOf('from'), to: endOf('to') })
 /** 站名搜尋的結果只有選的時候知道叫什麼 */
 const onLocked = (side, spec, name) => (bus.odLabels[spec] = name || pointName(spec))
 const side = ref('from')
-provide('browseStations', (s, way) => {
+provide('browseStations', (s, end) => {
   side.value = s
-  if (way === 'map') openMap()
-  else stopsOpen.value = true
+  pickEnd.value = end
+  stopsOpen.value = true
 })
+/** 按了尋找、還有一端沒有輸入：提示，沒輸入的加紅框（填好就收掉） */
+const missing = ref(false)
+watch(() => props.od.ready.value, (v) => v && (missing.value = false))
+function onSubmit() {
+  if (!props.od.ready.value) {
+    missing.value = true
+    return
+  }
+  props.od.submit(props.fold)
+}
 
 /* ---------- 尋找、收成一列 ---------- */
 // 換了一組結果、返回表單都從頭看起
@@ -63,9 +75,11 @@ const line = computed(() => {
   return d.Journeys.length ? t('bus.od.found', { d: d.Total.Direct, x: d.Total.Transfer }) : t('bus.od.matched', { a: d.Origin.Stations.length, b: d.Destination.Stations.length })
 })
 
-/* ---------- 站牌：先選路線 ---------- */
+/* ---------- 起訖選擇器 ---------- */
 const stopsOpen = ref(false)
-useBackClose(stopsOpen)
+/** 地圖分頁：圓內全部站位，或只用一個站位 */
+const areaSpec = (p) => formatOdEnd({ kind: 'geo', lat: p.lat, lon: p.lng, r: p.r })
+const stationSpec = (st) => (st.StationID ? formatOdEnd({ kind: 'station', scope: st.Scope, station: st.StationID }) : formatOdEnd({ kind: 'stop', stop: st.StopUIDs[0] }))
 
 /* ---------- 地圖選點 ---------- */
 const mapAlive = ref(false)
@@ -78,13 +92,6 @@ watch(
   { immediate: true },
 )
 const mapVisible = computed(() => mapAlive.value && props.active && !route.params.id)
-function openMap() {
-  const query = { ...route.query, m: 'od', map: 'od', side: side.value }
-  delete query.lat
-  delete query.lng
-  delete query.r
-  router.push({ path: '/bus', query })
-}
 function closeMap() {
   closeMapQuery(router, route, ['map', 'side', 'lat', 'lng', 'r'])
 }
@@ -113,15 +120,20 @@ function onPickStation(st) {
       </div>
       <div class="v3-band__l2">{{ line }}</div>
     </section>
-    <form v-show="!folded" ref="fields" class="bod-form__fields" tabindex="-1" @submit.prevent="od.submit(fold)">
-      <EndPair :form="form" :uses="USES" :ways="WAYS" end-key="trip" :codes="odCodes" :names="od.nameOf" @locked="onLocked" />
-      <button type="submit" class="v3-go" :disabled="!od.ready.value || od.loading.value">
+    <form v-show="!folded" ref="fields" class="bod-form__fields" tabindex="-1" @submit.prevent="onSubmit">
+      <EndPair :form="form" :uses="USES" :ways="WAYS" end-key="trip" :codes="odCodes" :names="od.nameOf" :missing="missing" @locked="onLocked" />
+      <div v-if="missing" class="v3-form__error" role="alert">{{ t('trip.error.noEnd') }}</div>
+      <button type="submit" class="v3-go" :disabled="od.loading.value">
         <V3Icon name="search" :size="20" />{{ t(od.loading.value ? 'search.loading' : fold && od.asked.value ? 'v3.form.again' : 'search.button') }}
       </button>
       <button v-if="fold && od.asked.value" type="button" class="bod-form__fold" @click="od.fold()"><V3Icon name="chevu" :size="13" />{{ t('bus.od.fold') }}</button>
     </form>
 
-    <StationPicker v-model="stopsOpen" :title="t(`trip.${side}`)" :uses="USES" :side="side" :code="od[side].value" :codes="odCodes" @pick="(spec, name) => od.setEnd(side, spec, name)" />
+    <StationPicker v-if="pickEnd" v-model="stopsOpen" :end="pickEnd" :has-map="canMap">
+      <template #map="{ alive, done }">
+        <BusNearbyMap embed :alive="alive" :visible="alive" :pick="side" @pick-area="(p) => done(areaSpec(p), t('trip.point'))" @pick-station="(st) => done(stationSpec(st), busName(st.StationName))" />
+      </template>
+    </StationPicker>
 
     <BusNearbyMap
       v-if="canMap"

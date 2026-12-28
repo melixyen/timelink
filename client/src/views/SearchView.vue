@@ -66,7 +66,7 @@ const filterOpen = ref(false) // 手機「篩選」
 const panelOpen = ref(false) // 1280 右側面板
 const endPicker = ref(null)
 /** 表單打開選站的視窗：browse('from'|'to', 'stations'|'map') */
-provide('browseStations', (side, kind) => endPicker.value.open(side, kind))
+provide('browseStations', (side, end) => endPicker.value.open(side, end))
 
 /** 畫面狀態的網址參數（不是查詢條件，變了不重新查詢） */
 const VIEW_KEYS = new Set(['card', 'train'])

@@ -15,6 +15,8 @@ const props = defineProps({
   keyword: { type: String, default: '' },
   /** 選了哪一條（RouteUID） */
   current: { type: String, default: '' },
+  /** 經過選定站位的路線（RouteUID 的 Set）：標出來 */
+  passes: { type: Object, default: null },
 })
 /** choose({ RouteUID, RouteName, Scope }) */
 const emit = defineEmits(['choose'])
@@ -92,6 +94,7 @@ const between = (r) => [r.DepartureStopName, r.DestinationStopName].map(busName)
           @click="emit('choose', r)"
         >
           <BusRouteRow :name="busName(r.RouteName)" :scope="r.Scope" :sub="between(r)" :alt="busAltName(r.RouteName)" :alt-mark="asked" />
+          <span v-if="passes?.has(r.RouteUID)" class="brl__pass">{{ t('bus.passSelected') }}</span>
         </button>
       </section>
       <p v-if="q && total > list.length" class="bus-count">{{ t('bus.tooMany', { n: total, limit: list.length }) }}</p>
@@ -100,6 +103,18 @@ const between = (r) => [r.DepartureStopName, r.DestinationStopName].map(busName)
 </template>
 
 <style scoped>
+.brl__pass {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #ffefb8;
+  color: #6d5200;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
 .brl__title {
   margin: 0;
   padding: 8px 4px 4px;
@@ -108,6 +123,7 @@ const between = (r) => [r.DepartureStopName, r.DestinationStopName].map(busName)
   font-weight: 400;
 }
 .brl__row {
+  position: relative;
   display: block;
   width: 100%;
   padding: 0;

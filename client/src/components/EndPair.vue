@@ -1,13 +1,15 @@
 <script setup>
 /**
- * 起訖兩塊站牌（EndField）與對調鈕，旅程、軌道運輸、公車客運（起訖）的表單共用。欄位名稱與選站的視窗由查詢頁提供（useSearchPage、EndPicker）；
- * 找哪幾種站、開放哪些選法、能不能只用文字比對由表單決定：沒有另外指定時只找車站、只開放車站選擇器、一定要選定一站
+ * 起訖兩塊站牌（EndField）與對調鈕，旅程、軌道運輸、公車客運（起訖）的表單共用。欄位名稱與起訖選擇器由查詢頁提供（useSearchPage、EndPicker）；
+ * 找哪幾種站、開放哪些選法、能不能只用文字比對由表單決定：沒有另外指定時只找車站、只開放車站選擇器、一定要選定一站。
+ * 站牌不能直接打字，點了打開起訖選擇器（browse(side, end)），end 是這一端的讀寫與設定，選擇器上方的輸入框直接改這裡的值
  */
-import { inject, reactive } from 'vue'
+import { computed, inject, reactive } from 'vue'
 import { useI18n } from 'vue-i18n'
 import EndField from '@/components/EndField.vue'
 import V3Icon from '@/components/V3Icon.vue'
 import { useSearchPage } from '@/composables/useSearchPage'
+import { tripCodes } from '@/utils/tripEnd'
 
 const props = defineProps({
   /** 查詢表單：from、to 是代碼；開放模糊比對時還有 fromText、toText */
@@ -24,17 +26,39 @@ const props = defineProps({
   codes: { type: Object, default: undefined },
   /** (side) => 選定的地方叫什麼，見 EndField 的 name */
   names: { type: Function, default: () => null },
+  /** 按了尋找、還有一端沒有輸入：沒輸入的那一端加紅框 */
+  missing: { type: Boolean, default: false },
 })
 /** locked('from'|'to', 代碼, 名稱)：在欄位裡選定了 */
 const emit = defineEmits(['locked'])
 
 const { t } = useI18n()
 const page = useSearchPage()
-/** browse('from'|'to', ways 的一種)，見 EndPicker */
+/** browse('from'|'to', end)：打開起訖選擇器，見 EndPicker */
 const browse = inject('browseStations')
 
 /** 打的字：一定要選定時不進表單，只留在畫面上 */
 const words = props.fuzzy ? props.form : reactive({ fromText: '', toText: '' })
+
+const label = (side) => t(`${props.endKey || page.endKey}.${side}`)
+/** 一端給選擇器的東西：代碼與打的字可以讀寫，其他是這一端的設定 */
+function endOf(side) {
+  return reactive({
+    side,
+    code: computed({ get: () => props.form[side], set: (v) => (props.form[side] = v) }),
+    text: computed({ get: () => words[`${side}Text`], set: (v) => (words[`${side}Text`] = v) }),
+    label: computed(() => label(side)),
+    uses: computed(() => props.uses),
+    ways: computed(() => props.ways),
+    fuzzy: computed(() => props.fuzzy),
+    radius: computed(() => props.form.r || 0),
+    used: computed(() => props.used(side)),
+    codes: computed(() => props.codes || tripCodes),
+    name: computed(() => props.names(side)),
+    locked: (code, name) => emit('locked', side, code, name),
+  })
+}
+const ends = { from: endOf('from'), to: endOf('to') }
 
 function exchange() {
   const { form } = props
@@ -50,15 +74,15 @@ function exchange() {
       :key="side"
       v-model:code="form[side]"
       v-model:text="words[`${side}Text`]"
-      :label="t(`${endKey || page.endKey}.${side}`)"
+      :label="label(side)"
       :uses="uses"
-      :ways="ways"
       :fuzzy="fuzzy"
       :radius="form.r"
       :used="used(side)"
       :codes="codes"
       :name="names(side)"
-      @browse="(way) => browse(side, way)"
+      :missing="missing"
+      @browse="browse(side, ends[side])"
       @locked="(code, name) => emit('locked', side, code, name)"
     />
     <button type="button" class="ends__swap" :aria-label="t('search.exchange')" :title="t('search.exchange')" @click="exchange"><V3Icon name="swap" :size="18" /></button>
