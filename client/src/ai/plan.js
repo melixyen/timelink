@@ -567,9 +567,9 @@ async function askTrip(step, env) {
   const at = mine || isHere(saidOf(p, 'to')) ? here(env) : null
   const from = await tripEnd(p, 'from', env)
   const to = await tripEnd(p, 'to', env)
-  // 指名高鐵時不帶「不搭高鐵」；「只搭區間車」也就不要公車
+  // 指名高鐵時不帶「不搭高鐵」；「不搭對號車」只限制台鐵，公車照樣列（研究模式 openRange 也一樣）
   const terms = { date: p.date, time: p.time, by: p.by, no_hsr: p.no_hsr && p.only !== 'hsr', no_express: p.no_express }
-  const railOnly = p.only === 'rail' || p.only === 'hsr' || !!p.no_express
+  const railOnly = p.only === 'rail' || p.only === 'hsr'
   // 地標不在車站旁邊，只搭火車也要接公車：查的時候都選，再挑有搭火車的
   const landmark = (x) => !!x.text && !x.byName
   const onward = railOnly && (landmark(from) || landmark(to))

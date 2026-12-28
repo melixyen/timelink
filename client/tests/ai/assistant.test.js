@@ -10,7 +10,7 @@ import { createSseParser, sseFetch } from '@/ai/sse'
 import { backToDraft, takeBatch } from '@/ai/queue'
 import { waitTurn } from '@/ai/wait'
 import { createAiClient } from '@/ai/client'
-import { contextText, HANS, HANT, langOf, replyOf, STATE_KEYS } from '@/ai/context'
+import { CHINESE_BODY, contextText, HANS, HANT, langOf, replyOf, STATE_KEYS } from '@/ai/context'
 import { fetchToken } from '@/ai/direct'
 import { api } from '@/api/txapi'
 import { config } from '@/config'
@@ -368,9 +368,10 @@ test('方案：起點可以是車站或地標；站名找不到時當成地點',
   assert.deepEqual(await from({ from: '左營', to: '神秘洞穴' }), { ...SOON, from: 'THSR-1070', to: '', toText: '神秘洞穴' })
 })
 
-test('方案：只搭區間車就不要公車；指名高鐵時不帶「不搭高鐵」；公車沒開放不查', async () => {
+test('方案：不搭對號車只限制台鐵、公車照樣查；指名高鐵時不帶「不搭高鐵」；公車沒開放不查', async () => {
   const sent = async (p) => (await ask('trip_plan', { to: '台中', ...p }, { journeys: [byRail()] }))[1][0]
-  assert.deepEqual(await sent({ no_hsr: true, no_express: true }), { ...SOON, from: HERE_CODE, to: 'TRA-3300', extra: 3, use: 'rail' })
+  assert.deepEqual(await sent({ no_hsr: true, no_express: true }), { ...SOON, from: HERE_CODE, to: 'TRA-3300', extra: 3 })
+  assert.equal((await sent({ no_express: true, only: 'rail' })).use, 'rail')
   assert.equal((await sent({ only: 'hsr', no_hsr: true })).extra, 0)
   assert.equal((await sent({ only: 'bus' })).use, 'bus')
   assert.equal((await planStep(step('trip_plan', { to: '台中', only: 'bus' }), env({ position: HERE_POS, hasBus: false }))).error.key, 'busClosed')
@@ -592,6 +593,11 @@ test('語言：看用戶這句話，看不出來看前面的話，再看介面�
   assert.equal(of('台北', { lang: 'zh-CN' }), '簡體中文')
   assert.equal(of('たいぺい'), '日文')
   assert.match(of('how to get to Taipei'), /拉丁/)
+  // 中英夾雜看句子主體：有中文的語法用字是中文，漢字只是站名時是外文
+  assert.equal(of('明天 morning 從 Taoyuan HSR station 去 Hsinchu Science Park，要最快的'), '繁體中文')
+  assert.equal(of('明天 morning 从 Taoyuan HSR station 去 Hsinchu Science Park，要最快的'), '簡體中文')
+  assert.match(of('How to get to 台中 from 台北 tomorrow 9am'), /拉丁/)
+  assert.equal(of('台北到 Kaohsiung 怎麼搭'), '繁體中文')
   assert.equal(of('OK', { lang: 'en' }), '英文')
   assert.equal(of('OK', { lang: 'zh-TW' }, [{ role: 'user', text: '타이베이' }]), '韓文')
   assert.equal(of('我現在的座標位置是', { auto: true, lang: 'ja' }), '日文')
@@ -611,6 +617,7 @@ test('前後端兩份對照表相同（context.js、ai.php）', () => {
   assert.equal(HANS, str('AI_HANS_CHARS'))
   assert.equal(HANT, str('AI_HANT_CHARS'))
   assert.equal([...HANS].length, [...HANT].length)
+  assert.equal(CHINESE_BODY.source, php.match(/const AI_CHINESE_BODY = '\/(.*?)\/u';/)[1])
   assert.deepEqual(STATE_KEYS, [...php.match(/const AI_STATE_KEYS = \[([\s\S]*?)\];/)[1].matchAll(/'(\w+)'/g)].map((m) => m[1]))
 })
 

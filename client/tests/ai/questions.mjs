@@ -276,7 +276,7 @@ export const QUESTIONS = [
   { id: 'w02', q: '帶長輩去高雄，不想一直換車', expect: { ask: { prefer: 'transfers' } }, then: { at: BANQIAO, expect: { prefer: 'transfers' } } },
   { id: 'w03', q: '我想去台南，不要搭高鐵', expect: { ask: { no_hsr: true } }, then: { at: BANQIAO, expect: { noHsr: true } } },
   { id: 'w04', q: '我想搭高鐵去佛光山', expect: { ask: { only: 'hsr' } }, then: { at: BANQIAO, expect: { goal: FGS, cards: { rail: 1, bus: 0 } } } },
-  { id: 'w05', q: '只搭區間車去新竹', expect: { ask: { no_express: true } }, then: { at: BANQIAO, expect: { noHsr: true, noExpress: true, cards: { rail: 1, bus: 0 } } } },
+  { id: 'w05', q: '只搭區間車去新竹', expect: { ask: { no_express: true } }, then: { at: BANQIAO, expect: { noHsr: true, noExpress: true, cards: { rail: 1 } } } },
   // 條件一次帶齊；起點也可以是地標
   { id: 't01', q: '後天下午三點前要從台北到佛光山，便宜一點，最多轉兩次', expect: { plan: { by: 'arr', time: '15:00', prefer: 'cheapest', max_transfers: 2 }, cards: { rail: 1 }, by: 'arr' } },
   { id: 't02', q: '明天早上十點從佛光山回台北', expect: { plan: { from_place: /佛光山/, time: '10:00' }, cards: { rail: 1, first: { b: [TPE, '@高鐵/台北'] } } } },

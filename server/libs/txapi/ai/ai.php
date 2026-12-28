@@ -522,6 +522,12 @@ function aiLangName($code)
     return $names[substr($code, 0, 2)] ?? '';
 }
 
+/**
+ * 中文句子的語法用字（站名、地名裡很少出現）：英文詞比漢字多，但有這些字時，句子主體還是中文（「明天 morning 從 Taoyuan 去 Hsinchu，要最快的」）；
+ * 沒有時漢字只是夾在外文裡的站名（「How to get to 台中」）。和 client/src/ai/context.js 的 CHINESE_BODY 相同
+ */
+const AI_CHINESE_BODY = '/從|从|到|去|要|想|怎麼|怎么|嗎|吗|呢|的|我|你|幫|帮|請|请|搭|坐|哪|最|幾點|几点|明天|今天|後天|后天|早上|晚上|上午|下午|中午|可以|什麼|什么|現在|现在|出發|出发/u';
+
 /** 一句話主要用哪種語言的文字寫；只有數字、站碼、OK 這類看不出來時回空字串 */
 function aiScriptOf($text, $uiLang)
 {
@@ -536,7 +542,7 @@ function aiScriptOf($text, $uiLang)
     }
     $han = preg_match_all('/\p{Han}/u', $text, $m) ? $m[0] : [];
     $words = preg_match_all('/\p{Latin}{2,}/u', $text);
-    if ($words * 2 > count($han)) {
+    if ($words * 2 > count($han) && !preg_match(AI_CHINESE_BODY, $text)) {
         // 單獨一兩個字母的詞（OK、HI、BR）看不出是哪種語言
         $short = $words === 1 && preg_match('/^\W*\p{Latin}{1,3}[\W\d]*$/u', $text);
         return $short ? '' : '用戶使用的那種拉丁字母語言（英文、西班牙文、越南文、印尼文等，由你依這句話分辨）';
