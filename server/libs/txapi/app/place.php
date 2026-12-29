@@ -6,7 +6,8 @@
  *   1. 候選要齊：同名的車站、「捷運○○站」「○○(路名)」和同名的站牌都算名稱相同；名稱裡有這幾個字的另外列，分數低
  *   2. 兩端一起挑：在同一個生活圈的優先，再比兩端的距離、有沒有車站、站牌多不多
  *      （夜市、老街這類景點只能用簡稱去找時，別的生活圈有一個有名得多的，就不優先：「士林夜市」用「士林」找，新竹縣也有叫「士林」的站牌）
- *   3. 可以帶每個縣市的可能性（<p>_scope，AI 助理依整句話判斷的 0～1）：只加分，不排除別的縣市，因為會判斷錯
+ *   3. 可以帶每個縣市的可能性（<p>_scope，AI 助理依整句話判斷的 0～1）：只加分，不排除別的縣市，因為會判斷錯。
+ *      說的縣市找得到時，別的縣市只是有這幾個字的不加同一個生活圈的分（appPlaceOff：桃園的「八德」到景美，不是台北的「松山車站(八德)」）
  * 分數的大小在 config.json 的 APP_PLACE_*。
  *
  * 候選地點：['pos' => [緯度, 經度]｜null, 'name' => 多語名稱, 'city' => 縣市代碼｜null, 'region' => 生活圈, 'size' => 站牌數,
@@ -227,6 +228,7 @@ function appPlaceTop(array $list, array $chance)
         $c['worth'] = appPlaceWorth($c, $chance);
     }
     unset($c);
+    $out = appPlaceOff($out, $chance);
     uasort($out, function ($a, $b) { return [$b['worth'], $b['size']] <=> [$a['worth'], $a['size']]; });
     $n = [];
     return array_values(array_filter($out, function ($c) use (&$n) {
@@ -234,6 +236,15 @@ function appPlaceTop(array $list, array $chance)
         $n[$k] = ($n[$k] ?? 0) + 1;
         return $n[$k] <= (int) ($c['exact'] ? APP_PLACE_EXACT_MAX : APP_PLACE_LOOSE_MAX);
     }));
+}
+
+/** 呼叫端說的縣市（可能性 APP_PLACE_CHANCE_SURE 以上）找得到時，別的縣市只是有這幾個字的候選標 off：appPlacePair 不加同一個生活圈的分。那裡找不到時不標，可能是縣市判斷錯了 */
+function appPlaceOff(array $list, array $chance)
+{
+    $sure = array_filter($list, function ($c) use ($chance) { return appPlaceChance($c['region'], $chance) * 100 >= max(1, (int) APP_PLACE_CHANCE_SURE); });
+    return !$sure ? $list : array_map(function ($c) use ($chance) {
+        return $c['exact'] || appPlaceChance($c['region'], $chance) * 100 >= APP_PLACE_ELSEWHERE_PERCENT ? $c : ['off' => true] + $c;
+    }, $list);
 }
 
 /**
@@ -281,7 +292,7 @@ function appPlacePair(array $from, array $to)
     $best = null;
     foreach ($from as $i => $a) {
         foreach ($to as $j => $b) {
-            $same = $a['region'] === $b['region'] && $local($a, 0, $km[$i][$j]) && $local($b, 1, $km[$i][$j]) && ($a['exact'] || empty($near[1][$j])) && ($b['exact'] || empty($near[0][$i]));
+            $same = $a['region'] === $b['region'] && empty($a['off']) && empty($b['off']) && $local($a, 0, $km[$i][$j]) && $local($b, 1, $km[$i][$j]) && ($a['exact'] || empty($near[1][$j])) && ($b['exact'] || empty($near[0][$i]));
             $n = $a['worth'] + $b['worth'] + ($same ? APP_PLACE_REGION : 0) - min($km[$i][$j], APP_PLACE_KM_MAX);
             if ($best === null || $n > $best[0]) {
                 $best = [$n, $a, $b];

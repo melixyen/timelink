@@ -1433,8 +1433,34 @@ function appTripNetUses($net, array $j)
     return ['rail' => $bus < count($line), 'bus' => $bus > 0, 'line' => implode('.', $line)];
 }
 
-/** 挑要列的方案，先後就是優先順序：路線一樣的留最好的，再留沒有被比下去的（到得更早、轉乘更少、走得更少，至少一樣好）。$window：查一段時間，比全程的時間而不是到達的時刻 */
-function appTripNetPick($net, array $list, $back, $window)
+/**
+ * 搭車離開以後又回到搭過、下過車的地方（出站搭公車繞一圈，再回同一站搭車）：和鐵路找路的「重複經過車站」是同一個通則，不列。
+ * 同一個轉乘群組的車站算同一處；前一段下車、走過去搭下一段的不算。$groupOf：appModel 的 groupOf
+ */
+function appTripNetReturns(array $j, array $groupOf)
+{
+    $same = function ($a, $b) use ($groupOf) { return $a === $b || (is_string($a) && is_string($b) && array_intersect($groupOf[$a] ?? [], $groupOf[$b] ?? [])); };
+    $seen = [];     // 上一段下車以前待過的地方
+    $prev = null;
+    foreach ($j['legs'] as $l) {
+        foreach ($seen as $u) {
+            if ($same($u, $l['from'])) {
+                return true;
+            }
+        }
+        array_push($seen, ...($prev === null ? [] : [$prev]), ...[$l['from']]);
+        foreach ($seen as $u) {
+            if ($same($u, $l['to'])) {
+                return true;
+            }
+        }
+        $prev = $l['to'];
+    }
+    return false;
+}
+
+/** 挑要列的方案，先後就是優先順序：路線一樣的留最好的，再留沒有被比下去的（到得更早、轉乘更少、走得更少，至少一樣好）。$window：查一段時間，比全程的時間而不是到達的時刻。$spare：只剩一種時補一個備案（appTripNetSpare） */
+function appTripNetPick($net, array $list, $back, $window, $spare = false)
 {
     $cost = function ($j) use ($back, $window) { return $window ? $j['arr'] - $j['dep'] : ($back ? -$j['dep'] : $j['arr']); };
     foreach ($list as &$j) {
@@ -1457,7 +1483,29 @@ function appTripNetPick($net, array $list, $back, $window)
         }
         $out[$k] = $j;
     }
-    return array_values($out);
+    $out = array_values($out);
+    $more = $spare && count($out) === 1 ? appTripNetSpare($out[0], $list) : null;
+    return $more === null ? $out : [$out[0], $more];
+}
+
+/**
+ * 只有一種搭法 $best 時的備案：和它同一類（有沒有搭公車、有沒有搭鐵路）、在別的地方換車、慢 APP_NET_SPARE 分鐘以內、最多多轉一次的最好一種；沒有回 null。
+ * $list：appTripNetPick 排好序的
+ */
+function appTripNetSpare(array $best, array $list)
+{
+    $change = function ($j) { return array_column(array_slice($j['legs'], 0, -1), 'to'); };
+    foreach ($list as $j) {
+        if ($j['cost'][0] > $best['cost'][0] + (int) APP_NET_SPARE * 60) {
+            return null;
+        }
+        if ([$j['uses']['rail'], $j['uses']['bus']] !== [$best['uses']['rail'], $best['uses']['bus']] || count($j['legs']) > count($best['legs']) + 1
+            || array_intersect($change($j), $change($best)) || count($j['legs']) === 1) {
+            continue;
+        }
+        return $j;
+    }
+    return null;
 }
 
 /** 方案 → 路由字串（route.php、appTripsRoute）。$ends：兩端的 appTripsEnds */
@@ -1578,10 +1626,14 @@ function appTripsNet(array $from, array $to, array $at, array $q, array $env, $l
     }
     // 查一段時間：時段的頭和中間各對一次時刻
     $ts = $window ? [$at['minute'] * 60, intdiv($at['minute'] + $at['end'], 2) * 60] : [$at['minute'] * 60];
-    $search = function ($wide) use (&$d, $rail, $net, $c, $from, $to, $ts, $back, $o, $window) {
+    $search = function ($wide) use (&$d, $rail, $net, $c, $from, $to, $ts, $back, $o, $window, $fast) {
         $list = appTripNetSearch($d, $rail, $net, $c, [appTripNetEnd($net, $from, $wide), appTripNetEnd($net, $to, $wide)], $ts, $back, $o);
+        // 又回到同一站的不列；只有這種走法時照列，不要變成沒有方案
+        $groupOf = $d['m']['groupOf'];
+        $good = array_values(array_filter($list, function ($j) use ($groupOf) { return !appTripNetReturns($j, $groupOf); }));
         // 先照原來的時刻挑，再把路上等車的時間收短
-        return array_map(function ($j) use (&$d, $c, $back) { return appTripNetTighten($d, $c, $j, $back); }, appTripNetPick($net, $list, $back, $window));
+        return array_map(function ($j) use (&$d, $c, $back) { return appTripNetTighten($d, $c, $j, $back); },
+                         appTripNetPick($net, $good ?: $list, $back, $window, $good && $fast === null && (int) APP_NET_SPARE > 0));
     };
     $list = $search(false);
     $has = function ($k) use (&$list) { return (bool) array_filter($list, function ($j) use ($k) { return $j['uses'][$k]; }); };

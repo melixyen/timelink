@@ -32,6 +32,29 @@ ok('沒有服務日資料的班次：哪幾個小時有車和發車時刻一致'
 $x['svc']['S1']['weekmask'] = 2;   // 只有星期一
 ok('有服務日資料的照星期幾', appBusRunHours($x, 0, 0, 1) === (1 << 7 | 1 << 8 | 1 << 9) && appBusRunHours($x, 0, 0, 2) === 0, [appBusRunHours($x, 0, 0, 1), appBusRunHours($x, 0, 0, 2)]);
 
+/* 只有一種搭法時補一個備案（appTripNetSpare），不讀資料。每一段寫成 [上車, 下車, 路線]，數字是站牌、文字是車站；時刻是分鐘 */
+$fake = (object) ['keys' => ['a|0|0|R1|0', 'b|0|0|R2|0', 'c|0|0|R3|0']];
+$way = function ($arr, array $legs, $walk = 5) {
+    return ['dep' => 480 * 60, 'arr' => $arr * 60, 'walk' => $walk * 60, 'tail' => 0,
+            'legs' => array_map(function ($l) { return ['from' => $l[0], 'to' => $l[1]] + (is_int($l[2]) ? ['bus' => [$l[2], 0, 1]] : ['line' => $l[2]]); }, $legs)];
+};
+$pick = function (array $list, $spare = true, $back = false) use ($fake) { return array_map(function ($j) { return $j['uses']['line']; }, appTripNetPick($fake, $list, $back, false, $spare)); };
+$best = $way(533, [['A', 'X', 'TRA'], [1, 9, 0]]);
+$other = $way(550, [['A', 'Y', 'TRA'], [2, 9, 1]]);
+ok('備案：在別的車站換車的補一種', $pick([$best, $other]) === ['TRA.R1', 'TRA.R2'], $pick([$best, $other]));
+ok('備案：不補時和原來一樣', $pick([$best, $other], false) === ['TRA.R1']);
+ok('備案：慢太多的、同一站換車的、多轉兩次的不補', $pick([$best, $way(564, [['A', 'Y', 'TRA'], [2, 9, 1]]), $way(540, [['A', 'X', 'TRA'], [1, 9, 1]]), $way(541, [['A', 'Y', 'TRA'], [2, 3, 1], [3, 4, 2], [4, 9, 1]])]) === ['TRA.R1']);
+ok('備案：同站換車的照補', $pick([$best, $way(545, [['A', 'Y', 'TRA'], ['Y', 'Z', 'TRA'], [2, 9, 1]])]) === ['TRA.R1', 'TRA.TRA.R2']);
+ok('備案：已經有兩種就不補', count($pick([$best, $way(560, [[5, 9, 2]]), $other])) === 2);
+ok('備案：以抵達為準時比出發的時刻', $pick([['dep' => 500 * 60] + $best, ['dep' => 480 * 60] + $other], true, true) === ['TRA.R1', 'TRA.R2'] && $pick([['dep' => 520 * 60] + $best, $other], true, true) === ['TRA.R1']);
+
+/* 又回到同一站的走法（appTripNetReturns）。車站甲、乙在同一個轉乘群組 */
+$ret = function (array $legs) use ($way) { return appTripNetReturns($way(600, $legs), ['甲' => [1], '乙' => [1], '丙' => [2]]); };
+ok('回頭：出站搭公車繞回同一站再搭車', $ret([['沙崙', '保安', 'TRA'], [1, 2, 0], ['保安', '大橋', 'TRA']]));
+ok('回頭：回到同一個轉乘群組的別的車站', $ret([['起', '甲', 'TRA'], [1, 2, 0], ['乙', '迄', 'TRA']]));
+ok('回頭：坐回起站、坐回下過車的站牌', $ret([['起', '甲', 'TRA'], ['乙', '起', 'TRA']]) && $ret([[1, 2, 0], [3, 2, 1]]));
+ok('沒有回頭：同站換車、同群組走過去換車、只搭一段', !$ret([['起', '甲', 'TRA'], ['甲', '丙', 'TRA']]) && !$ret([['起', '甲', 'TRA'], ['乙', '丙', 'TRTC'], [5, 6, 0]]) && !$ret([[1, 2, 0]]));
+
 $db = appBusDb();
 
 /* 公車路網檔：站序、停靠站和資料庫一樣 */

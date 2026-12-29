@@ -613,6 +613,20 @@ $http = function ($query, $case = 'params') {
     $d = json_decode(implode("\n", $out), true);
     return [$status, $d['errorCode'] ?? null, $d['errorVars']['param'] ?? null, $d['data'] ?? null];
 };
+/* 說了縣市（*_scope）：那裡找得到時，另一端生活圈裡只是有這幾個字的不搶（桃園的「八德」到景美） */
+$eight = function (array $stops, array $chance) {
+    $e = ['stations' => [], 'bus' => true, 'until' => null, 'failed' => new ArrayObject(), 'nearest' => function () { return []; }, 'stops' => function () use ($stops) {
+        return array_map(function ($x) { return ['StationName' => ['Zh_tw' => $x[0], 'En' => ''], 'City' => $x[1], 'Position' => ['Lat' => $x[2], 'Lon' => $x[3]], 'Size' => $x[4]]; }, $stops);
+    }];
+    $to = ['pos' => [24.9929, 121.5410], 'name' => ['Zh_tw' => '景美'], 'city' => 'TPE', 'region' => 'taipei', 'size' => 0, 'station' => null, 'exact' => true];
+    return appPlaceFind(['word' => '八德', 'chance' => $chance, 'rail' => true, 'bus' => true], ['at' => $to], $e)[0]['city'];
+};
+$songshan = [['松山車站(八德)', 'TPE', 25.050, 121.577, 6], ['八德路四段', 'TPE', 25.0489, 121.572, 8], ['八德松信路口', 'TPE', 25.0497, 121.5735, 6], ['八德饒河街口', 'TPE', 25.0502, 121.576, 6]];
+$bade = [['八德區公所', 'TAO', 24.9287, 121.2846, 4], ['八德國中', 'TAO', 24.931, 121.287, 4]];
+same('同名：說了縣市、那裡只有含這幾個字的', [$eight(array_merge($songshan, $bade), ['TAO' => 1.0]), $eight(array_merge($songshan, $bade), ['TAO' => 0.8, 'TPE' => 0.1])], ['TAO', 'TAO']);
+same('同名：沒說縣市、或說的縣市沒有這個名稱時，還是另一端的生活圈優先', [$eight(array_merge($songshan, $bade), []), $eight(array_merge($songshan, $bade), ['TNN' => 1.0])], ['TPE', 'TPE']);
+same('同名：名稱相同的不受影響', $eight([['八德', 'TPE', 25.0489, 121.572, 8], $bade[0]], ['TAO' => 1.0]), 'TPE');
+
 $ends = 'from_lat=25&from_lon=121.5&to_place=' . urlencode('佛光山');
 foreach ([
     '正確的' => ['', [200, null, null]], '時刻 now、first、last' => ['&time=last&date=2026-12-25&by=arr&only=hsr&prefer=cheapest&max_transfers=0', [200, null, null]],

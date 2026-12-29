@@ -390,6 +390,12 @@
             "default": 1,
             "desc": "app_trip/trips 鐵路、公車一起找路由時：找到的路線那時候都沒車（要等超過 1 小時），把它們排除再找別的路由，最多再找幾次"
         },
+        "APP_NET_SPARE": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 30,
+            "desc": "app_trip/trips 鐵路、公車一起找路由時：挑出來只有一種搭法時，再補一種在別的地方換車的，最多比它慢幾分鐘（公車的時刻是推估的，留一個備案）。0＝不補"
+        },
         "APP_NET_WALK_BUS": {
             "group": "方案查詢",
             "level": "public",
@@ -623,6 +629,12 @@
             "level": "public",
             "default": 10,
             "desc": "找同名的地點（旅程只打字的起訖、地標、AI 助理）：同上，剛好就在那個縣市時再加幾分"
+        },
+        "APP_PLACE_CHANCE_SURE": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 50,
+            "desc": "找同名的地點（旅程只打字的起訖、地標、AI 助理）：呼叫端說的縣市（*_scope）可能性有百分之幾以上，而且那裡找得到時，別的縣市（可能性低於 APP_PLACE_ELSEWHERE_PERCENT）只是有這幾個字的，不加兩端在同一個生活圈的分"
         },
         "APP_PLACE_LOOSE": {
             "group": "方案查詢",
