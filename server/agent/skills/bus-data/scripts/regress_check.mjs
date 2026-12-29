@@ -443,7 +443,9 @@ async function checkOd() {
   };
   const onRoute = async (leg, end) => {
     const s = await stopDetail(leg[end].StopUID);
-    const r = s?.Routes?.find((x) => x.SubRouteUID === leg.SubRouteUID && x.Direction === leg.Direction && x.Variant === leg.Variant
+    // 坐過底站、接著開回程的（Through），下車站在另一個方向
+    const dir = end === 'To' && leg.Through ? leg.Through.Direction : leg.Direction;
+    const r = s?.Routes?.find((x) => x.SubRouteUID === leg.SubRouteUID && x.Direction === dir && x.Variant === leg.Variant
       && x.StopSequence === leg[end].StopSequence);
     return r || null;
   };
@@ -469,10 +471,11 @@ async function checkOd() {
         // 上下車站都在這個子路線（方向、變體）上、站序先後對、上車站不是只下車、下車站不是只上車
         const f = await onRoute(l, 'From');
         const t = await onRoute(l, 'To');
-        ok(f && t && l.From.StopSequence < l.To.StopSequence, `${name}：${l.RouteName.Zh_tw} ${l.From.StopUID}→${l.To.StopUID} 不在同一子路線或順序錯`);
+        ok(f && t && (l.Through ? l.Through.Direction === 1 - l.Direction : l.From.StopSequence < l.To.StopSequence), `${name}：${l.RouteName.Zh_tw} ${l.From.StopUID}→${l.To.StopUID} 不在同一子路線或順序錯`);
         ok(!f || f.BoardLimit !== -1, `${name}：${l.RouteName.Zh_tw} 在只下車的站上車`);
         ok(!t || t.BoardLimit !== 1, `${name}：${l.RouteName.Zh_tw} 在只上車的站下車`);
         // 票價＝public_bus_fare/pair（取 0 以上的最低價）
+        if (l.Through) continue;   // pair 只查得到同一個方向的
         const seg = j.Fare.Segments[l.FareSegment];
         const p = await call(base, 'public_bus_fare/pair', { subroute: l.SubRouteUID, direction: l.Direction, from: l.From.StopUID, to: l.To.StopUID });
         const prices = p.__error || p.Price === null ? [] : [].concat(p.Price).filter((x) => x >= 0);

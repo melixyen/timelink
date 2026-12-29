@@ -493,11 +493,11 @@ function onLocked(code, name) {
                 </button>
               </div>
             </template>
-            <BusRouteStops v-if="inRoute" v-model:dir="busDir" :route="busRoute" :side="end.side" :marks="busMarks" @choose="chooseStop" @back="busRoute = null" />
+            <BusRouteStops v-if="inRoute" v-model:dir="busDir" :route="busRoute" :marks="busMarks" @choose="chooseStop" @back="busRoute = null" />
             <BusRouteList v-else :keyword="routeWord" :current="busRoute?.RouteUID" :passes="passes" @choose="chooseRoute" />
           </section>
           <section v-if="wide" class="spk__net spk__stops" :aria-label="t('bus.stopList')">
-            <BusRouteStops v-if="busRoute" v-model:dir="busDir" both :route="busRoute" :side="end.side" :marks="busMarks" @choose="chooseStop" />
+            <BusRouteStops v-if="busRoute" v-model:dir="busDir" both :route="busRoute" :marks="busMarks" @choose="chooseStop" />
           </section>
         </template>
 

@@ -1,6 +1,7 @@
 <script setup>
 /**
- * 選站視窗（StationPicker）裡一條公車路線的站牌，點一站就選好。車在這一站只能上車或只能下車時，不能當終點或起點的站變淡、點不了。
+ * 選站視窗（StationPicker）裡一條公車路線的站牌，點一站就選好。每一站都可以選，不分起點、終點：
+ *   選的是地點，會找所有經過的公車；這個方向的最後一站可能是循環線，或有別條路線可以上車
  *   手機、平板一次看一個方向，上面切換；電腦（both）兩個方向並排。同方向有好幾組站序（子路線）時多一排
  * 畫出來是幾個並排的元素，放進直向的 flex 容器用：站牌清單（.option-list）吃滿剩下的高度、自己捲動
  */
@@ -9,14 +10,11 @@ import { useI18n } from 'vue-i18n'
 import { useBusSaved } from '@/composables/useBusSaved'
 import { busAltName, busName, useBusStore } from '@/stores/bus'
 import { apiErrorText } from '@/utils/apiError'
-import { canAlight, canBoard } from '@/utils/busBoardPick'
 import { routeDirs, subKey, subLabel } from '@/utils/busDirs'
 
 const props = defineProps({
   /** { RouteUID, RouteName, Scope } */
   route: { type: Object, required: true },
-  /** 選的是起點（from）還是終點（to） */
-  side: { type: String, default: 'from' },
   /** 標示出來的站牌（StopUID） */
   current: { type: String, default: '' },
   /** 選定的公車站位 { keys: ['TPE|1234', …], stop: StopUID }：屬於它的站牌都標出來（起訖選擇器的選取狀態） */
@@ -67,8 +65,7 @@ const at = computed(() => dirs.value.find((g) => g.dir === dir.value) || dirs.va
 const cols = computed(() =>
   (props.both ? dirs.value : dirs.value.filter((g) => g === at.value)).map((g) => {
     const sub = subOf(g)
-    const can = props.side === 'to' ? canAlight : canBoard
-    return { ...g, sub, stops: sub.Stops.map((stop, index) => ({ index, stop, ok: can(sub.Stops, index) })) }
+    return { ...g, sub }
   }),
 )
 const toward = (s) => t('bus.toward', { name: busName(s.Stops[s.Stops.length - 1]?.StopName) })
@@ -108,13 +105,13 @@ watch(() => [detail.value, at.value?.dir, subs.value, props.both], settle, { imm
           <button v-for="s in g.list" :key="subKey(s)" type="button" role="radio" :aria-checked="s === g.sub ? 'true' : 'false'" :class="{ 'is-on': s === g.sub }" @click="subs = { ...subs, [g.dir]: subKey(s) }">{{ labelOf(s, g) }}</button>
         </div>
         <div ref="lists" class="option-list">
-          <button v-for="x in g.stops" :key="x.index" type="button" class="option" :class="{ active: isOn(x.stop) }" :aria-current="isOn(x.stop) ? 'true' : undefined" :disabled="!x.ok" @click="emit('choose', x.stop, g.dir)">
-            <span class="seq">{{ x.index + 1 }}</span>
+          <button v-for="(stop, i) in g.sub.Stops" :key="i" type="button" class="option" :class="{ active: isOn(stop) }" :aria-current="isOn(stop) ? 'true' : undefined" @click="emit('choose', stop, g.dir)">
+            <span class="seq">{{ i + 1 }}</span>
             <span class="brs__name">
-              <span class="name">{{ busName(x.stop.StopName) || x.stop.StopUID }}</span>
-              <span v-if="busAltName(x.stop.StopName)" class="en">{{ busAltName(x.stop.StopName) }}</span>
+              <span class="name">{{ busName(stop.StopName) || stop.StopUID }}</span>
+              <span v-if="busAltName(stop.StopName)" class="en">{{ busAltName(stop.StopName) }}</span>
             </span>
-            <span v-if="x.stop.City && x.stop.City !== route.Scope" class="brs__city">{{ bus.scopeLabel(x.stop.City) }}</span>
+            <span v-if="stop.City && stop.City !== route.Scope" class="brs__city">{{ bus.scopeLabel(stop.City) }}</span>
           </button>
         </div>
       </section>
@@ -192,11 +189,6 @@ watch(() => [detail.value, at.value?.dir, subs.value, props.both], settle, { imm
   flex-wrap: nowrap;
   align-items: center;
   min-height: 40px;
-}
-.option:disabled {
-  opacity: 0.4;
-  background: none;
-  cursor: default;
 }
 .brs__name {
   flex: 1;

@@ -51,6 +51,18 @@ php server/agent/skills/data-pipeline/scripts/pipeline.php mirror --transport=al
 
 查詢測試可以不經網頁伺服器，直接在命令列載入 `server/libs/` 呼叫函式（例如 `appCoreRoutes`、`appTripJourneys`）。
 
+## 查詢途中會建檔的，一律用同一套流程
+
+離線資料庫、轉乘群組、公車路網檔、整理好的小檔，都可能在查詢途中才建（第一次用到、來源變了）。這種地方一律用
+`server/libs/rebuild.php` 的 `rebuildOnce()`（只存一份整理結果的小檔用 `rebuildCache()`），**不要自己寫鎖、不要直接寫檔**：
+
+- 同時只有一個人建。後面的人看到有人在建就不再建：舊的完整滿足這次要查的就先用舊的，不行才等，最多 `REBUILD_WAIT_SECONDS` 秒，超過回 503（50325）
+- 舊的能不能先用由各處判斷（`old`）。判斷不了、或舊的和別的資料對不起來時，不給 `old`，一律等
+- 更新資料的一方（後臺同步、手動重建、`mirror --build`）要的是新的：不用舊的，排隊等到輪到自己
+- 新增或改到這種地方後，跑 `php server/agent/skills/data-pipeline/scripts/rebuild_test.php`；它也會檢查有沒有別處自己寫鎖或直接寫檔
+
+目前有哪些、各自怎麼判斷：[server/agent/skills/data-pipeline/SKILL.md](server/agent/skills/data-pipeline/SKILL.md)「查詢途中的重建」
+
 ## 要改次數限制、上限、逾時這類數值
 
 所有可調的數值都在 `server/libs/config.json`（每項有分組、說明與預設值）；某一站要用不同的值時寫在該站的 `custom/libs/config.json` 或後臺「設定管理」，不改程式。

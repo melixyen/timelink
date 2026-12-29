@@ -131,11 +131,30 @@ TDX_BASE=https://<本站> TDX_PAT=<後臺 PAT> php /<網站根目錄>/agent/skil
 groups 階段的摘要 `stages.groups.changedFiles` 列出這次有變動的產生檔（主機的 `custom/libs/txapi/transfer/data/`：群組、連結紀錄、里程）。
 產生檔不進版控、佈署不會覆蓋；每次改寫前舊版留在 `history/`，轉車出問題用 `/txapi/admin_transfer/restore` 換回（`func=history` 看清單）。
 
+## 查詢途中的重建
+
+流程與鎖在 `libs/rebuild.php`（`rebuildOnce`），規則見 [AGENTS.md](../../../../AGENTS.md)「查詢途中會建檔的，一律用同一套流程」。
+別人正在建的時候，後面的查詢怎麼做：
+
+| 建什麼 | 什麼時候要建 | 別人正在建時 |
+| --- | --- | --- |
+| 鐵路資料庫 `rail.sqlite` | 沒有、來源檔變了、結構版本變了 | 只是來源檔變了：先用舊的。沒有、結構不同、缺表：等 |
+| 公車資料庫 `bus.sqlite` | 同上 | 同上 |
+| 轉乘群組、里程 | 人工設定、來源檔或程式變了 | 有舊的就先用；鐵路資料庫正在重建時也先用舊的，等新的資料庫好了再產生 |
+| 公車路網檔 `app_bus_net.bin` | 沒有、和現在的公車資料庫對不上、要查的公車不在裡面 | 一律等（約 3 秒）：舊的路網和新的資料庫對不起來 |
+| 平均班距、行駛分鐘表、車站座標、整列車 | 沒有、來源變了 | 一律等（不到 1 秒）；等太久或寫不進去就自己算這一次的 |
+
+- 鎖用 flock：建到一半當掉、逾時被中斷，系統會自動放開，下一個人接手
+- 一律先寫暫存檔、寫完整了再換名，正在讀的人不會讀到一半的
+- 每種查詢各自一份的結果快取（`app_routes/`、轉打 TDX 的快取）不用這個流程：重算只影響那一個查詢
+- 測試：`php server/agent/skills/data-pipeline/scripts/rebuild_test.php`
+
 ## 腳本一覽（都是 PHP 命令列）
 
 | 腳本 | 用途 |
 | --- | --- |
 | `data-pipeline/scripts/pipeline.php` | 本流程：download、groups、mirror，可分可串 |
+| `data-pipeline/scripts/rebuild_test.php` | 測試查詢途中重建的共同流程（同時多人只建一次、先用舊的、等太久、當掉後接手），並檢查沒有別處自己寫鎖 |
 | `data-pipeline/scripts/client.php` | 共用的網站 HTTP 用戶端（`TdxSite`），其他腳本 require 它 |
 | `rail-transfer/scripts/build_hanzi.php` | 車站搜尋的漢字字典（`libs/txapi/transfer/data/hanzi_pinyin.json`），由 Unicode Unihan 產生；很少需要重跑（func=stations 回應有 `missingChars` 時） |
 | `metro-travel-time/scripts/s2s_to_offsets.php` | 獨立重算 TDX S2STravelTime 的儲存型態與路線站距表，交叉比對 API |

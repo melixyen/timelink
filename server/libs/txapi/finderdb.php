@@ -520,37 +520,36 @@ function finderDbUsable(array $status)
     if (!$status['exists'] || (!$status['pinned'] && !finderDbSyncing())) {
         return false;
     }
-    foreach ($status['stale'] as $reason) {
-        if (strncmp($reason, 'source changed', 14) !== 0) {
-            return false;
-        }
-    }
-    return true;
+    return rebuildOldOk($status);
 }
 
 /**
  * 確保 $tables 是最新：過期就整份重建（資料不完整時丟 FinderDbIncomplete）。
  * 已換回上一版（rollback）或下載同步進行中時，不因來源檔有變而重建（見 finderDbUsable）：
  * 同步完成時（sync 的 done、mirror --build）先刪標記再呼叫這裡，就會用完整的新資料重建一次。
- * 回傳 ['rebuilt' => bool, 'report' => 重建報告|null, 'pinned' => 換回紀錄|null, 'deferred' => 因同步進行中而延後重建]
+ * 別人正在重建時（rebuildOnce）：現有的只是來源檔有變就先用，不行就等。$wait＝true（更新資料的一方：同步完成、mirror --build、
+ * 產生轉乘群組）一定要最新的，不先用舊的、排隊等。
+ * 回傳 ['rebuilt' => bool, 'report' => 重建報告|null, 'pinned' => 換回紀錄|null, 'deferred' => 先用現有的，延後重建]
  */
-function finderDbEnsure(array $tables = null)
+function finderDbEnsure(array $tables = null, $wait = false)
 {
     $kept = function (array $st) {
         return ['rebuilt' => false, 'report' => null, 'pinned' => $st['pinned'], 'deferred' => !$st['fresh'] && !$st['pinned']];
     };
-    $st = finderDbStatus($tables);
-    if (finderDbUsable($st)) {
-        return $kept($st);
-    }
-    return SqliteDao::lock(FINDERDB_NAME, function () use ($tables, $kept) {
-        // 等鎖期間可能已由其他請求重建完成
-        $st = finderDbStatus($tables);
-        if (finderDbUsable($st)) {
-            return $kept($st);
-        }
-        return ['rebuilt' => true, 'report' => finderDbBuild(), 'pinned' => null, 'deferred' => false];
-    });
+    return rebuildOnce(FINDERDB_NAME, SqliteDao::lockFile(FINDERDB_NAME), [
+        'ready' => function () use ($tables, $kept) {
+            $st = finderDbStatus($tables);
+            return finderDbUsable($st) ? $kept($st) : null;
+        },
+        'build' => function () {
+            return ['rebuilt' => true, 'report' => finderDbBuild(), 'pinned' => null, 'deferred' => false];
+        },
+        'old' => $wait ? null : function () use ($tables, $kept) {
+            $st = finderDbStatus($tables);
+            return rebuildOldOk($st) ? $kept($st) : null;
+        },
+        'wait' => $wait ? INF : null,
+    ]);
 }
 
 /**
@@ -2226,7 +2225,8 @@ function actionAdminDownloadToSqlite()
         } catch (Throwable $e) {
             sendJson(409, ['ok' => false] + $base + ['error' => $e->getMessage()]);
         }
-        sendJson(200, ['ok' => true] + $base + ['rolled_back' => $pin, 'status' => $status(),
+        $net = $t === 'bus' && function_exists('appBusNetRefresh') ? ['bus_net' => appBusNetRefresh()] : [];
+        sendJson(200, ['ok' => true] + $base + ['rolled_back' => $pin] + $net + ['status' => $status(),
                        'next' => '現用的是上一版；來源檔有變也不會自動重建，修好資料後呼叫 /txapi/admin_download_to_sqlite/build?transport=' . $t
                                  . ' 換上新版（再 rollback 一次可換回剛才那一版）'
                                  . ($t === 'rail' ? '。轉乘群組、連結與里程不跟著換回（歷史版本見 /txapi/admin_transfer/history）' : '')]);
@@ -2239,6 +2239,9 @@ function actionAdminDownloadToSqlite()
             $reports[$t] = SqliteDao::lock(transportDbName($t), function () use ($t) {
                 return transportDbCall($t, 'build', $t === 'bus' && !empty($_GET['skip_diff']) ? [['skip_diff' => true]] : []);
             });
+            if ($t === 'bus' && function_exists('appBusNetRefresh')) {
+                $reports[$t]['bus_net'] = appBusNetRefresh();   // 旅程用的公車路網檔
+            }
         } catch (Throwable $e) {
             $errors[$t] = ['error' => $e->getMessage()] + (isset($e->missing) ? ['missing' => $e->missing,
                           'hint' => 'Run /txapi/admin_download/sync?service=tdx&transport=' . $t . ' until done, then retry'] : [])

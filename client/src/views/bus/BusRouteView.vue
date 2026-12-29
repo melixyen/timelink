@@ -19,7 +19,7 @@
  * - 班表的「起站發車｜本站」：帶 hl 且這個方向算得出那站的時刻才出現（網址 tta=1＝本站，預設起站發車）
  * - 選上車站（選用的附加功能，查法仍以輸入路線編號為主）：站牌清單上方一個小按鈕，打開面板用目前位置找這個方向最近的站
  *   （超過 1 公里會註明距離）或輸入站名篩選；選好寫進網址 hl（replace，同時固定 d、sub、v），票價與「本站」時刻就會出現。
- *   hl 在這組站序上時改顯示「上車：站名 ✕」，✕ 拿掉 hl（和 tta）。終點站、只下車的站不能選。點清單裡的站照舊進站牌頁
+ *   hl 在這組站序上時改顯示「上車：站名 ✕」，✕ 拿掉 hl（和 tta）。每一站都可以選；選了最後一站或只下車的站時沒有票價可以標。點清單裡的站照舊進站牌頁
  * - to：從起訖查詢點進來時的下車站：標「下車」，上車（hl）到下車之間的站加底色
  * - 收藏與最近看過（composables/useBusSaved.js，存在這台裝置）：標題列右邊星號切換收藏；載入成功、每次回到這頁時記入最近看過。
  *   路線找不到（資料更新後消失）且收藏或最近看過有它時，在「找不到」訊息旁提供移除
@@ -36,7 +36,7 @@ import BusTimetableSheet from '@/components/bus/BusTimetableSheet.vue'
 import BusTripSheet from '@/components/bus/BusTripSheet.vue'
 import { zoneMarks } from '@/utils/busFareZones'
 import { routeDirs, subKey, subLabel } from '@/utils/busDirs'
-import { canBoard, distanceParts, filterStops, nearestStops } from '@/utils/busBoardPick'
+import { distanceParts, filterStops, nearestStops } from '@/utils/busBoardPick'
 import { addDays, atStopTable, dayTable, hasStopTimesAt, isDate, taipeiMinute, taipeiToday, tripKey } from '@/utils/busTimetable'
 import { hasMap } from '@/maps'
 import { closeMapQuery } from '@/utils/busMapRoute'
@@ -219,7 +219,7 @@ const stops = computed(() => cur.value?.Stops || [])
 const fareIdx = computed(() => (hl.value ? stops.value.findIndex((s) => s.StopUID === hl.value) : -1))
 const fareParams = computed(() => {
   if (!cur.value || fareIdx.value < 0 || fareIdx.value >= stops.value.length - 1) return null
-  if (stops.value[fareIdx.value].BoardLimit === -1) return null // 只可下車的站不能當上車站
+  if (stops.value[fareIdx.value].BoardLimit === -1) return null // 只可下車的站算不出票價
   return {
     subroute: cur.value.SubRouteUID,
     direction: cur.value.Direction,
@@ -324,7 +324,7 @@ function locateBoard() {
 }
 function chooseBoard(i) {
   const s = stops.value[i]
-  if (!s || !cur.value || !canBoard(stops.value, i)) return
+  if (!s || !cur.value) return
   const query = { ...q.value, d: String(cur.value.Direction), sub: cur.value.SubRouteUID, v: String(cur.value.Variant), hl: s.StopUID }
   delete query.trip
   boardOpen.value = false
@@ -935,14 +935,11 @@ const qrTitle = computed(() => `${routeName.value}${curDir.value ? ' ' + t('bus.
                 type="button"
                 class="bus-bp__row"
                 :class="{ 'is-on': x.stop.StopUID === hl }"
-                :disabled="!x.ok"
                 @click="chooseBoard(x.index)"
               >
                 <span class="bus-bp__no">{{ x.index + 1 }}</span>
                 <span class="bus-bp__name">{{ busName(x.stop.StopName) || x.stop.StopUID }}</span>
-                <span v-if="!x.ok" class="bus-bp__why">
-                  {{ x.index === stops.length - 1 ? t('bus.board.last') : t('bus.alightOnly') }}
-                </span>
+                <span v-if="boardingText(x.stop.BoardLimit)" class="bus-bp__why">{{ boardingText(x.stop.BoardLimit) }}</span>
               </button>
             </li>
           </ul>

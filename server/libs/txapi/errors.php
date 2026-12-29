@@ -69,6 +69,8 @@ const APP_ERRORS = [
               'msg' => '後臺需要 APP_SECRET_KEY，但無法寫入 custom/libs/config.json；請手動加上這一項後再試'],
     50320 => ['http' => 503, 'name' => 'APP_DATA_UNAVAILABLE',
               'msg' => '離線資料還沒準備好：{detail}'],
+    50325 => ['http' => 503, 'name' => 'DATA_REBUILDING',
+              'msg' => '資料正在更新，請 {retry} 秒後再試'],
     50321 => ['http' => 503, 'name' => 'TRANSPORT_NOT_OPEN',
               'msg' => '{title}的查詢服務還沒開放'],
     50323 => ['http' => 503, 'name' => 'PLAN_FAILED',
@@ -88,6 +90,17 @@ function appError($code, array $vars = [], array $extra = [])
     $vars = array_filter($vars, 'is_scalar');
     sendJson($e['http'], ['ok' => false, 'errorCode' => $code, 'errorName' => $e['name'], 'errorMsg' => $msg, 'error' => $msg]
         + ($vars ? ['errorVars' => $vars] : []) + $extra);
+}
+
+/** 別人正在重建資料、等太久了（RebuildBusy，由入口 actionRun 接住）：回 503（50325）與 Retry-After */
+function appErrorRebuilding()
+{
+    $retry = max(1, (int) REBUILD_RETRY_SECONDS);
+    if (!empty(appContext()['action'])) {
+        appHeaders(false);   // 客端 API 的標頭（不快取）
+    }
+    header('Retry-After: ' . $retry);
+    appError(50325, ['retry' => $retry]);
 }
 
 /** /txapi/errors：錯誤代碼表 */

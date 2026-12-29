@@ -143,6 +143,21 @@ test('公車：路線唯一直接開、同名多縣市給選項、沒開放時�
   assert.equal((await planStep(step('bus_route', { name: '284' }), env({ hasBus: false }))).error.key, 'busClosed')
 })
 
+test('bus_route 帶上車站：循環線的最後一站也標得到；兩個方向都有時用後面還有站的那一個', async () => {
+  const stop = (id, name) => ({ StopUID: id, StopName: { Zh_tw: name }, BoardLimit: 0 })
+  const loop = env({
+    busRoutes: async () => [{ RouteUID: 'NWT1', Scope: 'NWT', RouteName: { Zh_tw: '823' }, Match: 'exact' }],
+    busRoute: async () => ({ SubRoutes: [
+      { Stops: [stop('A', '舊莊站'), stop('B', '水碓'), stop('C', '新昌市民活動中心')] },
+      { Stops: [stop('D', '汐止火車站'), stop('E', '水碓'), stop('F', '舊莊站')] },
+    ] }),
+  })
+  const hl = async (board) => planHref((await planStep(step('bus_route', { name: '823', board }), loop)).effects)
+  assert.equal(await hl('新昌市民活動中心'), '/bus/route/NWT1?hl=C')
+  assert.equal(await hl('舊莊站'), '/bus/route/NWT1?hl=A')
+  assert.equal(await hl('沒有這一站'), '/bus/route/NWT1')
+})
+
 test('找站牌：可能性高的縣市先列；幾乎確定又只有一個才直接開', async () => {
   const first = []
   const e = env({ busStops: async (q, c) => (first.push(c), q === '龍山寺' ? [group('1', '龍山寺'), group('2', '龍山寺', 24, 120, 'CHA')] : []) })

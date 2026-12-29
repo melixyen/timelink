@@ -32,6 +32,8 @@
  * 錯誤一律丟出 SqliteDaoException（包住 PDOException），呼叫端自行決定回應。
  */
 
+require_once __DIR__ . '/rebuild.php';   // 重建的共同流程與鎖
+
 require_once __DIR__ . '/env_path.php';
 define('SQLITE_DIR', appEnvPath('sqlite'));   // 資料根目錄的 sqlite/（預設＝網站根目錄，見 libs/env_path.php）
 // SQLITE_BUSY_TIMEOUT_MS（其他連線寫入時等待的上限）：設定項目（libs/config.json）
@@ -313,25 +315,21 @@ class SqliteDao
         }
     }
 
-    /**
-     * 以 sqlite/<名稱>.lock 做互斥鎖執行 $fn（例如重建時避免多個請求同時重建）。
-     * 會等到取得鎖為止；回傳 $fn 的回傳值，例外照常丟出，鎖一定會釋放。
-     */
-    public static function lock($name, callable $fn)
+    /** 重建用的鎖檔 sqlite/<名稱>.lock */
+    public static function lockFile($name)
     {
         self::fileOf($name);   // 驗證名稱
         self::ensureDir();
-        $fp = @fopen(SQLITE_DIR . '/' . $name . '.lock', 'c');
-        if (!$fp) {
-            throw new SqliteDaoException('Cannot open lock file for ' . $name);
-        }
-        try {
-            flock($fp, LOCK_EX);
-            return $fn();
-        } finally {
-            flock($fp, LOCK_UN);
-            fclose($fp);
-        }
+        return SQLITE_DIR . '/' . $name . '.lock';
+    }
+
+    /**
+     * 後臺主動重建、換回上一版用：拿著 sqlite/<名稱>.lock 執行 $fn，排隊等到輪到自己（查詢途中的重建用 rebuildOnce，同一把鎖）。
+     * 回傳 $fn 的回傳值，例外照常丟出，鎖一定會釋放。
+     */
+    public static function lock($name, callable $fn)
+    {
+        return rebuildLock(self::lockFile($name), INF, $fn)[1];
     }
 
     // ------------------------------------------------------------

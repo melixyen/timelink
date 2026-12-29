@@ -89,7 +89,9 @@ same('換到對面的站牌補 walk', $j3['route'], 'STOP-p.CITY-9.STOP-q.walk.S
 
 /* 標籤與挑選 */
 $k = function ($route, $dep, $arr, $x = 0, $fare = null, array $o = []) {
-    return $o + ['Kind' => 'bus', 'route' => $route, 'DepartureMinute' => $dep, 'ArrivalMinute' => $arr, 'TravelMinutes' => $arr - $dep, 'TransferCount' => $x, 'Fare' => ['Total' => $fare], 'Tags' => [], 'Legs' => []];
+    $o += ['Kind' => 'bus'];
+    $legs = array_map(function ($m) { return ['Type' => 'ride', 'Mode' => $m]; }, ['bus' => ['bus'], 'rail' => ['rail'], 'mixed' => ['bus', 'rail']][$o['Kind']]);
+    return $o + ['route' => $route, 'DepartureMinute' => $dep, 'ArrivalMinute' => $arr, 'TravelMinutes' => $arr - $dep, 'TransferCount' => $x, 'Fare' => ['Total' => $fare], 'Tags' => [], 'Legs' => $legs];
 };
 $q = ['by' => 'dep', 'sort' => 'arrival', 'rail' => false, 'bus' => true];
 $names = function ($list) { return array_column($list, 'route'); };
@@ -99,7 +101,7 @@ same('重新標籤，鐵路自己的照留', $r[0]['Tags'], ['Fastest', 'Shortes
 same('最便宜', $r[1]['Tags'], ['Cheapest']);
 same('慢太多、轉乘沒有比較少的不列', $names(appTripsRank([$k('a', 600, 660, 1), $k('slow', 600, 800, 1), $k('less', 600, 800, 0)], $q, false)), ['a', 'less']);
 same('等太久的不列，查一段時間時照列', [$names(appTripsRank([$k('a', 600, 660), $k('late', 900, 960)], $q, false)), $names(appTripsRank([$k('a', 600, 660), $k('late', 900, 960)], $q, true))], [['a'], ['a', 'late']]);
-$ride = ['Kind' => 'mixed', 'Legs' => [['Far' => true]]];
+$ride = ['Kind' => 'mixed', 'Legs' => [['Type' => 'walk', 'Far' => true]]];
 same('有別的走法時不列要自己開車的', [$names(appTripsRank([$k('a', 600, 700), $k('far', 600, 640, 0, null, $ride)], $q, false)), $names(appTripsRank([$k('far', 600, 640, 0, null, $ride)], $q, false))], [['a'], ['far']]);
 same('以抵達為準時最快是最晚出發', appTripsRank([$k('a', 600, 660), $k('b', 620, 690)], ['by' => 'arr', 'sort' => 'late', 'rail' => false, 'bus' => true], true)[0]['route'], 'b');
 $r = appTripsRank([$k('a', 600, 660, 0, null, ['Limited' => true]), $k('b', 610, 690)], $q, false);
@@ -120,7 +122,7 @@ same('一天只有幾小時有車的，有別的就不選它', $names(appTripsRa
 same('反過來也一樣：接駁的鐵路慢很多也留一種', $names(appTripsRank([$k('bus', 600, 620), $k('m1', 600, 900, 2, null, ['Kind' => 'mixed']), $k('m2', 600, 800, 1, null, ['Kind' => 'mixed'])], $two, false)), ['bus', 'm2']);
 same('以抵達為準：留最晚出發的', $names(appTripsRank([$k('train', 592, 600, 0, 20, ['Kind' => 'rail']), $k('early', 500, 590, 1, 30), $k('late', 530, 600, 1, 30)], ['by' => 'arr', 'sort' => 'late'] + $two, false)), ['train', 'late']);
 same('查一段時間：留最快的那種搭法的每一班', $names(appTripsRank([$train, $k('x', 600, 900, 1), $k('y', 620, 880, 1), $k('y', 680, 940, 1)], $two, true)), ['train', 'y', 'y']);
-same('要自己開車的還是不列', $names(appTripsRank([$train, $k('far', 600, 700, 0, null, ['Legs' => [['Far' => true]]])], $two, false)), ['train']);
+same('要自己開車的還是不列', $names(appTripsRank([$train, $k('far', 600, 700, 0, null, ['Legs' => [['Type' => 'walk', 'Far' => true]]])], $two, false)), ['train']);
 
 /* 同一條路線直達的幾條子路線算一種搭法 */
 $hit = function ($a, $b) { return ['DepartureMinute' => $a, 'ArrivalMinute' => $b]; };
@@ -131,8 +133,13 @@ same('查一個時刻：合成一種，留最早到的；要轉乘的各算各�
 same('以抵達為準：留最晚出發的', appTripsBusWays($ways, true, false)[0]['hits'], [$hit(700, 900)]);
 same('查一段時間：每一班依時間排在一起', array_column(appTripsBusWays($ways, false, true)[0]['hits'], 'DepartureMinute'), [620, 650, 700]);
 $sub = function ($route, $sub, $service, $x = 0) { return ['Transfers' => $x, 'Legs' => [['Type' => 'walk'], ['Type' => 'ride', 'RouteUID' => $route, 'SubRouteUID' => $sub, 'Service' => $service]]]; };
-$r = appTripsBusKnown([$sub('R1', 'a', null), $sub('R1', 'b', ['FirstTime' => '06:00']), $sub('R2', 'c', null), $sub('R1', 'd', null, 1)]);
-same('同一條路線有班表的子路線時，不用沒有資料的', array_values(array_map(function ($j) { return $j['Legs'][1]['SubRouteUID']; }, $r)), ['b', 'c', 'd']);
+$known = function (array $runs = []) use ($sub) {
+    $r = appTripsBusKnown([$sub('R1', 'a', null), $sub('R1', 'b', ['FirstTime' => '06:00']), $sub('R2', 'c', null), $sub('R1', 'd', null, 1)],
+                          ['day' => new DateTimeImmutable('2026-12-29'), 'busRuns' => function ($l) use ($runs) { return $runs[$l['SubRouteUID']] ?? null; }]);
+    return array_values(array_map(function ($j) { return $j['Legs'][1]['SubRouteUID']; }, $r));
+};
+same('同一條路線有班表的子路線時，不用沒有資料的', $known(), ['b', 'c', 'd']);
+same('沒有營運時段、但從對向推算得出班次的照用', $known(['a' => [[600, 600]]]), ['a', 'b', 'c', 'd']);
 
 /* 首末班的說明 */
 $b = function ($m, $search, $by = 'dep') use ($k) { return appTripsBase([$k('a', $m, $m + 60)], ['search' => $search, 'by' => $by, 'week' => 1]); };
@@ -250,15 +257,41 @@ same('十公里內都沒有站牌：照原來的查', appTripsStop($end(null)), 
 $r = appTripsStop($end(700));
 same('改從最近的站牌查，走過去算一段', [$r[0]['lat'], $r[0]['r'], $r[1]['Legs'][0]['Meters'], $r[1]['Legs'][0]['Minutes'], isset($r[1]['Legs'][0]['Far'])], [25.01, (int) APP_PLAN_BUS_STOP, 700, appPlanMinutes(700), false]);
 same('走不到的標出來', !empty(appTripsStop($end(5000))[1]['Legs'][0]['Far']), true);
-$ride = ['Kind' => 'bus', 'Legs' => [['Far' => true]]];
+$ride = ['Kind' => 'bus', 'Legs' => [['Type' => 'walk', 'Far' => true]]];
 same('全程公車也一樣：有別的走法時不列要自己開車的', $names(appTripsRank([$k('a', 600, 700), $k('far', 600, 640, 0, null, $ride)], $q, false)), ['a']);
 same('台灣大學也找台大', in_array('台大', appPlaceNames('國立臺灣大學'), true), true);
 
 /* 公車的估計車程：國道客運上下車站中間隔一個生活圈以上才乘以比例 */
-$min = function ($type, $from, $to, $scope = 'THB') { return (int) round(appBusOdMinutes(['scope' => $scope, 'route_type' => $type], 60000, 0, ['city' => $from], ['city' => $to])); };
+$min = function ($type, $from, $to, $scope = 'THB') { return (int) round(appBusOdMinutes(['scope' => $scope, 'route_type' => $type], 60000, 0, 0, ['city' => $from], ['city' => $to])); };
 $fast = (int) round(100 * (int) APP_BUS_OD_FREEWAY_PERCENT / 100);
 same('台北到新竹以南、反方向都算', [$min(13, 'TPE', 'HSZ'), $min(13, 'NWT', 'KHH'), $min(13, 'KHH', 'NWT')], [$fast, $fast, $fast]);
 same('同一個或相鄰的生活圈、一般公路客運、市區公車照原來的', [$min(13, 'TPE', 'NWT'), $min(13, 'TPE', 'TAO'), $min(12, 'TPE', 'KHH'), $min(null, 'TPE', 'KHH'), $min(13, 'TPE', null), $min(null, 'TPE', 'HSZ', 'TPE')], [100, 100, 100, 100, 100, 240]);
+
+/* 市區公車站間很長的那一段開得比較快：只有那一段乘以比例，公路客運不變 */
+$drive = function ($scope, array $gaps) { return appBusOdDrive($scope, array_sum($gaps), array_sum(array_map('appBusOdLong', $gaps)), count($gaps)); };
+$m = (int) APP_BUS_OD_LONG_METERS;
+$p = (int) APP_BUS_OD_LONG_PERCENT / 100;
+same('不到長段的照原來的', round($drive('TPE', [$m - 1, 500]), 3), round(($m + 499) / APP_BUS_OD_SPEED_CITY + 2 * APP_BUS_OD_DWELL_MIN, 3));
+same('長段只有那一段乘以比例，停靠時間照算', round($drive('TPE', [500, $m, 500]), 3), round((1000 + $m * $p) / APP_BUS_OD_SPEED_CITY + 3 * APP_BUS_OD_DWELL_MIN, 3));
+same('公路客運不變', round($drive('THB', [$m * 2]), 3), round($m * 2 / APP_BUS_OD_SPEED_INTERCITY + APP_BUS_OD_DWELL_MIN, 3));
+
+/* 公車的班次推算：固定班表、班距、對向折返、都沒有資料 */
+$x = ['lag' => ['0|0' => [1 => 0, 2 => 10, 3 => 30], '1|0' => [1 => 0, 2 => 12]], 'offs' => ['A' => [1 => 0, 2 => 8, 3 => 25]], 'svc' => ['平日' => ['weekmask' => 62, 'special' => null], '週日' => ['weekmask' => 1, 'special' => null]], 'rows' => []];
+$fix = [0 => [0 => [['on' => '平日', 'dep' => [420, 360], 'offset' => null], ['on' => '平日', 'dep' => [480], 'offset' => 'A'], ['on' => '週日', 'dep' => [600], 'offset' => null]]]];
+$gap = function (array $list) { return [0 => [0 => array_map(function ($e) { return ['on' => '平日', 'every' => $e]; }, $list)]]; };
+$starts = function (array $rows, $dir = 0, $week = 2, $var = 0) use ($x) { $l = appBusRunStarts(['rows' => $rows] + $x, $dir, $var, $week, '2026-12-29'); return $l === null ? null : array_column($l, 0); };
+$turn = function (array $rows, $dir = 1) use ($x) { return appBusRunTurn(['rows' => $rows] + $x, $dir, 0, 2, '2026-12-29'); };
+same('固定班表：那天有開的，依時刻排', [$starts($fix), $starts($fix, 0, 0), $starts($fix, 0, 6)], [[360, 420, 480], [600], []]);
+same('這個變體沒有自己的班表：用同一條子路線的', $starts($fix, 0, 2, 1), [360, 420, 480]);
+same('班距：每隔平均班距一班，結尾是末班車', $starts($gap([[360, 420, 22.5]])), [360, 383, 405, 420]);
+same('班距：時段相連接著排、中斷重新起算', $starts($gap([[360, 380, 15], [380, 400, 10], [600, 610, 5]])), [360, 375, 390, 400, 600, 605, 610]);
+same('班距：時段重疊不重複排', $starts($gap([[360, 420, 20], [360, 440, 30]])), [360, 380, 400, 420, 440]);
+same('固定班表和班距都有：合在一起，同一分鐘只算一班', $starts([0 => [0 => array_merge($fix[0][0], $gap([[420, 440, 10]])[0][0])]]), [360, 420, 430, 440, 480]);
+same('只有對向有：開到底站（有站間時間的照它）再加折返的時間', array_column($turn($fix), 0), [360 + 30 + (int) APP_BUS_RUN_TURN_MINUTES, 420 + 30 + (int) APP_BUS_RUN_TURN_MINUTES, 480 + 25 + (int) APP_BUS_RUN_TURN_MINUTES]);
+same('對向照班距排的，折返後也是照班距排的', array_column($turn($gap([[360, 380, 20]])), 2), [true, true]);
+same('兩個方向都沒有、方向 2（沒有對向）：不推算', [$starts([]), $turn([]), $turn($fix, 2)], [null, null, null]);
+$exact = function (array $runs) { return appTripsExact(['Legs' => [['Type' => 'ride']]], [[360, 380]], false, ['day' => new DateTimeImmutable('2026-12-29'), 'busRuns' => function () use ($runs) { return $runs; }]); };
+same('查一段時間：班表的每一班都列，照班距排的、只有首末班的隔一段時間才列', [$exact([[360, 360]]), $exact([[360, 360, true]]), $exact([[300, 1300]])], [true, false, false]);
 
 echo $count - $fail, " 項通過、{$fail} 項失敗\n";
 exit($fail ? 1 : 0);

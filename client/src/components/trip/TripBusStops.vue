@@ -98,7 +98,7 @@ watch(scope, toBoard)
           <ol class="v3-stp" :style="{ '--rc': view.color }">
             <li
               v-for="(r, i) in shown"
-              :key="r.stop.StopSequence"
+              :key="i"
               :class="{ 'is-ride': r.inRide, 'is-out': !r.inRide, 'is-board': r.board, 'is-alight': r.alight, 'is-first': i === 0, 'is-last': i === shown.length - 1, 'rail-ride': r.inRide && !r.alight }"
             >
               <span class="v3-stp__mark" aria-hidden="true"><i class="r" /><i class="d" /></span>

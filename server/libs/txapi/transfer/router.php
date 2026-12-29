@@ -32,10 +32,11 @@ function transferRouterData(SqliteDao $db, $week)
     $d = ['trips' => [], 'stationTrips' => [], 'patterns' => [], 'stationPatterns' => [], 'depCache' => [], 'groupInfo' => [],
           'mask' => $mask, 'm' => transferNetworkModel($db), 'db' => $db];
 
+    // 列數很多，一筆一筆讀（run），不先把全部的列放進記憶體（all）
     // ---- 臺鐵、高鐵：每班車的停靠站（到站秒、離站秒）
     $hm = function ($t) { return (int) substr($t, 0, 2) * 60 + (int) substr($t, 3, 2); };
     $cur = null;
-    foreach ($db->all('SELECT t.train_key, t.system, s.station_uid, s.arr, s.dep, s.sort_min, s.arr_src
+    foreach ($db->run('SELECT t.train_key, t.system, s.station_uid, s.arr, s.dep, s.sort_min, s.arr_src
                        FROM train t JOIN train_stop s ON s.train_key = t.train_key
                        WHERE (t.weekmask & ?) != 0 ORDER BY t.train_key, s.seq', [$mask]) as $r) {
         if ($cur === null || $d['trips'][$cur]['key'] !== $r['train_key']) {
@@ -52,7 +53,7 @@ function transferRouterData(SqliteDao $db, $week)
     }
 
     // ---- 捷運、輕軌：營運路線（站序與到離站偏移秒）
-    foreach ($db->all('SELECT system, line_id, route_id, direction, train_type, station_uid, arr, dep, source FROM metro_travel
+    foreach ($db->run('SELECT system, line_id, route_id, direction, train_type, station_uid, arr, dep, source FROM metro_travel
                        ORDER BY system, line_id, route_id, direction, train_type, seq') as $r) {
         $k = $r['system'] . '|' . $r['line_id'] . '|' . $r['route_id'] . '|' . $r['direction'] . '|' . $r['train_type'];
         if (!isset($d['patterns'][$k])) {
@@ -66,7 +67,7 @@ function transferRouterData(SqliteDao $db, $week)
     }
     // 起訖矩陣的系統（機場捷運、淡海、安坑輕軌）：依營運路線站序，以首站到各站的矩陣秒數為偏移
     $od = [];
-    foreach ($db->all('SELECT system, line_id, train_type, from_uid, to_uid, MIN(seconds) AS s, source FROM metro_travel_od GROUP BY 1, 2, 3, 4, 5') as $r) {
+    foreach ($db->run('SELECT system, line_id, train_type, from_uid, to_uid, MIN(seconds) AS s, source FROM metro_travel_od GROUP BY 1, 2, 3, 4, 5') as $r) {
         $od[$r['system'] . '|' . $r['line_id'] . '|' . $r['train_type']][$r['from_uid'] . '>' . $r['to_uid']] = [(int) $r['s'], $r['source']];
     }
     $d['od'] = $od;   // 兩站間直接的行駛秒數（起訖矩陣），transferPatternTravel() 優先用
@@ -258,7 +259,7 @@ function transferPatternReaches(array &$d, $patternKey, array $js)
 }
 
 /**
- * 某營運路線在第 j 站可搭的發車（營運日秒，已排序）：同路線、車種相符，且列車終點在本營運路線 j 站之後
+ * 某營運路線在第 j 站可搭的發車（[營運日秒, 時刻表群組, …]，格式同 transferStationDep，已排序）：同路線、車種相符，且列車終點在本營運路線 j 站之後
  * （終點不在本營運路線上：若在同路線其他營運路線上就不是這條的車，否則看方向；環狀線看方向）
  */
 function transferPatternDepartures(array &$d, $patternKey, $j)
@@ -301,12 +302,12 @@ function transferPatternDepartures(array &$d, $patternKey, $j)
             continue;
         }
         $groups++;
-        foreach ($list as list($sec, $tt)) {
+        foreach ($list as $dep) {
             // 車種只在時刻表有標（機場捷運普通車 1、直達車 2）時比對；其他系統 S2S 的 TrainType 與時刻表無關
-            if ($p['tt'] > 0 && $tt !== '' && $tt !== (string) $p['tt']) {
+            if ($p['tt'] > 0 && $dep[2] !== '' && $dep[2] !== (string) $p['tt']) {
                 continue;
             }
-            $out[] = [$sec, $gid];
+            $out[] = $dep;   // 同一班車在各營運路線共用同一份，不另外存
         }
     }
     if ($groups > 1) {
@@ -316,7 +317,7 @@ function transferPatternDepartures(array &$d, $patternKey, $j)
 }
 
 /**
- * 某站的捷運站別時刻表（同一站只查一次），依時刻表群組（終點＋方向）分好：[群組 => [[發車秒, 車種代碼, 到站秒或 null], ...]]；
+ * 某站的捷運站別時刻表（同一站只查一次），依時刻表群組（終點＋方向）分好：[群組 => [[發車秒, 群組, 車種代碼, 到站秒或 null], ...]]；
  * 到站秒只在 TDX 有真實到站時間（arr_src＝timetable）時才有。群組資訊（路線、終點、方向、來源）存在 $d['groupInfo']
  */
 function transferStationDep(array &$d, $u)
@@ -325,7 +326,7 @@ function transferStationDep(array &$d, $u)
         return $d['stationDep'][$u];
     }
     $byGroup = [];
-    foreach ($d['db']->all('SELECT g.group_id, g.direction, g.info, g.source, d.sort_min, d.train_type_code, d.arr, d.arr_src
+    foreach ($d['db']->run('SELECT g.group_id, g.direction, g.info, g.source, d.sort_min, d.train_type_code, d.arr, d.arr_src
                   FROM metro_dep d JOIN metro_group g ON g.group_id = d.group_id
                   WHERE g.station_uid = ? AND (g.weekmask & ?) != 0 ORDER BY d.sort_min', [$u, $d['mask']]) as $r) {
         $gid = $r['group_id'];
@@ -345,7 +346,7 @@ function transferStationDep(array &$d, $u)
                 $arr += 86400;
             }
         }
-        $byGroup[$gid][] = [(int) $r['sort_min'] * 60, (string) $r['train_type_code'], $arr];
+        $byGroup[$gid][] = [(int) $r['sort_min'] * 60, $gid, (string) $r['train_type_code'], $arr];
     }
     return $d['stationDep'][$u] = $byGroup;
 }

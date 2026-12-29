@@ -130,6 +130,8 @@ MD;
     $busRadiusDef = (int) APP_BUS_NEARBY_RADIUS_DEFAULT;
     $busRadiusMax = (int) APP_BUS_NEARBY_RADIUS_MAX;
     $busFreeway = (int) APP_BUS_OD_FREEWAY_PERCENT;
+    $busLongKm = round((int) APP_BUS_OD_LONG_METERS / 1000, 1);
+    $busLong = (int) APP_BUS_OD_LONG_PERCENT;
     $nearestMax = (int) APP_NEAREST_MAX_METERS;
     $busTitle = TRANSPORTS['bus']['title'];
     $coreTitles = implode('、', array_map(function ($c) { return $c['title']; }, array_filter(TRANSPORTS, function ($c) { return !empty($c['core']); })));
@@ -394,7 +396,8 @@ GET https://{$host}/txapi/admin_cache/purge?purge=all|<路徑前綴>       清�
 - 會員系統還沒開放：沒帶 token 或 token 無效都是 Guest，Guest 目前只有上面的同一 IP 查詢次數限制；後臺登入或後臺 PAT 不受限制
 - 沒帶 func（例如 `/txapi/public_station`）回該 action 的功能清單（JSON），不計入查詢次數
 - 成功：`{"ok": true, "action", "func", "data": …, "meta": {"dataUpdatedAt", …}}`（`app_` 的 meta 另有 `tier`）；
-  失敗：`errorCode`、`errorName`、`errorMsg`（代碼 40020～40023、40420、50320、50321 見 `/txapi/errors`）
+  失敗：`errorCode`、`errorName`、`errorMsg`（代碼 40020～40023、40420、50320、50321、50325 見 `/txapi/errors`）
+- 503（50325）是離線資料正在更新、等太久：照 `Retry-After` 的秒數再試一次就好
 - 欄位名稱沿用 TDX 的大寫開頭寫法（`StationUID`、`LineUID`…）
 - 多語系名稱（`StationName`、`LineName`、`OperatorNames`、`TrainType.Name`）是 `{Zh_tw, En, Ja}` 物件；TDX 或本站寫死的資料缺某個語言時，
   依補充名稱 `libs/txapi/data/name_supplements.json` 補上（例如高鐵、高捷路線與營運單位的英文）。營運單位另有中文字串 `OperatorName`（相容舊版）
@@ -466,7 +469,7 @@ GET https://{$host}/txapi/public_bus_od/plan?from_station=TPE:2219&to_station=TP
   `from_lat`＋`from_lon`（`from_r` 半徑，預設 {$busRadiusDef}、上限 {$busRadiusMax} 公尺），終點同樣用 `to_`。
   同 `StationID` 不分範圍合併（不同範圍要在 500 m 內，碰巧同號的不併）；用站位或站牌指定時，同名 100 m 內的對向站位一起比對。
   直達＝起點之後的站序裡有終點；一次轉乘＝起點之後與終點之前有同一站位（同站牌、同 `StationID`，或同名 100 m 內，換到不同站牌時中間是步行段）。
-  不看時刻：依站間距離估計時間（`EstMinutes`、`DataTier: estimate`）排序；國道客運上下車站中間隔了一個生活圈以上（台北到新竹以南）時，大半在高速公路上，車程乘以 {$busFreeway}%（`APP_BUS_OD_FREEWAY_PERCENT`）。每段附營運時段 `Service`（不到 4 小時 `Limited`，排在後面）。
+  不看時刻：依站間距離估計時間（`EstMinutes`、`DataTier: estimate`）排序；市區公車相鄰兩站直線 {$busLongKm} 公里以上的那一段（快速公車中間不停）車程乘以 {$busLong}%（`APP_BUS_OD_LONG_METERS`、`APP_BUS_OD_LONG_PERCENT`）；國道客運上下車站中間隔了一個生活圈以上（台北到新竹以南）時，大半在高速公路上，車程乘以 {$busFreeway}%（`APP_BUS_OD_FREEWAY_PERCENT`）。每段附營運時段 `Service`（不到 4 小時 `Limited`，排在後面）。
   回應比照軌道方案：`Journeys[]` 的 `Kind`（direct｜transfer）、`Tags`（Fastest、FewestStops、Cheapest）、`Legs`（ride｜walk）、
   `Fare.Segments`（每段全票，同 `fare/pair`，各段相加、不算轉乘優惠）；轉乘的同一段可以搭的其他路線在 `Alternatives`。
   轉乘方案依轉乘站與路線合併，`limit` 1～30（預設 10），直達全列；最快的要 2 小時以上且兩端都靠近軌道車站時 `SuggestRail` 並附 `Rail` 的起訖車站
@@ -535,12 +538,14 @@ GET https://{$host}/txapi/app_trip/trips?from=THSR-1040&to=BUS-TPE-2219&use=bus&
 | `routes` | 只查這幾條路由（逗號分隔，可以有公車段；頭尾要和 `from`、`to` 相同），要和 `start`、`end` 一起給 |
 
 - `data.From`、`data.To` 是實際用的起訖（`StationUID` 是上面的代碼，好幾個站位時是第一個；公車站牌另有 `City`，站牌所在的縣市，和代碼裡主管的縣市可能不同；座標另有 `StopMeters`，離最近的站牌幾公尺，沒有時是 null）。沒有方案時 `Reason` 是 `noPlan`、`nearDest`（起訖太近）或 `placeNotFound`（`Missing` 是哪一端）；`Incomplete` 是查不成的資料
-- 起訖不是車站時，除了最近的車站，也試附近幾個有直達公車、班次多的車站（`APP_TRIPS_STATIONS`、`APP_TRIPS_STATIONS_KM`）。走路去搭的那班車中途會停走路更近的站時，改在那一站上車；下車也一樣
+- 怎麼找看兩端是什麼。**兩端都是車站**：鐵路的方案就是 `journeys` 的結果，兩站直線 `APP_TRIPS_BUS_RAIL_KM` 公里內、而且鐵路要花超過 `APP_TRIPS_BUS_RAIL_MIN` ＋每公里 `APP_TRIPS_BUS_RAIL_PER_KM` 分鐘時，另外補比最快的鐵路還快 `APP_TRIPS_BUS_FASTER` 分鐘以上、有搭公車的方案，沒有就只列鐵路；鐵路到不了時公車照列。**有一端是站牌或座標**：鐵路和公車放在同一張路網裡一起找（最多搭 `APP_NET_RIDES` 班），中間哪一段搭公車都可以
+- 只選公車時先找指定的站牌，之間沒有路線、或查的時間沒有車，才放寬到兩端 `APP_BUS_OD_WIDEN_METERS` 公尺內的站牌，走過去的時間算進整趟
+- 只選鐵路、起訖不是車站時，除了最近的車站，也試附近幾個班次多的車站（`APP_TRIPS_STATIONS`、`APP_TRIPS_STATIONS_KM`）。走路去搭的那班車中途會停走路更近的站時，改在那一站上車；下車也一樣
 - 查一個時刻、那個營運日已經沒有方案時列隔天首班起（以抵達為準時是前一天末班以前），`meta` 帶 `base`、`base_time`、`base_week`，同 `journeys`
 - 方案的 `Kind`：`rail` 只有鐵路（兩端都是車站時就是 `journeys` 的結果）、`mixed` 鐵路接公車或步行、`bus` 只有公車
-- 公車段是 `Type` 為 `ride`、`Mode` 為 `bus` 的段：`LineUID` 是路由字串的寫法，`From`、`To` 的 `StationUID` 是 `STOP-…`，其他欄位同 `public_bus_od/plan`。時刻照班表推估（`DepartureSource`、`ArrivalSource` 是 `estimate`）
+- 公車段是 `Type` 為 `ride`、`Mode` 為 `bus` 的段：`LineUID` 是路由字串的寫法，`From`、`To` 的 `StationUID` 是 `STOP-…`，其他欄位同 `public_bus_od/plan`。多 `Through` 的，是坐到底站後同一班車接著開另一個方向（`Through.Direction`），`To.StopSequence` 是那個方向的站序。時刻照班表或班距推估（`DepartureSource`、`ArrivalSource` 是 `estimate`）；這個方向沒有資料時用對向開到底站的時刻推算，兩個方向都沒有時多算 `APP_PLAN_BUS_WAIT` 分鐘等車
 - 步行段的 `Far` 為 true：走不到、也沒有接得上的公車，分鐘數是開車的估計；有別的走法時不列這種方案
-- 慢很多、轉乘和票價也沒有比較好的公車與接駁方案不列（至少留一種搭法）。鐵路、公車都要找（`use` 沒給或 `rail,bus`）時例外：有搭鐵路的、全程公車的各至少列一種搭法，再慢也列（那個時段沒有車、或查不到的除外）
+- 慢很多、轉乘和票價也沒有比較好的公車與接駁方案不列（至少留一種搭法）。有一端是站牌或座標、鐵路和公車都要找（`use` 沒給或 `rail,bus`）時例外：有搭鐵路的、有搭公車的各至少列一種搭法，再慢也列（那個時段沒有車、或查不到的除外）
 - 直達的公車路線有好幾條子路線（停靠方式不同）時一起對班次，列最近的一班；有的子路線沒有班次資料、有的有時，只用有的
 - 所有 `*Minute` 都從查詢那一天 0 時起算（`service_week` 等於 `week`）。同一 IP 同時最多 {$tripsRun} 個，超過回 429（42905）
 

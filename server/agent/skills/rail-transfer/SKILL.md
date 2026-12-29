@@ -78,8 +78,8 @@ description: 本站 軌道轉乘的資料與演算法——轉乘群組 Transfer
    - 產生器改讀別的 download 檔時要加進 transferSourceFiles（改了 groups.php 本身就會觸發一次重建，新的清單隨之存下）
 
    誰會觸發、怎麼避免重複與寫壞（2026-12 檢查寫入風險後加上）：
-   - 三個入口共用寫入鎖 transferGroupsLock（`custom/…/transfer_groups.lock`），同時只有一個在寫：
-     查詢時（transferLoadGroups → transferEnsureGroups()：有舊群組時拿不到鎖就用舊的、不等；沒有群組檔才排隊）、
+   - 三個入口共用寫入鎖（transferGroupsLockFile，`custom/…/transfer_groups.lock`；流程是 `libs/rebuild.php` 的 rebuildOnce），同時只有一個在寫：
+     查詢時（transferLoadGroups → transferEnsureGroups()：有舊群組時拿不到鎖、或鐵路資料庫正由別人重建，就用舊的、不等；沒有群組檔才等）、
      下載同步完成（admin_download/sync 在 done 時、mirror --build：transferEnsureGroups(true)，排隊並在這次做完）、
      func=build_groups（排隊；preview 不寫檔不鎖）。拿到鎖後重新檢查（讀最新紀錄檔、重算簽章），別人剛建好就不再做。
      同一個行程拿著鎖時不再檢查、也不能重入（避免產生器讀到 transferLoadGroups 時在鎖裡等同一把鎖）
@@ -636,9 +636,39 @@ description: 本站 軌道轉乘的資料與演算法——轉乘群組 Transfer
 
   最佳抵達時間完全相同。
 
+### 旅程：鐵路和公車一起找（`app/tripnet.php`，Melix 2026-12-29 定案）
+
+分成兩段，互不相干：
+
+1. **找路由**（`appTripNetFind`）：不對時刻，轉乘當成剛好接得上，每次轉乘固定加 `APP_NET_WAIT` 分鐘。只看站序、站間車程與步行，鐵路和公車同一套做法，一輪搭一班車。
+   公車那時候沒車的跳過（`appTripNetOpen`）：路網檔記著每條路線星期幾、哪幾個小時從起站發車（`appBusRunHours`，寧可多算），推算到上車那一站、2 小時內沒有車的不搭；以抵達為準時不知道幾點出發，這一段不跳過，對時刻時才跳過
+   - **從兩頭找公車**（Melix 2026-12-29）：起點這一頭最多連搭兩班；中途下車後只接「直達終點的」和「在直達路線最後 `APP_NET_TAIL_MINUTES` 分鐘內轉得到的」（`appTripNetTail`，從終點往回查），
+     不在每個車站把附近的公車全部試一遍。國道客運不受這個限制
+     - 試過「火車過了最靠近終點的那一站、又越來越遠，就不再抓附近的站牌」（Melix 2026-12-29）：放寬 1 公里＋20% 才幾乎不漏，CPU 只省 1%；完全不放寬也只省 3%，還會漏掉一些走法。
+       從終點往回查已經把那些站牌擋掉了，所以沒有採用；國道客運加入幹線、或找路由又變慢時再試
+   - **長途拆成兩端生活圈＋幹線**（Melix 2026-12-29，和 `trunk.php` 同一套）：兩端生活圈不同又不相鄰時，公車只在兩端的生活圈與相鄰的生活圈裡接車站（`appTripNetSides`），中間走鐵路。
+     相鄰的也要算：埔里要搭到高鐵台中站，高雄北邊到高鐵台南站比較近。直達的國道客運另外由 `busod.php` 找；國道客運加入幹線列在 [TODO.md](../../TODO.md)
+2. **對時刻**（`appTripNetMatch`）：找到的路段再對時刻表與公車的班次推算（`busruns.php`），接得起來的才列。那時候沒有車的路線拿掉再找一次（`APP_NET_RETRY`；兩端都是車站時只找一次）
+
+| 起訖 | 鐵路、公車都選 | 只選鐵路 | 只選公車 |
+| --- | --- | --- | --- |
+| 兩端都是車站 | 鐵路的結果不變。鐵路明顯很慢時才找公車（`appTripsRailSlow`），補比最快的鐵路快 `APP_TRIPS_BUS_FASTER` 分鐘以上的（不算在鐵路的筆數裡）；鐵路到不了時公車照列 | 和 `journeys` 一樣，公車完全不跑 | 兩站附近的站牌互相找 |
+| 一端是站牌或座標 | 全部一起找，有路線、那時候有車就至少列一種有公車的 | 找附近的車站，前後步行 | 先找指定的站牌，找不到才放寬 |
+
+- 鐵路明顯很慢：直線 `APP_TRIPS_BUS_RAIL_KM` 公里內，而且最快的鐵路超過 `APP_TRIPS_BUS_RAIL_MIN` ＋每公里 `APP_TRIPS_BUS_RAIL_PER_KM` 分鐘（Melix 2026-12-29），最多搭 `APP_TRIPS_BUS_RAIL_RIDES` 班車。找公車的 CPU 是只找鐵路的兩倍以上，承受不了太多人同時查；
+  200 組車站裡公車快 5 分鐘以上的有 35 組，這個條件留住 25 組，沒留住的多半是 60 公里以上的長途
+- 座標：範圍內的站牌和車站一起找，都沒有時用走得到的最近一個。車站本來就會算走到鄰近車站，不重複做
+- 方案寫成路由文字再交給 `trips.php` 算時刻與票價，所以清單和「只搭這條路由」看到的一樣
+- 到底站接著開回程的（規則見 [bus-data](../bus-data/SKILL.md)）：路網檔最後面多收一批樣式（檔頭 `thru` 起），去程那一段只能上車、回程那一段只能下車，找路由和對時刻的做法不變。過了底站只坐到附近 300 公尺內的不收，在底站下車走過去就好
+- 時間上限 `APP_NET_SECONDS`，時間或記憶體不夠時略過這一段，前面查到的鐵路、公車直達照列
+- 找路由和對時刻的資料用完就放掉，再算票價和時刻；多留一份就可能超過主機的記憶體上限。改了這一段要用 `php -d memory_limit=128M` 跑長途（例如大甲→壽豐）看最高用量
+- 載入時刻資料（`transferRouterData`、`transferStationDep`）要一筆一筆讀（`$db->run()`），不要用 `$db->all()` 先把全部的列放進記憶體；發車時刻 `[秒, 群組, 車種, 到站秒]` 由各營運路線共用同一份，不要另外複製
+- 量記憶體時要從空的路線快取（`cache/app_routes`）開始，這時用得最多；並確認 `memory_limit` 真的有套用（程式裡再設過就會蓋掉命令列的）
+
 ### 路由回歸測試（改路由演算法或找路規則後一定要跑）
 
 - `php agent/skills/rail-transfer/scripts/trips_test.php`：`app_trip/trips` 的起訖代碼、公車路由字串、合成方案與挑選、公車估計車程（方案用假的；別名站讀轉乘規則，本機要有鐵路的離線資料）。改了 `trips.php`、`route.php`、`busod.php` 就跑
+- `php agent/skills/rail-transfer/scripts/tripnet_test.php`：旅程的鐵路＋公車一起找（公車路網檔、起訖點的規則、快幾分鐘才補、保底、以抵達為準、一段時間、路由文字再查一次）。用本機的鐵路和公車離線資料，只檢查規則，不寫死班次。改了 `tripnet.php`、`busruns.php`、`trips.php` 就跑
 - `php agent/skills/rail-transfer/scripts/route_regression.php`：跑 `agent/skills/rail-transfer/tests/route_cases.json` 的案例，全部要通過；`--case=ID` 只跑一條。
 - 案例檔不存班次時刻（使用者規則 2026-12：存時刻的話時刻表一改就失敗）。每次執行都用目前的時刻表當場判斷：
   - 最佳值對照 RAPTOR：同一份時刻表、同一個排除條件，RAPTOR 直接在班次上搜尋（不經過路由）算出時段內的最早到達（抵達時刻模式：最晚出發）與最少轉乘；journeys（與 API 同一個 appJourneysCompute，帶 variants）的代表方案、最少轉乘比它差就是路由不見或被篩掉，算失敗。比它好只提示（RAPTOR 的模型差異）。案例不用特例站碼（例如臺北-環島 TRA-1001，資料上的別名站），起訖用一般車站。

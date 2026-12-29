@@ -17,3 +17,14 @@ test('公車的站牌列表：同一個子路線、方向、變體，用站序�
   assert.equal(mark(leg(stop(9, 'C'), stop(12, 'A'))), 'A B C上 D= A下')
   assert.deepEqual([busStopRows(detail, leg(stop(1, 'X'), stop(2, 'B'))), busStopRows(detail, leg(stop(1, 'A'), stop(2, 'B'), { Variant: 7 })), busStopRows(null, leg(stop(1, 'A'), stop(2, 'B')))], [[], [], []])
 })
+
+test('公車的站牌列表：坐過底站、接著開回程的，兩個方向接在一起', () => {
+  const stop = (StopSequence, StopUID) => ({ StopSequence, StopUID })
+  const sub = (Direction, uids) => ({ SubRouteUID: 'S', Direction, Variant: 0, Stops: uids.map((u, i) => stop(i + 1, u)) })
+  const detail = { SubRoutes: [sub(0, ['A', 'B', 'C']), sub(1, ['D', 'B', 'E'])] }
+  const leg = (from, to) => ({ SubRouteUID: 'S', Direction: 0, Variant: 0, From: from, To: to, Through: { Direction: 1, Minutes: 3 } })
+  const mark = (l) => busStopRows(detail, l).map((r) => `${r.stop.StopUID}${r.board ? '上' : r.alight ? '下' : r.inRide ? '=' : ''}`).join(' ')
+  assert.equal(mark(leg(stop(3, 'C'), stop(3, 'E'))), 'A B C上 D= B= E下')
+  // 下車的站在去程也有時，要找回程的那一站
+  assert.equal(mark(leg(stop(1, 'A'), stop(2, 'B'))), 'A上 B= C= D= B下 E')
+})

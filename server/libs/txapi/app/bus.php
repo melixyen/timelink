@@ -15,6 +15,8 @@
 
 require_once __DIR__ . '/busfare.php';
 require_once __DIR__ . '/busod.php';
+require_once __DIR__ . '/busruns.php';
+require_once __DIR__ . '/busthru.php';
 
 // ================================================================
 // 共同
@@ -33,16 +35,18 @@ function appBusGate()
     appFail(50321, ['title' => TRANSPORTS['bus']['title']], ['transport' => 'bus']);
 }
 
-/** 公車離線資料庫（唯讀）；過期先重建，不可用回 503（50320） */
-function appBusDb()
+/** 公車離線資料庫（唯讀）；過期先重建，不可用回 503（50320）。$reopen：重新開檔（檔案可能被換過） */
+function appBusDb($reopen = false)
 {
     static $db = null;
-    if ($db !== null) {
+    if ($db !== null && !$reopen) {
         return $db;
     }
     try {
         busDbEnsure();
         $db = SqliteDao::open(BUS_DB_NAME, ['readonly' => true]);
+    } catch (RebuildBusy $e) {
+        throw $e;   // 入口（actionRun）回 50325
     } catch (BusDbIncomplete $e) {
         appFail(50320, ['detail' => '公車的離線資料還沒下載完整'], ['missing' => $e->missing]);
     } catch (BusDbSchemaMismatch $e) {

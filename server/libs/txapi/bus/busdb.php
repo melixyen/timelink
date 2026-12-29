@@ -284,12 +284,7 @@ function busDbUsable(array $status)
     if (!$status['exists'] || (!$status['pinned'] && !downloadSyncRunning('tdx', 'bus'))) {
         return false;
     }
-    foreach ($status['stale'] as $reason) {
-        if (strncmp($reason, 'source changed', 14) !== 0) {
-            return false;
-        }
-    }
-    return true;
+    return rebuildOldOk($status);
 }
 
 /**
@@ -347,36 +342,41 @@ function busOpenCheck()
  * 需要時重建（同 finderDbEnsure 的回傳格式，另加 failed）。重建失敗而現有的資料庫還在時，回報失敗、先用現有的；
  * 沒有現有的資料庫時丟例外（BusDbIncomplete 等）。查詢只用整份狀態，$scopes 只影響要看哪些範圍。
  * 現有的是舊版結構時不能先用：上次失敗、資料沒再變就不重試，和這次重建又失敗一樣丟 BusDbSchemaMismatch
+ * 別人正在重建時（rebuildOnce）：現有的結構相符、只是來源檔有變就先用，不行就等。$wait 同 finderDbEnsure
  */
-function busDbEnsure(array $scopes = null)
+function busDbEnsure(array $scopes = null, $wait = false)
 {
     $kept = function (array $st) {
         return ['rebuilt' => false, 'report' => null, 'pinned' => $st['pinned'], 'deferred' => !$st['fresh'] && !$st['pinned'],
                 'failed' => $st['failed']];
     };
-    $st = busDbStatus($scopes);
-    if (busDbUsable($st)) {
-        return $kept($st);
-    }
-    return SqliteDao::lock(BUS_DB_NAME, function () use ($scopes, $kept) {
-        $st = busDbStatus($scopes);
-        if (busDbUsable($st)) {
-            return $kept($st);
-        }
-        if (busDbFailedSame($st)) {
-            busDbRequireSchema($st);   // 走到這裡只會是舊版結構（結構相符時 busDbUsable 已經回 true）
-        }
-        try {
-            return ['rebuilt' => true, 'report' => busDbBuild(), 'pinned' => null, 'deferred' => false, 'failed' => null];
-        } catch (Throwable $e) {
-            if (!SqliteDao::exists(BUS_DB_NAME)) {
-                throw $e;
-            }
+    return rebuildOnce(BUS_DB_NAME, SqliteDao::lockFile(BUS_DB_NAME), [
+        'ready' => function () use ($scopes, $kept) {
             $st = busDbStatus($scopes);
-            busDbRequireSchema($st, $e);
-            return $kept($st);
-        }
-    });
+            return busDbUsable($st) ? $kept($st) : null;
+        },
+        'build' => function () use ($scopes, $kept) {
+            $st = busDbStatus($scopes);
+            if (busDbFailedSame($st)) {
+                busDbRequireSchema($st);   // 走到這裡只會是舊版結構（結構相符時 busDbUsable 已經回 true）
+            }
+            try {
+                return ['rebuilt' => true, 'report' => busDbBuild(), 'pinned' => null, 'deferred' => false, 'failed' => null];
+            } catch (Throwable $e) {
+                if (!SqliteDao::exists(BUS_DB_NAME)) {
+                    throw $e;
+                }
+                $st = busDbStatus($scopes);
+                busDbRequireSchema($st, $e);
+                return $kept($st);
+            }
+        },
+        'old' => $wait ? null : function () use ($scopes, $kept) {
+            $st = busDbStatus($scopes);
+            return busDbSchemaOk($st) && rebuildOldOk($st) ? $kept($st) : null;
+        },
+        'wait' => $wait ? INF : null,
+    ]);
 }
 
 // ================================================================

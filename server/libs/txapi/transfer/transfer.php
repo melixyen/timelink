@@ -50,6 +50,8 @@ function transferOpenDb()
     try {
         finderDbEnsure(TRANSFER_TABLES);
         return SqliteDao::open(FINDERDB_NAME, ['readonly' => true]);
+    } catch (RebuildBusy $e) {
+        throw $e;
     } catch (FinderDbIncomplete $e) {
         sendJson(503, ['ok' => false, 'error' => 'Download data is incomplete; finder database cannot be built', 'missing' => $e->missing]);
     } catch (Throwable $e) {
@@ -114,7 +116,7 @@ function transferFuncBuild()
     try {
         $preview = !empty($_GET['preview']);
         // 寫入時與查詢時的自動重建、下載完成時的重建共用同一把鎖（排隊等前一個做完，不同時寫）；preview 不寫檔，不必鎖
-        $r = $preview ? transferRebuildGroups(true) : transferGroupsLock(true, function () { return transferRebuildGroups(false); })[1];
+        $r = $preview ? transferRebuildGroups(true) : rebuildLock(transferGroupsLockFile(), INF, function () { return transferRebuildGroups(false); })[1];
     } catch (FinderDbIncomplete $e) {
         sendJson(503, ['ok' => false, 'error' => 'Download data is incomplete', 'missing' => $e->missing]);
     } catch (Throwable $e) {
@@ -140,7 +142,7 @@ function transferRebuildGroups($preview = false)
     $seedSha = (string) @sha1_file(TRANSFER_SEED_FILE);
     $dataPaths = transferGroupsDataPaths();
     $dataSig = transferGroupsDataSig($dataPaths);
-    finderDbEnsure(TRANSFER_GROUP_TABLES);
+    finderDbEnsure(TRANSFER_GROUP_TABLES, true);   // 一定要最新的：用舊資料產生的群組會被記成最新
     $g = transferBuildGroups();
     // 舊檔直接讀原始檔（transferLoadGroups 會補名稱、也會觸發自動重建）
     $old = is_file(TRANSFER_GROUPS_FILE) ? json_decode((string) file_get_contents(TRANSFER_GROUPS_FILE), true) : null;
@@ -222,34 +224,10 @@ function transferGroupsStamp(array $set = null)
     return true;
 }
 
-/**
- * 轉乘產生檔的寫入鎖（custom/…/transfer_groups.lock）：查詢時的自動重建、下載完成時的重建、func=build_groups 共用，同時只有一個在寫。
- * $wait＝true 排隊等；false 拿不到就放棄。回傳 [是否拿到鎖, $fn 的回傳值]；鎖檔開不了丟例外
- */
-function transferGroupsLock($wait, callable $fn)
+/** 轉乘產生檔的寫入鎖：查詢時的自動重建、下載完成時的重建、func=build_groups 共用，同時只有一個在寫 */
+function transferGroupsLockFile()
 {
-    if (!empty($GLOBALS['TRANSFER_GROUPS_LOCK_HELD'])) {
-        throw new LogicException('transferGroupsLock 不能重入（同一個行程已經拿著鎖）');
-    }
-    if (!is_dir(TRANSFER_GEN_DIR)) {
-        @mkdir(TRANSFER_GEN_DIR, 0755, true);
-    }
-    $lock = @fopen(TRANSFER_GEN_DIR . '/transfer_groups.lock', 'c');
-    if (!$lock) {
-        throw new RuntimeException('無法開啟轉乘群組的鎖檔（' . TRANSFER_GEN_DIR . ' 要可寫）');
-    }
-    if (!flock($lock, $wait ? LOCK_EX : LOCK_EX | LOCK_NB)) {
-        fclose($lock);
-        return [false, null];
-    }
-    $GLOBALS['TRANSFER_GROUPS_LOCK_HELD'] = true;
-    try {
-        return [true, $fn()];
-    } finally {
-        $GLOBALS['TRANSFER_GROUPS_LOCK_HELD'] = false;
-        flock($lock, LOCK_UN);
-        fclose($lock);
-    }
+    return TRANSFER_GEN_DIR . '/transfer_groups.lock';
 }
 
 /** 產生轉乘群組用到的 finder 資料表（transferBuildGroups 讀 station、line，finderDbEnsure 一起確保最新） */
@@ -325,7 +303,7 @@ function transferGroupsCheck($retryFailed = false)
  *   $wait＝true：下載同步完成、mirror --build 時，排隊等鎖並在這次就做完
  * 佈署新的 seed、程式、設定，或下載、鏡像了新的離線資料後不必手動執行。
  *   - seed 用雜湊比對，不看檔案時間（佈署方式保留或不保留修改時間都可以）；download 檔比對大小與修改時間（同 finder 資料庫）
- *   - 寫入鎖（transferGroupsLock）：同時只有一個在重建。查詢時有舊群組就不等（拿不到鎖直接用舊的），沒有群組檔才等；
+ *   - 重建的共同流程（rebuildOnce）：同時只有一個在重建。查詢時有舊群組就不等（拿不到鎖直接用舊的），沒有群組檔才等；
  *     拿到鎖後重新檢查（讀最新的紀錄檔、重算簽章），別人剛重建好就不再做
  *   - 下載同步進行中（downloadSyncRunning：分批下載、mirror 還沒做完）且有舊群組時，查詢不重建：新舊資料混在一起時建出的轉乘連結
  *     會永久留在 transfer_links.json，舊版紀錄也會被中間版本擠掉；同步完成時再重建
@@ -343,7 +321,7 @@ function transferEnsureGroups($wait = false)
         $done = true;
     }
     // 重建中（同一個行程拿著鎖）讀群組時不再檢查：產生器若讀到 transferLoadGroups，不會在鎖裡再等同一把鎖而卡住
-    if (!empty($GLOBALS['TRANSFER_GROUPS_LOCK_HELD'])) {
+    if (isset(rebuildHeld()[transferGroupsLockFile()])) {
         return ['rebuilt' => false, 'reason' => 'rebuilding in this process'];
     }
     $c = transferGroupsCheck($wait);
@@ -354,6 +332,10 @@ function transferEnsureGroups($wait = false)
     if ($hasGroups && !$wait && function_exists('downloadSyncRunning') && downloadSyncRunning('tdx', 'rail')) {
         return ['rebuilt' => false, 'reason' => 'download sync in progress; using old groups'];
     }
+    // 鐵路資料庫正由別人重建（這次查詢先用舊的）：群組要用新的資料庫產生，等它好了、下一次查詢再做
+    if ($hasGroups && !$wait && !finderDbUsable(finderDbStatus(TRANSFER_GROUP_TABLES))) {
+        return ['rebuilt' => false, 'reason' => 'finder database is being rebuilt; using old groups'];
+    }
     if (!is_dir(TRANSFER_GEN_DIR)) {
         @mkdir(TRANSFER_GEN_DIR, 0755, true);
     }
@@ -362,29 +344,37 @@ function transferEnsureGroups($wait = false)
         return ['rebuilt' => false, 'reason' => 'generated dir not writable', 'error' => TRANSFER_GEN_DIR . ' is not writable'];
     }
     try {
-        list($got, $r) = transferGroupsLock($wait || !$hasGroups, function () use ($wait) {
-            $c = transferGroupsCheck($wait);   // 拿到鎖後重新檢查：等鎖期間可能已由別的請求重建好
-            if ($c['fresh']) {
-                return ['rebuilt' => false, 'reason' => 'rebuilt by another request'];
-            }
-            @set_time_limit(300);
-            try {
-                transferRebuildGroups(false);
-            } catch (Throwable $e) {
-                error_log('[transfer] 自動重建轉乘群組失敗：' . $e->getMessage());
-                if (!transferGroupsStamp(array_merge(transferGroupsStamp(), ['FailedSeedSha1' => $c['sha'], 'FailedDataSig' => $c['sig'],
-                                                                            'FailedAt' => time(), 'Error' => $e->getMessage()]))) {
-                    error_log('[transfer] 也無法寫入 transfer_groups_stamp.json 的失敗紀錄');
+        return rebuildOnce('transfer_groups', transferGroupsLockFile(), [
+            // 拿到鎖後重新檢查：等鎖期間可能已由別的請求重建好
+            'ready' => function () use ($wait) {
+                return transferGroupsCheck($wait)['fresh'] ? ['rebuilt' => false, 'reason' => 'rebuilt by another request'] : null;
+            },
+            'build' => function () use ($wait) {
+                $c = transferGroupsCheck($wait);
+                @set_time_limit(300);
+                try {
+                    transferRebuildGroups(false);
+                } catch (Throwable $e) {
+                    error_log('[transfer] 自動重建轉乘群組失敗：' . $e->getMessage());
+                    if (!transferGroupsStamp(array_merge(transferGroupsStamp(), ['FailedSeedSha1' => $c['sha'], 'FailedDataSig' => $c['sig'],
+                                                                                'FailedAt' => time(), 'Error' => $e->getMessage()]))) {
+                        error_log('[transfer] 也無法寫入 transfer_groups_stamp.json 的失敗紀錄');
+                    }
+                    return ['rebuilt' => false, 'reason' => 'rebuild failed', 'error' => $e->getMessage()];
                 }
-                return ['rebuilt' => false, 'reason' => 'rebuild failed', 'error' => $e->getMessage()];
-            }
-            return ['rebuilt' => true, 'reason' => $c['reason']];
-        });
+                return ['rebuilt' => true, 'reason' => $c['reason']];
+            },
+            'old' => $wait || !$hasGroups ? null : function () {
+                return ['rebuilt' => false, 'reason' => 'another request is rebuilding; using old groups'];
+            },
+            'wait' => $wait ? INF : null,
+        ]);
+    } catch (RebuildBusy $e) {
+        throw $e;
     } catch (Throwable $e) {
         error_log('[transfer] 自動重建轉乘群組失敗：' . $e->getMessage());
         return ['rebuilt' => false, 'reason' => 'lock failed', 'error' => $e->getMessage()];
     }
-    return $got ? $r : ['rebuilt' => false, 'reason' => 'another request is rebuilding; using old groups'];
 }
 
 /**

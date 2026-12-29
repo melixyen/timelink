@@ -23,6 +23,8 @@
  *   bus.php         公車（離線資料 sqlite/bus.sqlite）：public_bus_route、public_bus_stop；運具未開放回 50321
  *   busfare.php     公車票價：public_bus_fare（段次、起迄、計費站區間等計費模組的查詢）
  *   busod.php       公車起訖：public_bus_od（直達與一次轉乘，不看時刻）
+ *   tripnet.php     旅程的鐵路＋公車路由搜尋：找路由（不看時刻）、對時刻
+ *   busruns.php     公車班次推算：某條子路線在某一天幾點開到某一站（旅程、方案查詢用）
  *   ../ai/ai.php    AI 助理：app_ai（連線檢查、SSE 對話；提示文件在 ../ai/prompt/）
  */
 
@@ -42,6 +44,7 @@ require_once __DIR__ . '/fare.php';
 require_once __DIR__ . '/bus.php';
 require_once __DIR__ . '/place.php';  // 名稱 → 地點（同名時兩端一起挑）
 require_once __DIR__ . '/plan.php';   // 一次查完的方案 app_trip/plan（鐵路＋公車）
+require_once __DIR__ . '/tripnet.php';  // 旅程的鐵路＋公車路由搜尋（找路由、對時刻）
 require_once __DIR__ . '/trips.php';  // 首頁的旅程查詢 app_trip/trips（鐵路＋公車，格式同 journeys）
 require_once __DIR__ . '/../ai/ai.php';   // AI 助理 app_ai
 
@@ -79,13 +82,31 @@ function appTick($until)
         throw new AppTimeout('timeout');
     }
     $max = appMemoryMax();
-    // 看向系統要的量（true）：PHP 判斷有沒有超過上限用的是這個
-    if ($max > 0 && memory_get_usage(true) > $max) {
-        throw new AppMemoryLow('記憶體用了 ' . intdiv(memory_get_usage(true), 1048576) . ' MB，超過上限 ' . ini_get('memory_limit') . ' 的 ' . (int) APP_PLAN_MEMORY_PERCENT . '%');
+    // 看實際用掉的量：向系統要的（memory_get_usage(true)）含已經放掉、還可以再用的空格，長途查詢常多出三四成，看它會太早停
+    if ($max > 0 && memory_get_usage() > $max && !appMemoryTrim($max)) {
+        throw new AppMemoryLow('記憶體用了 ' . intdiv(memory_get_usage(), 1048576) . ' MB，超過上限 ' . ini_get('memory_limit') . ' 的 ' . (int) APP_PLAN_MEMORY_PERCENT . '%');
     }
 }
 
-/** 記憶體用到多少位元組就停：memory_limit 的 APP_PLAN_MEMORY_PERCENT%；主機不限制（-1）或設定是 0 時回 0 */
+/**
+ * 記憶體快到停止線時，先放掉可以再算、再讀的暫存：展開過的發車時刻、找路線的中間結果。
+ * 回傳夠不夠繼續：要降到停止線的 APP_MEMORY_TRIM_PERCENT% 以下，不然馬上又會碰到，一直放、一直重算
+ */
+const APP_MEMORY_TRIM_PERCENT = 92;
+
+function appMemoryTrim($max)
+{
+    $all = &appRouterCache();
+    foreach (array_keys($all) as $week) {
+        $all[$week]['depCache'] = $all[$week]['stationDep'] = [];
+    }
+    $memo = &appNetworkPrefixMemo();
+    $memo = [];
+    appRailMinutesTable(true);
+    return memory_get_usage() <= $max * APP_MEMORY_TRIM_PERCENT / 100;
+}
+
+/** 記憶體實際用到多少位元組就停：memory_limit 的 APP_PLAN_MEMORY_PERCENT%；主機不限制（-1）或設定是 0 時回 0 */
 function appMemoryMax()
 {
     if (!preg_match('/^(\d+)\s*([KMG]?)/i', (string) ini_get('memory_limit'), $m)) {
@@ -312,7 +333,7 @@ function appParamSystems($name = 'system')
 // ================================================================
 // 資料
 
-/** 開啟離線資料庫（唯讀）與轉乘群組；還沒準備好回 503（50320） */
+/** 開啟離線資料庫（唯讀）與轉乘群組；還沒準備好回 503（50320），正在重建、等太久回 50325 */
 function appDb(?array $tables = null)
 {
     static $db = null;
@@ -322,6 +343,8 @@ function appDb(?array $tables = null)
     try {
         finderDbEnsure($tables ?? TRANSFER_TABLES);
         $db = SqliteDao::open(FINDERDB_NAME, ['readonly' => true]);
+    } catch (RebuildBusy $e) {
+        throw $e;   // 入口（actionRun）回 50325
     } catch (FinderDbIncomplete $e) {
         appFail(50320, ['detail' => '靜態資料還沒下載完整'], ['missing' => $e->missing]);
     } catch (Throwable $e) {

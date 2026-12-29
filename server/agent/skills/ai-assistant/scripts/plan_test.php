@@ -493,7 +493,10 @@ $stopped = function ($f) { try { $f(); } catch (AppTimeout $e) { return true; } 
 $none = [];
 $limit = ini_get('memory_limit');
 $low = function ($mb, $until) use ($limit) {
-    ini_set('memory_limit', $mb);
+    gc_mem_caches();
+    if (ini_set('memory_limit', $mb) === false) {
+        return '上限設不下去';
+    }
     try {
         appTick($until);
         return false;
@@ -504,9 +507,26 @@ $low = function ($mb, $until) use ($limit) {
     }
 };
 $fill = str_repeat('x', 60 * 1048576);
-$near85 = (int) ceil(memory_get_usage(true) / 1048576 / 0.9) . 'M';
-same('記憶體：快到上限就停；沒帶時間上限的查詢、主機不限制時不看', [$low($near85, INF), $low($near85, null), $low('-1', INF), $low('1G', INF)], [true, false, false, false]);
+$near = (int) ceil(memory_get_usage() / 1048576 / ((int) APP_PLAN_MEMORY_PERCENT + 3) * 100) . 'M';
+same('記憶體：快到上限就停；沒帶時間上限的查詢、主機不限制時不看', [$low($near, INF), $low($near, null), $low('-1', INF), $low('1G', INF)], [true, false, false, false]);
 unset($fill);
+// 放掉一半、留下很多小空格：向系統要的量還是很高，但空格可以再用，不必停
+$fill = [];
+for ($i = 0; $i < 60000; $i++) {
+    $fill[] = str_repeat('x', 1000);
+}
+for ($i = 0; $i < 60000; $i += 2) {
+    unset($fill[$i]);
+}
+$near = (int) ceil(memory_get_usage(true) / 1048576 / ((int) APP_PLAN_MEMORY_PERCENT + 10) * 100);
+same('記憶體：只是空格多、實際用得不多時不停', [memory_get_usage(true) > $near * 1048576 * (int) APP_PLAN_MEMORY_PERCENT / 100, $low($near . 'M', INF)], [true, false]);
+unset($fill);
+// 停之前先放掉可以再算的暫存，夠了就繼續；放了還是不夠才停
+$memo = &appNetworkPrefixMemo();
+$memo = ['x' => str_repeat('x', 150 * 1048576)];
+$near = (int) ceil(memory_get_usage() / 1048576 / ((int) APP_PLAN_MEMORY_PERCENT + 3) * 100) . 'M';
+same('記憶體：先放掉可以再算的暫存，夠了就不停', [$low($near, INF), count($memo)], [false, 0]);
+unset($memo);
 same('逾時：班次查詢的迴圈裡會停', [$stopped(function () use (&$none) { appJourneysFromRoutes($none, [['legs' => []]], 0, false, 0, 1, 3, $n, null, microtime(true) - 1); }), $stopped(function () { appTick(null); appTick(microtime(true) + 60); })], [true, false]);
 
 // ---------------------------------------------------------------- 車站沒有座標

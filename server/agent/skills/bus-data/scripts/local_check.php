@@ -176,6 +176,7 @@ try {
     makeOldSchema();
     [$code, $j] = http('POST', 'admin_download_to_sqlite/build', ['transport' => 'bus']);
     ok($code === 200 && schemaNow() === BUS_DB_SCHEMA_VERSION, '手動重建：HTTP ' . $code . '，結構 ' . schemaNow());
+    ok(!empty($j['rebuilt']['bus_net']['ok']), '公車路網檔接著建好：' . json_encode($j['rebuilt']['bus_net'] ?? null));
     [$code, $j] = http('POST', 'admin_download_to_sqlite/rollback', ['transport' => 'bus']);   // 上一版是剛才的 v1
     ok($code === 409 && strpos((string) ($j['error'] ?? ''), 'schema version 1') !== false && !SqliteDao::pinned(BUS_DB_NAME),
        '備份是舊結構：HTTP ' . $code . '，沒有換回');
@@ -191,6 +192,7 @@ try {
     http('POST', 'admin_download_to_sqlite/build', ['transport' => 'bus']);
     [$code, $j] = http('POST', 'admin_download_to_sqlite/rollback', ['transport' => 'bus']);
     ok($code === 200 && SqliteDao::pinned(BUS_DB_NAME), '備份是同一結構：HTTP ' . $code . '，已換回並記錄');
+    ok(!empty($j['bus_net']['ok']), '換回後公車路網檔也重建：' . json_encode($j['bus_net'] ?? null));
 } finally {
     echo "還原\n";
     $cleanup();

@@ -174,5 +174,9 @@ function actionRun($action = null)
     }
     trafficGate($action, txapiRequestPath() . (isset($_SERVER['QUERY_STRING']) && $_SERVER['QUERY_STRING'] !== '' ? '?' . $_SERVER['QUERY_STRING'] : ''));   // 流量紀錄、IP 封鎖（libs/txapi/admin/traffic.php）
     queryLimitCheck($action);   // 同一 IP 查詢次數（transfer、finder）
-    call_user_func(APP_ACTIONS[$action]);
+    try {
+        call_user_func(APP_ACTIONS[$action]);
+    } catch (RebuildBusy $e) {
+        appErrorRebuilding();   // 離線資料正由別人重建、等太久了（libs/rebuild.php）
+    }
 }

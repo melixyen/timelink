@@ -684,7 +684,7 @@ function appPlanLegTimes(array $legs, array $rides)
 
 /**
  * $t 以後最早幾分搭上這條公車（$back：要搭到 $t 以前開的車，最晚幾分要到站牌）：[分, 有沒有班次資料]。那個營運日已經沒有車回 null。
- * 班表有發車時刻的照時刻；只知道一段時間內有車（班距、首末班）或沒有資料可以判斷的，多算 APP_PLAN_BUS_WAIT 分鐘等車
+ * 推算得出發車時刻的照時刻（busruns.php：班表、班距、對向折返）；只知道首末班或沒有資料可以判斷的，多算 APP_PLAN_BUS_WAIT 分鐘等車
  */
 function appPlanBusAt(array $ride, $t, $back, $rough, array $env)
 {

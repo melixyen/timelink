@@ -983,7 +983,7 @@ function downloadSync($service, array $transports)
         }
         downloadSyncMark($service, $t, false);
         try {
-            $r = transportDbCall($t, 'ensure');
+            $r = transportDbCall($t, 'ensure', [null, true]);
             $sqlite[$t] = ['ok' => true, 'rebuilt' => $r['rebuilt'], 'report' => $r['report']]
                         + (!empty($r['pinned']) ? ['pinned' => $r['pinned'], 'hint' => '已換回上一版（rollback），不自動重建；要換上新版呼叫 /txapi/admin_download_to_sqlite/build?transport=' . $t] : [])
                         + (!empty($r['failed']) ? ['failed' => $r['failed']] : []);
@@ -993,6 +993,10 @@ function downloadSync($service, array $transports)
         if ($t === 'rail' && !empty($sqlite[$t]['ok']) && function_exists('transferEnsureGroups')) {
             $g = transferEnsureGroups(true);
             $groups = ['ok' => empty($g['error'])] + $g;
+        }
+        // 旅程用的公車路網檔先建好（已是最新就不動）
+        if ($t === 'bus' && !empty($sqlite[$t]['ok']) && function_exists('appBusNetRefresh')) {
+            $sqlite[$t]['bus_net'] = appBusNetRefresh();
         }
     }
     // 一個運具時沿用重構前的格式（sqlite 是該運具的結果）；all 時 sqlite 依運具分開

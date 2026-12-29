@@ -245,10 +245,14 @@ function pipelineMirror(TdxSite $site, $key, $transport, array $opt, $deadline)
         $res['localSqlite'] = [];
         foreach ($ts as $tr) {
             $t = microtime(true);
-            $e = transportDbCall($tr, 'ensure');
+            $e = transportDbCall($tr, 'ensure', [null, true]);
             $res['localSqlite'][$tr] = ['rebuilt' => !empty($e['rebuilt']), 'pinned' => $e['pinned'] ?? null, 'seconds' => round(microtime(true) - $t, 1)];
             tdxLog('mirror：本機 ' . transportDbName($tr) . ' 資料庫' . (!empty($e['rebuilt']) ? sprintf('已重建（%.1f 秒）', microtime(true) - $t)
                    : (!empty($e['pinned']) ? '已換回上一版（rollback），不自動重建；要換上新版請用 admin_download_to_sqlite/build' : '已是最新，不必重建')));
+            if ($tr === 'bus') {
+                $n = $res['localSqlite'][$tr]['bus_net'] = appBusNetRefresh();
+                tdxLog('mirror：本機公車路網檔' . (!$n['ok'] ? '沒建成：' . $n['error'] : ($n['rebuilt'] ? sprintf('已重建（%.1f 秒）', $n['seconds']) : '已是最新，不必重建')));
+            }
         }
         if (!in_array('rail', $ts, true)) {
             return $res;

@@ -18,23 +18,7 @@ export function distanceM(lat1, lon1, lat2, lon2) {
 }
 
 /**
- * 這一站能不能當上車站：終點站（最後一站）、只下車的站不行（後面沒有站可以算票價）
- * @param {Array} stops 站序（public_bus_route/detail 子路線的 Stops）
- * @param {number} i    索引
- */
-export function canBoard(stops, i) {
-  if (!stops || i < 0 || i >= stops.length - 1) return false
-  return stops[i].BoardLimit !== -1
-}
-
-/** 第 i 站能不能當下車站：起點站與只上車（BoardLimit = 1）的站不行 */
-export function canAlight(stops, i) {
-  if (!stops || i < 1 || i >= stops.length) return false
-  return stops[i].BoardLimit !== 1
-}
-
-/**
- * 依距離排出最近的幾站（只取能上車、有座標的站；同一個 StopUID 在環狀路線出現兩次時只取第一次）
+ * 依距離排出最近的幾站（只取有座標的站；同一個 StopUID 在環狀路線出現兩次時只取第一次）
  * @returns {Array<{ index: number, stop: object, meters: number }>}
  */
 export function nearestStops(stops, lat, lon, n = 3) {
@@ -43,7 +27,7 @@ export function nearestStops(stops, lat, lon, n = 3) {
   const out = []
   ;(stops || []).forEach((s, i) => {
     const p = s.Position
-    if (seen.has(s.StopUID) || !canBoard(stops, i) || !p || !Number.isFinite(p.Lat) || !Number.isFinite(p.Lon)) return
+    if (seen.has(s.StopUID) || !p || !Number.isFinite(p.Lat) || !Number.isFinite(p.Lon)) return
     seen.add(s.StopUID)
     out.push({ index: i, stop: s, meters: distanceM(lat, lon, p.Lat, p.Lon) })
   })
@@ -51,10 +35,9 @@ export function nearestStops(stops, lat, lon, n = 3) {
 }
 
 /**
- * 站名篩選：中文名、英文名、目前語系顯示的名稱任一個含有關鍵字就留下（空字串＝全部）。不能上車的站也列出（畫面上停用），
- * 讓使用者看得到為什麼選不了
+ * 站名篩選：中文名、英文名、目前語系顯示的名稱任一個含有關鍵字就留下（空字串＝全部）
  * @param {(s: object) => string} [shown] 目前語系顯示的站名
- * @returns {Array<{ index: number, stop: object, ok: boolean }>}
+ * @returns {Array<{ index: number, stop: object }>}
  */
 export function filterStops(stops, query, shown) {
   const q = normName(query)
@@ -64,7 +47,7 @@ export function filterStops(stops, query, shown) {
       const names = [s.StopName?.Zh_tw, s.StopName?.En, shown ? shown(s) : ''].map(normName)
       if (!names.some((x) => x && x.includes(q))) return
     }
-    out.push({ index: i, stop: s, ok: canBoard(stops, i) })
+    out.push({ index: i, stop: s })
   })
   return out
 }

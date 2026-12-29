@@ -49,42 +49,33 @@ function appHeadways()
     }
     $file = TDX_CACHE_DIR . '/app_headways.ser';
     $sig = appDataUpdatedAt() . '|1';
-    if (is_file($file)) {
-        $c = @unserialize((string) file_get_contents($file));
-        if (is_array($c) && ($c['sig'] ?? '') === $sig) {
-            return $hw = $c['hw'];
+    return $hw = rebuildCache($file, $sig, function () {
+        $mask = 1 << 1;   // 星期一
+        $dirs = [];
+        foreach (appDb()->all('SELECT g.station_uid, g.direction, COUNT(*) n, MIN(d.sort_min) a, MAX(d.sort_min) b
+                               FROM metro_group g JOIN metro_dep d ON d.group_id = g.group_id
+                               WHERE (g.weekmask & ?) != 0 GROUP BY g.group_id', [$mask]) as $r) {
+            if ((int) $r['n'] >= 2) {
+                $dirs[$r['station_uid']][$r['direction']][] = ((int) $r['b'] - (int) $r['a']) / ((int) $r['n'] - 1);
+            }
         }
-    }
-    $mask = 1 << 1;   // 星期一
-    $dirs = [];
-    foreach (appDb()->all('SELECT g.station_uid, g.direction, COUNT(*) n, MIN(d.sort_min) a, MAX(d.sort_min) b
-                           FROM metro_group g JOIN metro_dep d ON d.group_id = g.group_id
-                           WHERE (g.weekmask & ?) != 0 GROUP BY g.group_id', [$mask]) as $r) {
-        if ((int) $r['n'] >= 2) {
-            $dirs[$r['station_uid']][$r['direction']][] = ((int) $r['b'] - (int) $r['a']) / ((int) $r['n'] - 1);
+        foreach (appDb()->all('SELECT s.station_uid, t.direction, COUNT(*) n, MIN(s.sort_min) a, MAX(s.sort_min) b
+                               FROM train_stop s JOIN train t ON t.train_key = s.train_key
+                               WHERE (t.weekmask & ?) != 0 AND s.sort_min IS NOT NULL GROUP BY s.station_uid, t.direction', [$mask]) as $r) {
+            if ((int) $r['n'] >= 2) {
+                $dirs[$r['station_uid']][$r['direction']][] = ((int) $r['b'] - (int) $r['a']) / ((int) $r['n'] - 1);
+            }
         }
-    }
-    foreach (appDb()->all('SELECT s.station_uid, t.direction, COUNT(*) n, MIN(s.sort_min) a, MAX(s.sort_min) b
-                           FROM train_stop s JOIN train t ON t.train_key = s.train_key
-                           WHERE (t.weekmask & ?) != 0 AND s.sort_min IS NOT NULL GROUP BY s.station_uid, t.direction', [$mask]) as $r) {
-        if ((int) $r['n'] >= 2) {
-            $dirs[$r['station_uid']][$r['direction']][] = ((int) $r['b'] - (int) $r['a']) / ((int) $r['n'] - 1);
+        $hw = [];
+        foreach ($dirs as $u => $byDir) {
+            $vals = [];
+            foreach ($byDir as $list) {
+                $vals[] = min($list);   // 同一方向有好幾個時刻表群組（不同目的地）時取最密的
+            }
+            $hw[$u] = round(array_sum($vals) / count($vals), 1);
         }
-    }
-    $hw = [];
-    foreach ($dirs as $u => $byDir) {
-        $vals = [];
-        foreach ($byDir as $list) {
-            $vals[] = min($list);   // 同一方向有好幾個時刻表群組（不同目的地）時取最密的
-        }
-        $hw[$u] = round(array_sum($vals) / count($vals), 1);
-    }
-    if (!is_dir(TDX_CACHE_DIR)) {
-        @mkdir(TDX_CACHE_DIR, 0755, true);
-    }
-    @file_put_contents($file . '.tmp', serialize(['sig' => $sig, 'hw' => $hw]), LOCK_EX);
-    @rename($file . '.tmp', $file);
-    return $hw;
+        return $hw;
+    });
 }
 
 /**

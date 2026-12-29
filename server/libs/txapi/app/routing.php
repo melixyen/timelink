@@ -58,57 +58,52 @@ function appLegMinutes($line, $a, $b, $class = null)
 
 /**
  * 臺鐵、高鐵兩站間的最短行駛分鐘表（'上車站|下車站' => [不限, 慢車, 快車]，沒有該等級的車為 null）。
- * 從列車時刻一次算好，快取在 TDX_CACHE_DIR/app_rail_minutes.ser（離線資料重建後自動重算），取代每次查詢資料庫
+ * 從列車時刻一次算好，快取在 TDX_CACHE_DIR/app_rail_minutes.ser（離線資料重建後自動重算），取代每次查詢資料庫。
+ * $drop：放掉記憶體裡的這一份（appMemoryTrim），下次用到再讀檔
  */
-function appRailMinutesTable()
+function appRailMinutesTable($drop = false)
 {
     static $tab = null;
+    if ($drop) {
+        return $tab = null;
+    }
     if ($tab !== null) {
         return $tab;
     }
     $built = appDataUpdatedAt();
     $file = TDX_CACHE_DIR . '/app_rail_minutes.ser';
     $sig = $built . '|' . md5(json_encode(appClassConfig()));
-    if (is_file($file)) {
-        $c = @unserialize((string) file_get_contents($file));
-        if (is_array($c) && ($c['sig'] ?? '') === $sig) {
-            return $tab = $c['tab'];
+    return $tab = rebuildCache($file, $sig, function () {
+        $tab = [];
+        $trains = [];
+        foreach (appDb()->all("SELECT t.train_key, t.system, t.train_type_code, s.station_uid, s.sort_min
+                               FROM train t JOIN train_stop s ON s.train_key = t.train_key ORDER BY t.train_key, s.seq") as $r) {
+            $trains[$r['train_key']]['sys'] = $r['system'];
+            $trains[$r['train_key']]['code'] = $r['train_type_code'];
+            $trains[$r['train_key']]['st'][] = [$r['station_uid'], (int) $r['sort_min']];
         }
-    }
-    $tab = [];
-    $trains = [];
-    foreach (appDb()->all("SELECT t.train_key, t.system, t.train_type_code, s.station_uid, s.sort_min
-                           FROM train t JOIN train_stop s ON s.train_key = t.train_key ORDER BY t.train_key, s.seq") as $r) {
-        $trains[$r['train_key']]['sys'] = $r['system'];
-        $trains[$r['train_key']]['code'] = $r['train_type_code'];
-        $trains[$r['train_key']]['st'][] = [$r['station_uid'], (int) $r['sort_min']];
-    }
-    $thsrLine = appLineStationsOf('THSR', '');
-    foreach ($trains as $t) {
-        $st = $t['st'];
-        $cls = $t['sys'] === 'TRA' ? appTrainClassByType($t['code']) : appTrainClassByStops($thsrLine, array_column($st, 0));
-        $ci = $cls === APP_CLASS_LOCAL ? 1 : 2;
-        for ($i = 0, $n = count($st); $i < $n; $i++) {
-            for ($j = $i + 1; $j < $n; $j++) {
-                $k = $st[$i][0] . '|' . $st[$j][0];
-                $mins = $st[$j][1] - $st[$i][1];
-                if (!isset($tab[$k])) {
-                    $tab[$k] = [$mins, null, null];
-                } elseif ($mins < $tab[$k][0]) {
-                    $tab[$k][0] = $mins;
-                }
-                if ($tab[$k][$ci] === null || $mins < $tab[$k][$ci]) {
-                    $tab[$k][$ci] = $mins;
+        $thsrLine = appLineStationsOf('THSR', '');
+        foreach ($trains as $t) {
+            $st = $t['st'];
+            $cls = $t['sys'] === 'TRA' ? appTrainClassByType($t['code']) : appTrainClassByStops($thsrLine, array_column($st, 0));
+            $ci = $cls === APP_CLASS_LOCAL ? 1 : 2;
+            for ($i = 0, $n = count($st); $i < $n; $i++) {
+                for ($j = $i + 1; $j < $n; $j++) {
+                    $k = $st[$i][0] . '|' . $st[$j][0];
+                    $mins = $st[$j][1] - $st[$i][1];
+                    if (!isset($tab[$k])) {
+                        $tab[$k] = [$mins, null, null];
+                    } elseif ($mins < $tab[$k][0]) {
+                        $tab[$k][0] = $mins;
+                    }
+                    if ($tab[$k][$ci] === null || $mins < $tab[$k][$ci]) {
+                        $tab[$k][$ci] = $mins;
+                    }
                 }
             }
         }
-    }
-    if (!is_dir(TDX_CACHE_DIR)) {
-        @mkdir(TDX_CACHE_DIR, 0755, true);
-    }
-    @file_put_contents($file . '.tmp', serialize(['sig' => $sig, 'tab' => $tab]), LOCK_EX);
-    @rename($file . '.tmp', $file);
-    return $tab;
+        return $tab;
+    });
 }
 
 /** 高鐵某等級的車次（依停靠站分類） */
@@ -385,6 +380,13 @@ function appNetworkRoutes(array $m, $from, $to, $extra, $deeper = 1, array $syst
     return $routes;
 }
 
+/** appNetworkPrefixNodes 的快取（記憶體不夠時 appMemoryTrim 會清掉，要用時再算） */
+function &appNetworkPrefixMemo()
+{
+    static $memo = [];
+    return $memo;
+}
+
 /**
  * 路線串 $p 前 $i+1 條路線（第 0～$i 條）的轉乘站組合展開結果：[[目前車站, 轉乘站對, 排除規則狀態], ...]，
  * 順序與原本的深度優先展開（堆疊）彈出順序相同：上一層每個節點依序展開，子節點依轉乘站反向。
@@ -392,7 +394,7 @@ function appNetworkRoutes(array $m, $from, $to, $extra, $deeper = 1, array $syst
  */
 function appNetworkPrefixNodes(array $m, $from, $s0, array $st0, array $p, $last, array $transfers, $ctx)
 {
-    static $memo = [];
+    $memo = &appNetworkPrefixMemo();
     $base = $from . '|' . $s0 . '|' . $ctx . '|';
     $level = function ($i) use (&$level, &$memo, $base, $m, $s0, $st0, $p, $transfers) {
         $key = $base . implode('>', array_slice($p, 0, $i + 1));

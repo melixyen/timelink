@@ -92,6 +92,8 @@ function actionFinder()
     try {
         $ensure = finderDbEnsure($tables);
         $db = SqliteDao::open(FINDERDB_NAME, ['readonly' => true]);
+    } catch (RebuildBusy $e) {
+        throw $e;
     } catch (FinderDbIncomplete $e) {
         sendJson(503, ['ok' => false, 'error' => 'Download data is incomplete; finder database cannot be built',
                        'missing' => $e->missing, 'hint' => 'Run /txapi/admin_download/sync?service=tdx&transport=rail until done']);

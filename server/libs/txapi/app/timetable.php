@@ -135,11 +135,18 @@ function appStopMinutes(array $list, $startMin)
 /** 某星期的路網時刻資料（每次請求每個星期載入一次） */
 function &appRouterData($week)
 {
-    static $cache = [];
+    $cache = &appRouterCache();
     if (!isset($cache[$week])) {
         $cache[$week] = transferRouterData(appDb(), $week);
     }
     return $cache[$week];
+}
+
+/** 已經載入的路網時刻資料：星期 => transferRouterData */
+function &appRouterCache()
+{
+    static $cache = [];
+    return $cache;
 }
 
 /** 臺鐵、高鐵的車次資訊：train_key → [type_code, info] */

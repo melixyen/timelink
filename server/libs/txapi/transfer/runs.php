@@ -50,18 +50,18 @@ function transferBuildRuns(array &$d)
     $built = (string) $d['db']->value("SELECT value FROM _meta WHERE key = 'built_at'");
     $cacheFile = SQLITE_DIR . '/transfer_runs_' . $d['mask'] . '.ser';   // sqlite/ 禁止網址存取、不備份
     $ver = sha1_file(__FILE__) . '|' . $built;
-    if (is_file($cacheFile)) {
-        $c = @unserialize((string) file_get_contents($cacheFile));
-        if (is_array($c) && ($c['ver'] ?? null) === $ver) {
-            $d['mroutes'] = $c['mroutes'];
-            $d['runLines'] = $c['runLines'];
-            $d['groupInfo'] = $c['groupInfo'] + ($d['groupInfo'] ?? []);
-            return;
-        }
-    }
+    $c = rebuildCache($cacheFile, $ver, function () use (&$d) { return transferComputeRuns($d); });
+    $d['mroutes'] = $c['mroutes'];
+    $d['runLines'] = $c['runLines'];
+    $d['groupInfo'] = $c['groupInfo'] + ($d['groupInfo'] ?? []);
+}
+
+/** 把各站時刻表串成整列車：['mroutes', 'runLines', 'groupInfo'] */
+function transferComputeRuns(array &$d)
+{
     $real = transferRunsRealLines($d['db']);
     // 全部站別時刻一次讀進來（與 transferStationDep() 相同的格式，之後查詢不必再逐站讀）
-    $tt = [];   // 車站 => 群組 => [[發車秒, 車種, 到站秒或 null], ...]
+    $tt = [];   // 車站 => 群組 => [[發車秒, 群組, 車種, 到站秒或 null], ...]
     $stationOf = [];
     foreach ($d['db']->all('SELECT group_id, station_uid, direction, info, source FROM metro_group WHERE (weekmask & ?) != 0', [$d['mask']]) as $r) {
         $gid = $r['group_id'];
@@ -90,7 +90,7 @@ function transferBuildRuns(array &$d)
                 $arr += 86400;
             }
         }
-        $tt[$stationOf[$gid]][$gid][] = [$dep, (string) $code, $arr];
+        $tt[$stationOf[$gid]][$gid][] = [$dep, $gid, (string) $code, $arr];
     }
     $d['stationDep'] = $tt + ($d['stationDep'] ?? []);
     $used = [];       // 車站|群組|發車秒 => true
@@ -161,7 +161,7 @@ function transferBuildRuns(array &$d)
     foreach ($d['groupInfo'] as $gid => $g) {
         $gi[$gid] = $g;
     }
-    @file_put_contents($cacheFile, serialize(['ver' => $ver, 'mroutes' => $mroutes, 'runLines' => $real, 'groupInfo' => $gi]), LOCK_EX);
+    return ['mroutes' => $mroutes, 'runLines' => $real, 'groupInfo' => $gi];
 }
 
 /**
@@ -185,7 +185,7 @@ function transferChainRun(array &$d, array $p, $j0, array $dep, array &$used)
     $code = '';
     foreach ($d['stationDep'][$p['st'][$j0]][$dep[1]] ?? [] as $x) {
         if ($x[0] === $dep[0]) {
-            $code = $x[1];
+            $code = $x[2];
             break;
         }
     }
@@ -233,7 +233,7 @@ function transferChainRun(array &$d, array $p, $j0, array $dep, array &$used)
         if ($hit !== null) {
             list($x, $gid) = $hit;
             $used[$u . '|' . $gid . '|' . $x[0]] = true;
-            $arr[] = $x[2] ?? $x[0];
+            $arr[] = $x[3] ?? $x[0];
             $dp[] = $x[0];
             $src[] = 'timetable';
             $gids[] = $gid;
@@ -325,7 +325,7 @@ function transferRunConsumeEarly(array &$d, $u, array $p, array $g0, $code, $las
             if ($x[0] >= $minDep) {
                 break;
             }
-            if (($code !== '' && $x[1] !== '' && $x[1] !== $code) || isset($used[$u . '|' . $gid . '|' . $x[0]])) {
+            if (($code !== '' && $x[2] !== '' && $x[2] !== $code) || isset($used[$u . '|' . $gid . '|' . $x[0]])) {
                 continue;
             }
             if ($best === null || $x[0] < $best[0]) {
@@ -343,7 +343,7 @@ function transferRunConsumeEarly(array &$d, $u, array $p, array $g0, $code, $las
  * 有真實到站時間且有給 $estArr 時比到站，否則比離站；時刻表只到分鐘，以該分鐘的中間（＋30 秒）比較，相差 $win 秒內（早的一側再多容許 $tol 分鐘）取最接近的。
  * $unambiguous：最接近的一班與推算的差要小於它前後班距的 1/3 才算（放寬 $win 時避免對到別班車）。
  * $minDep：發車不能早於這個時刻（transferRunMinDep：前一站＋最短行車時間）。
- * 回傳 [[發車秒, 車種, 到站秒], 群組] 或 null
+ * 回傳 [[發車秒, 群組, 車種, 到站秒], 群組] 或 null
  */
 function transferRunMatch(array &$d, $u, array $p, array $g0, $code, $tol, $cur, $estArr, $estDep, array &$used, $win = 90, $unambiguous = false, $minDep = null)
 {
@@ -360,14 +360,14 @@ function transferRunMatch(array &$d, $u, array $p, array $g0, $code, $tol, $cur,
                 continue;
             }
             foreach ($list as $xi => $x) {
-                $diff = $x[2] !== null && $estArr !== null ? $x[2] + 30 - $estArr : $x[0] + 30 - $estDep;
+                $diff = $x[3] !== null && $estArr !== null ? $x[3] + 30 - $estArr : $x[0] + 30 - $estDep;
                 if ($diff < -$win - $tol * 60 || $x[0] < intdiv($cur, 60) * 60 || ($minDep !== null && $x[0] < $minDep)) {
                     continue;
                 }
                 if ($diff > $win) {
                     break;
                 }
-                if ($code !== '' && $x[1] !== '' && $x[1] !== $code) {
+                if ($code !== '' && $x[2] !== '' && $x[2] !== $code) {
                     continue;
                 }
                 if (isset($used[$u . '|' . $gid . '|' . $x[0]])) {
@@ -410,7 +410,7 @@ function transferRunSegmentMode(array &$d, $a, $b, array $p, array $g0, $code, $
                 continue;
             }
             foreach ($list as $x) {
-                if ($code === '' || $x[1] === '' || $x[1] === $code) {
+                if ($code === '' || $x[2] === '' || $x[2] === $code) {
                     if ($g0['ending'] !== '' && $g['ending'] === $g0['ending']) {
                         $strict[] = $x[0];
                     } else {

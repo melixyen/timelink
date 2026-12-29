@@ -14,15 +14,18 @@
  *   - 轉乘點：同站牌、同站位，或同名且 100 m 內（換到不同站牌時中間是步行段）
  *
  * 比對：
+ *   到底站接著開回程的也算直達（busthru.php；乘車段多 Through，To 的站序是另一個方向的）
  *   直達＝起點之後的站序裡有終點（上車站不是只下車、下車站不是只上車；只有國道客運看這個限制，見 bus.php 的 appBusLimitSql）
  *   一次轉乘＝起點之後的站與終點之前的站有同一站位；同一路線、任一段本身就直達、轉乘站就是起訖站位的不列
  *   篩選：轉乘站離任一起訖站牌 300 m 內（走過去搭直達較快）、乘車距離超過起訖直線 2 倍（且超過 3 km）、
  *         估計時間比最佳慢 1.5 倍加 15 分以上，都不列
  *   卡片：同轉乘站名＋同第二段路線的第一段路線並列（估計時間在最佳 5 分內），再把第一段路線組相同的第二段路線並列
  *   估計時間（排序用）：站牌座標逐段距離 ÷ 速度（公路客運 36 km/h、其他 15 km/h）＋每站 0.5 分＋轉乘 8 分＋步行 75 m/分；
+ *     市區公車相鄰兩站相距 APP_BUS_OD_LONG_METERS 公尺以上的那一段，車程乘以 APP_BUS_OD_LONG_PERCENT%（快速公車中間不停的長段，appBusOdDrive）；
  *     國道客運（BusRouteType 13）上下車站的生活圈不同而且不相鄰時（台北到新竹以南，中間至少跨過桃園），車程乘以 APP_BUS_OD_FREEWAY_PERCENT%（appBusOdMinutes）
  *   不看時刻：每段附營運時段（臺北、新北用首末班，其他用班表與班距的最早、最晚），不到 4 小時標 Limited 並排在後面
  *   票價：每段代表路線的全票（appBusFareLegCalc，與 public_bus_fare/pair 相同），各段相加，不算轉乘優惠
+ *   指定的站位、站牌之間一條都找不到時，放寬到附近的站牌再找一次（appBusOdWide）
  */
 
 const APP_BUS_OD_SAME_ID_M = 500;     // 不同範圍同 StationID 視為同一站位的距離
@@ -48,7 +51,7 @@ function actionPublicBusOd()
     appBusGate();
     $r = '（預設 ' . APP_BUS_NEARBY_RADIUS_DEFAULT . '，1～' . APP_BUS_NEARBY_RADIUS_MAX . '）';
     appDispatch('public_bus_od', [
-        'plan' => ['appPublicBusOdPlan', '起訖查詢：直達與一次轉乘（不看時刻，依站間距離估計時間排序），每段附全票與營運時段；回應格式比照軌道的方案（Legs、Fare.Segments、Tags）',
+        'plan' => ['appPublicBusOdPlan', '起訖查詢：直達與一次轉乘（不看時刻，依站間距離估計時間排序），每段附全票與營運時段；回應格式比照軌道的方案（Legs、Fare.Segments、Tags）。指定的站位、站牌之間找不到時，放寬到兩端附近的站牌再找，Widened 是放寬的公尺數（沒有放寬是 null），走過去的那一段在 Legs 裡',
                    ['from_station' => '起點站位鍵 Scope:StationID，可多個（與 from_stop、from_lat 三選一）',
                     'from_stop' => '起點站牌 StopUID，可多個',
                     'from_lat' => '起點緯度（帶 from_lon）', 'from_lon' => '起點經度', 'from_r' => '起點半徑公尺' . $r,
@@ -66,7 +69,33 @@ function appPublicBusOdPlan()
     $O = appBusOdEndpoint($o);
     $D = appBusOdEndpoint($d);
     $plan = appBusOdPlan($O, $D, $limit);
-    appSend($plan, ['from' => $o, 'to' => $d, 'limit' => $limit]);
+    $wide = $plan['Journeys'] ? null : appBusOdWide($O, $D);
+    if ($wide) {
+        $plan = appBusOdPlan($wide[0], $wide[1], $limit);
+    }
+    appSend($plan + ['Widened' => $wide ? (int) APP_BUS_OD_WIDEN_METERS : null], ['from' => $o, 'to' => $d, 'limit' => $limit]);
+}
+
+/**
+ * 指定的站位、站牌之間找不到公車時，放寬到兩端附近 APP_BUS_OD_WIDEN_METERS 公尺內的站牌再找一次（Melix 2026-12-29）：原來指定的照舊，其他的加上走過去的距離；
+ * 座標的那一端照自己的範圍。沒有可以放寬的（兩端都是座標、已經走得到、不放寬）回 null
+ */
+function appBusOdWide(array $O, array $D)
+{
+    $r = (int) APP_BUS_OD_WIDEN_METERS;
+    $ends = [];
+    $pos = [];
+    foreach ([$O, $D] as $i => $E) {
+        $c = $E['point'] !== null ? ['lat' => $E['point'][0] * 1e5, 'lon' => $E['point'][1] * 1e5] : appBusOdCentroid(array_column($E['stops'], 'row'));
+        if ($c === null) {
+            return null;
+        }
+        $pos[$i] = $c;
+        $near = $E['point'] === null && $r > 0 ? appBusOdEndpoint(['kind' => 'geo', 'lat' => $c['lat'] / 1e5, 'lon' => $c['lon'] / 1e5, 'r' => $r]) : $E;
+        $ends[$i] = ['stops' => $E['stops'] + $near['stops']] + $near;
+    }
+    $more = count($ends[0]['stops']) > count($O['stops']) || count($ends[1]['stops']) > count($D['stops']);
+    return $more && appBusOdDist($pos[0], $pos[1]) > $r ? $ends : null;
 }
 
 /** 讀 from_／to_ 參數：['kind' => station|stop|geo, …] */
@@ -304,39 +333,54 @@ function appBusOdSpeed($scope)
     return $scope === 'THB' ? APP_BUS_OD_SPEED_INTERCITY : APP_BUS_OD_SPEED_CITY;
 }
 
-/** 一段公車估計坐幾分鐘：$route 路線列（scope、route_type），$cum 公尺，$n 坐幾站，$from、$to 上下車站牌列（city） */
-function appBusOdMinutes(array $route, $cum, $n, array $from, array $to)
+/** 相鄰兩站相距 $d 公尺：屬於長段的公尺數（APP_BUS_OD_LONG_METERS 以上是全部，不到是 0） */
+function appBusOdLong($d)
 {
-    $min = $cum / appBusOdSpeed($route['scope'] ?? '') + APP_BUS_OD_DWELL_MIN * $n;
+    return $d >= (int) APP_BUS_OD_LONG_METERS ? $d : 0;
+}
+
+/** 依距離估計坐幾分鐘：$cum 公尺，其中 $long 公尺是長段（appBusOdLong），$n 坐幾站。市區公車的長段開得比較快，公路客運的車速本來就比較高，不再加快 */
+function appBusOdDrive($scope, $cum, $long, $n)
+{
+    $cum -= $scope === 'THB' ? 0 : $long * (1 - (int) APP_BUS_OD_LONG_PERCENT / 100);
+    return $cum / appBusOdSpeed($scope) + APP_BUS_OD_DWELL_MIN * $n;
+}
+
+/** 一段公車估計坐幾分鐘：$route 路線列（scope、route_type），$cum 公尺、其中 $long 公尺是長段，$n 坐幾站，$from、$to 上下車站牌列（city） */
+function appBusOdMinutes(array $route, $cum, $long, $n, array $from, array $to)
+{
+    $min = appBusOdDrive($route['scope'] ?? '', $cum, $long, $n);
     // 跨過整個生活圈的國道客運，大半在高速公路上
     $freeway = (int) ($route['route_type'] ?? 0) === APP_BUS_TYPE_FREEWAY && appCitiesApart($from['city'] ?? null, $to['city'] ?? null);
     return $freeway ? $min * (int) APP_BUS_OD_FREEWAY_PERCENT / 100 : $min;
 }
 
 /** 起點出發（$from＝true）或到達終點（false）的所有站：依（樣式, 端點站牌, 站序）分組，帶累積距離與站數 */
-function appBusOdLegs(array $E, $from, $until = null)
+function appBusOdLegs(array $E, $from, $until = null, $route = null)
 {
     $db = appBusDb();
     $uids = array_keys($E['stops']);
     $legs = [];
+    // 只看一條路線：+ 讓資料庫照樣從站牌找起
+    $only = $route === null ? '' : ' AND +' . ($from ? 'a' : 'b') . '.subroute_uid IN (SELECT subroute_uid FROM subroute WHERE route_uid = ?)';
     foreach (array_chunk($uids, 500) as $chunk) {
         $ph = implode(',', array_fill(0, count($chunk), '?'));
         if ($from) {
             $sql = 'SELECT a.subroute_uid sub, a.direction dir, a.variant var, a.seq eseq, a.stop_uid euid, b.seq seq, ' . appBusLimitSql('b') . ' bd, t.*
                     FROM seq a JOIN seq b ON b.subroute_uid = a.subroute_uid AND b.direction = a.direction AND b.variant = a.variant AND b.seq > a.seq
                     JOIN stop t ON t.stop_uid = b.stop_uid
-                    WHERE a.stop_uid IN (' . $ph . ') AND ' . appBusLimitSql('a') . ' <> -1
+                    WHERE a.stop_uid IN (' . $ph . ') AND ' . appBusLimitSql('a') . ' <> -1' . $only . '
                     ORDER BY a.subroute_uid, a.direction, a.variant, a.seq, b.seq';
         } else {
             $sql = 'SELECT b.subroute_uid sub, b.direction dir, b.variant var, b.seq eseq, b.stop_uid euid, a.seq seq, ' . appBusLimitSql('a') . ' bd, t.*
                     FROM seq b JOIN seq a ON a.subroute_uid = b.subroute_uid AND a.direction = b.direction AND a.variant = b.variant AND a.seq < b.seq
                     JOIN stop t ON t.stop_uid = a.stop_uid
-                    WHERE b.stop_uid IN (' . $ph . ') AND ' . appBusLimitSql('b') . ' <> 1
+                    WHERE b.stop_uid IN (' . $ph . ') AND ' . appBusLimitSql('b') . ' <> 1' . $only . '
                     ORDER BY b.subroute_uid, b.direction, b.variant, b.seq, a.seq';
         }
         // 站多的地方一次有好幾萬列：邊讀邊看時間和記憶體，不等全部讀進來
         $i = 0;
-        foreach ($db->run($sql, $chunk) as $r) {
+        foreach ($db->run($sql, $route === null ? $chunk : array_merge($chunk, [$route])) as $r) {
             if ($i++ % 200 === 0) {
                 appTick($until);
             }
@@ -352,15 +396,18 @@ function appBusOdLegs(array $E, $from, $until = null)
     foreach ($legs as &$L) {
         $last = $E['stops'][$L['end']]['row'];
         $cum = 0;
+        $long = 0;
         $n = 0;
         $idx = $from ? range(0, count($L['stops']) - 1) : range(count($L['stops']) - 1, 0, -1);
         foreach ($idx as $i) {
             $row = $L['stops'][$i]['row'];
             $d = appBusOdDist($last, $row);
             $cum += is_finite($d) ? $d : 0;
+            $long += is_finite($d) ? appBusOdLong($d) : 0;
             $n++;
             $last = $row;
             $L['stops'][$i]['cum'] = $cum;
+            $L['stops'][$i]['long'] = $long;
             $L['stops'][$i]['n'] = $n;
         }
     }
@@ -449,93 +496,16 @@ function appBusOdService(array $subDirs)
 }
 
 /**
- * 某一天，這條子路線在第 $seq 站的發車時段：[[起, 迄], …]（那天 0 時起的分鐘；班表的一班車起迄相同，班距與首末班是一段時間），[]＝那天沒開，null＝沒有資料可以判斷。
- * 有班表或班距的只看那個，依服務日（含停駛日）判斷：首末班常常是整條路線的，多出來的那一頭是別的方向的班次。這個方向完全沒有班表才看首末班。
- * 國定假日同 appBusServiceOn，只看特殊日期有沒有寫
- */
-function appBusOdRuns($sub, $dir, $var, $seq, DateTimeInterface $date)
-{
-    static $lines = [];
-    static $days = [];
-    $key = $sub . '|' . $dir . '|' . $var . '|' . $seq;
-    $ymd = $date->format('Y-m-d');
-    if (array_key_exists($key . '|' . $ymd, $days)) {
-        return $days[$key . '|' . $ymd];
-    }
-    if (!isset($lines[$key])) {
-        $db = appBusDb();
-        $at = [$sub, (int) $dir];
-        $info = $db->row('SELECT s.first_bus, s.last_bus, s.holiday_first_bus, s.holiday_last_bus, r.scope, r.route_type FROM subroute s JOIN route r ON r.route_uid = s.route_uid
-                          WHERE s.subroute_uid = ? AND s.direction = ? AND s.variant = ?', array_merge($at, [(int) $var]));
-        // 起站開到這一站要幾分鐘：班次有站間時間就用，沒有的照距離估（同 EstMinutes）
-        $cum = 0;
-        $first = $last = null;
-        $n = 0;
-        foreach ($db->all('SELECT t.lat, t.lon, t.city FROM seq q JOIN stop t ON t.stop_uid = q.stop_uid
-                           WHERE q.subroute_uid = ? AND q.direction = ? AND q.variant = ? AND q.seq <= ? ORDER BY q.seq', array_merge($at, [(int) $var, (int) $seq])) as $s) {
-            if ($last === null) {
-                $first = $s;
-            } else {
-                $d = appBusOdDist($last, $s);
-                $cum += is_finite($d) ? $d : 0;
-                $n++;
-            }
-            $last = $s;
-        }
-        $lag = $n ? (int) round(appBusOdMinutes((array) $info, $cum, $n, $first, $last)) : 0;
-        $trips = $db->all('SELECT variant, service_id, dep a, dep b, offset_id FROM trip WHERE subroute_uid = ? AND direction = ?
-                           UNION ALL SELECT variant, service_id, start_min, end_min, NULL FROM freq WHERE subroute_uid = ? AND direction = ?', array_merge($at, $at));
-        $offsets = [];
-        foreach ($db->allIn('SELECT * FROM trip_offset WHERE offset_id IN ({in})', array_filter(array_column($trips, 'offset_id'), 'strlen')) as $o) {
-            foreach ((array) json_decode($o['stops'], true) as $p) {
-                if ($p[0] === (int) $seq) {
-                    $offsets[$o['offset_id']] = $p[2] ?? $p[1];
-                    break;
-                }
-            }
-        }
-        $rows = [];
-        foreach ($trips as $t) {
-            $m = $offsets[$t['offset_id'] ?? ''] ?? $lag;
-            $rows[(int) $t['variant']][] = [$t['service_id'], (int) $t['a'] + $m, (int) $t['b'] + $m];
-        }
-        // 這個變體沒有自己的班表時，用同一條子路線的
-        $rows = $rows[(int) $var] ?? array_merge([], ...array_values($rows));
-        $svc = appBusServices($db, array_column($rows, 0));
-        $span = function ($a, $b) use ($info, $lag) {
-            $x = appBusClockMin($info[$a] ?? null);
-            $y = appBusClockMin($info[$b] ?? null);
-            return $x === null || $y === null ? null : [$x + $lag, ($y < $x ? $y + 1440 : $y) + $lag];
-        };
-        $lines[$key] = ['rows' => $rows, 'svc' => $svc, 'week' => $span('first_bus', 'last_bus'), 'holiday' => $span('holiday_first_bus', 'holiday_last_bus')];
-    }
-    $line = $lines[$key];
-    $week = (int) $date->format('w');
-    if (!$line['rows']) {
-        // 沒寫假日的首末班：不知道假日開不開，當成和平日一樣
-        $span = ($week === 0 || $week === 6 ? $line['holiday'] : null) ?? $line['week'];
-        return $days[$key . '|' . $ymd] = $span === null ? null : [$span];
-    }
-    $out = [];
-    foreach ($line['rows'] as $r) {
-        $s = $line['svc'][$r[0]] ?? null;
-        if (!$s || $s['weekmask'] === null && $s['special'] === null || appBusServiceOn($s, $week, $ymd)) {
-            $out[] = [$r[1], $r[2]];
-        }
-    }
-    return $days[$key . '|' . $ymd] = $out;
-}
-
-/**
  * 主計算（也給回歸測試用）：$O、$D 是 appBusOdEndpoint 的結果；$until：算到這個時刻還沒好就丟 AppTimeout（appTick）；
- * $subs：直達的每一條子路線各列一筆，不只列估計時間最短的（要對班次時用：最短的那條可能一天只有幾班）
+ * $subs：直達的每一條子路線各列一筆，不只列估計時間最短的（要對班次時用：最短的那條可能一天只有幾班）；
+ * $route：只要這條路線（RouteUID）的直達，不找轉乘（已經知道搭哪一條時用，快很多）
  * 回 ['Origin', 'Destination', 'Journeys', 'Total', 'Straight', 'SuggestRail', 'Notes', 'Stats']
  */
-function appBusOdPlan(array $O, array $D, $limit, $until = null, $subs = false)
+function appBusOdPlan(array $O, array $D, $limit, $until = null, $subs = false, $route = null)
 {
     $t0 = microtime(true);
-    $legsF = $O['stops'] ? appBusOdLegs($O, true, $until) : [];
-    $legsT = $D['stops'] ? appBusOdLegs($D, false, $until) : [];
+    $legsF = $O['stops'] ? appBusOdLegs($O, true, $until, $route) : [];
+    $legsT = $D['stops'] && $route === null ? appBusOdLegs($D, false, $until) : [];
     $info = appBusOdSubInfo(array_merge(array_map(function ($L) {
         return $L['sub'] . '|' . $L['dir'] . '|' . $L['var'];
     }, array_values($legsF)), array_map(function ($L) {
@@ -551,6 +521,7 @@ function appBusOdPlan(array $O, array $D, $limit, $until = null, $subs = false)
     // ---- 直達：每條路線（$subs 時每條子路線）取估計時間最短的一組（子路線、上下車站牌）
     $direct = [];
     $directRoutes = [];
+    $plain = [];
     foreach ($legsF as $L) {
         appTick($until);
         $rt = $routeOf($L);
@@ -564,15 +535,24 @@ function appBusOdPlan(array $O, array $D, $limit, $until = null, $subs = false)
             }
             $ow = $O['stops'][$L['end']]['walk'];
             $dw = $D['stops'][$uid]['walk'];
-            $min = appBusOdMinutes($rt, $s['cum'], $s['n'], $O['stops'][$L['end']]['row'], $s['row']) + $walkMin($ow + $dw);
+            $min = appBusOdMinutes($rt, $s['cum'], $s['long'], $s['n'], $O['stops'][$L['end']]['row'], $s['row']) + $walkMin($ow + $dw);
             $directRoutes[$rt['route_uid']] = true;
             $k = $subs ? $L['sub'] . '|' . $L['dir'] . '|' . $L['var'] : $rt['route_uid'];
             if (!isset($direct[$k]) || $direct[$k]['min'] > $min) {
                 $direct[$k] = ['min' => $min, 'route' => $rt, 'legs' => [['L' => $L, 'from' => $L['end'], 'fromSeq' => $L['eseq'], 'to' => $uid, 'toSeq' => $s['seq'],
-                                                                       'cum' => $s['cum'], 'n' => $s['n'], 'route' => $rt]],
+                                                                       'cum' => $s['cum'], 'long' => $s['long'], 'n' => $s['n'], 'route' => $rt]],
                                'walkO' => $ow, 'walkD' => $dw, 'walkX' => 0];
             }
+            $plain[$L['sub']] = true;
             break;   // 同一組只取第一個到的終點站牌
+        }
+    }
+    // 到底站接著開回程的：同一條子路線本來就有直達時不用
+    foreach (appBusThruDirect($O, $D, $until, $route) as $k => $x) {
+        $k = $subs ? $k : $x['route']['route_uid'];
+        if (!isset($plain[$x['legs'][0]['L']['sub']]) && (!isset($direct[$k]) || $direct[$k]['min'] > $x['min'])) {
+            $direct[$k] = $x;
+            $directRoutes[$x['route']['route_uid']] = true;
         }
     }
     $tDirect = microtime(true);
@@ -682,11 +662,11 @@ function appBusOdPlan(array $O, array $D, $limit, $until = null, $subs = false)
                 }
                 $ow = $O['stops'][$L1['end']]['walk'];
                 $dw = $D['stops'][$L2['end']]['walk'];
-                $m1 = appBusOdMinutes($rt1, $s1['cum'], $s1['n'], $O['stops'][$L1['end']]['row'], $r1);
-                $m2 = appBusOdMinutes($rt2, $s2['cum'], $s2['n'], $r2, $D['stops'][$L2['end']]['row']);
+                $m1 = appBusOdMinutes($rt1, $s1['cum'], $s1['long'], $s1['n'], $O['stops'][$L1['end']]['row'], $r1);
+                $m2 = appBusOdMinutes($rt2, $s2['cum'], $s2['long'], $s2['n'], $r2, $D['stops'][$L2['end']]['row']);
                 $min = $m1 + $m2 + APP_BUS_OD_XFER_MIN + $walkMin($walkX + $ow + $dw);
-                $leg1 = ['L' => $L1, 'from' => $L1['end'], 'fromSeq' => $L1['eseq'], 'to' => $r1['stop_uid'], 'toSeq' => $s1['seq'], 'cum' => $s1['cum'], 'n' => $s1['n'], 'route' => $rt1, 'min' => $m1 + $walkMin($ow)];
-                $leg2 = ['L' => $L2, 'from' => $r2['stop_uid'], 'fromSeq' => $s2['seq'], 'to' => $L2['end'], 'toSeq' => $L2['eseq'], 'cum' => $s2['cum'], 'n' => $s2['n'], 'route' => $rt2, 'min' => $m2 + $walkMin($dw)];
+                $leg1 = ['L' => $L1, 'from' => $L1['end'], 'fromSeq' => $L1['eseq'], 'to' => $r1['stop_uid'], 'toSeq' => $s1['seq'], 'cum' => $s1['cum'], 'long' => $s1['long'], 'n' => $s1['n'], 'route' => $rt1, 'min' => $m1 + $walkMin($ow)];
+                $leg2 = ['L' => $L2, 'from' => $r2['stop_uid'], 'fromSeq' => $s2['seq'], 'to' => $L2['end'], 'toSeq' => $L2['eseq'], 'cum' => $s2['cum'], 'long' => $s2['long'], 'n' => $s2['n'], 'route' => $rt2, 'min' => $m2 + $walkMin($dw)];
                 $pk = $rt1['route_uid'] . '>' . $rt2['route_uid'];
                 if (!isset($pairs[$pk]) || $pairs[$pk]['min'] > $min) {
                     $pairs[$pk] = ['min' => $min, 'legs' => [$leg1, $leg2], 'walkO' => $ow, 'walkD' => $dw, 'walkX' => $walkX, 'place' => $r1['name_zh'],
@@ -823,11 +803,11 @@ function appBusOdPlan(array $O, array $D, $limit, $until = null, $subs = false)
         }
     }
     $headCache = [];
-    $headsign = function ($L) use (&$headCache) {
-        $k = $L['sub'] . '|' . $L['dir'] . '|' . $L['var'];
+    $headsign = function ($L, $dir) use (&$headCache) {
+        $k = $L['sub'] . '|' . $dir . '|' . $L['var'];
         if (!array_key_exists($k, $headCache)) {
             $h = appBusDb()->row('SELECT t.name_zh, t.name_en FROM seq q JOIN stop t ON t.stop_uid = q.stop_uid
-                                  WHERE q.subroute_uid = ? AND q.direction = ? AND q.variant = ? ORDER BY q.seq DESC LIMIT 1', [$L['sub'], $L['dir'], $L['var']]);
+                                  WHERE q.subroute_uid = ? AND q.direction = ? AND q.variant = ? ORDER BY q.seq DESC LIMIT 1', [$L['sub'], $dir, $L['var']]);
             $headCache[$k] = $h ? appBusName($h['name_zh'], $h['name_en']) : null;
         }
         return $headCache[$k];
@@ -848,7 +828,7 @@ function appBusOdPlan(array $O, array $D, $limit, $until = null, $subs = false)
         $rt = $leg['route'];
         $k = $leg['L']['sub'] . '|' . $leg['L']['dir'] . '|' . $leg['from'] . '|' . $leg['to'];
         if (!isset($fareCache[$k])) {
-            $r = appBusFareLegCalc($rt['route_uid'], $leg['L']['sub'], $leg['L']['dir'], $leg['from'], $leg['to']);
+            $r = isset($leg['turn']) ? appBusThruFare($rt['route_uid'], $leg['L']['sub'], $leg['L']['var']) : appBusFareLegCalc($rt['route_uid'], $leg['L']['sub'], $leg['L']['dir'], $leg['from'], $leg['to']);
             $fareCache[$k] = $r === null ? ['price' => null, 'status' => 'no_data'] : ['price' => $r['price'], 'status' => $r['status']];
         }
         return $fareCache[$k];
@@ -856,18 +836,18 @@ function appBusOdPlan(array $O, array $D, $limit, $until = null, $subs = false)
     $rideOut = function ($leg, array $alts = []) use ($end, $headsign, $service, $stopRows) {
         $rt = $leg['route'];
         $L = $leg['L'];
-        $min = appBusOdMinutes($rt, $leg['cum'], $leg['n'], $stopRows[$leg['from']], $stopRows[$leg['to']]);
+        $min = appBusOdMinutes($rt, $leg['cum'], $leg['long'], $leg['n'], $stopRows[$leg['from']], $stopRows[$leg['to']]) + ($leg['turn'] ?? 0);
         $out = ['Type' => 'ride', 'RouteUID' => $rt['route_uid'], 'RouteName' => appBusName($rt['name_zh'], $rt['name_en']), 'Scope' => $rt['scope'],
                 'SubRouteUID' => $L['sub'], 'SubRouteName' => appBusName($rt['sub_zh'], $rt['sub_en']), 'Direction' => $L['dir'], 'Variant' => $L['var'],
-                'From' => $end($leg['from'], $leg['fromSeq']), 'To' => $end($leg['to'], $leg['toSeq']), 'Headsign' => $headsign($L),
+                'From' => $end($leg['from'], $leg['fromSeq']), 'To' => $end($leg['to'], $leg['toSeq']), 'Headsign' => $headsign($L, isset($leg['turn']) ? 1 - $L['dir'] : $L['dir']),
                 'Stops' => $leg['n'], 'Km' => round($leg['cum'] / 1000, 1), 'EstMinutes' => (int) round($min), 'DataTier' => 'estimate',
-                'Service' => $service($leg)];
+                'Service' => $service($leg)] + (isset($leg['turn']) ? ['Through' => ['Direction' => 1 - $L['dir'], 'Minutes' => $leg['turn']]] : []);
         $list = [];
         foreach ($alts as $a) {
             if ($a['route']['route_uid'] === $rt['route_uid']) {
                 continue;
             }
-            $am = appBusOdMinutes($a['route'], $a['cum'], $a['n'], $stopRows[$a['from']], $stopRows[$a['to']]);
+            $am = appBusOdMinutes($a['route'], $a['cum'], $a['long'], $a['n'], $stopRows[$a['from']], $stopRows[$a['to']]);
             $list[] = ['RouteUID' => $a['route']['route_uid'], 'RouteName' => appBusName($a['route']['name_zh'], $a['route']['name_en']), 'Scope' => $a['route']['scope'],
                        'SubRouteUID' => $a['L']['sub'], 'Direction' => $a['L']['dir'], 'Variant' => $a['L']['var'],
                        'From' => $end($a['from'], $a['fromSeq']), 'To' => $end($a['to'], $a['toSeq']),
@@ -1001,7 +981,8 @@ function appBusOdPlan(array $O, array $D, $limit, $until = null, $subs = false)
     $notes = ['估計時間用站牌座標逐段距離推算（公路客運 36 km/h、其他 15 km/h，每站 0.5 分、轉乘 8 分、步行 75 m/分；國道客運跨過整個生活圈時車程乘以 ' . (int) APP_BUS_OD_FREEWAY_PERCENT . '%），不含等車；不看今天、現在有沒有開',
               'Service：營運時段（臺北、新北等用首末班，其他用班表與班距的最早、最晚發車）；短於 4 小時 Limited＝true，排在後面',
               '票價：每段代表路線的全票相加，不算轉乘優惠與段次緩衝區以外的優惠；Prices 有多個時 Price 取最低、Fare.TotalVaries＝true；並列路線（Alternatives）的票價用 public_bus_fare/pair 查',
-              '站位：同 StationID 不分範圍合併（不同範圍要在 ' . APP_BUS_OD_SAME_ID_M . ' m 內）；起訖用站位、站牌指定時，同名 ' . APP_BUS_OD_SAME_NAME_M . ' m 內的對向站位一起比對；轉乘點也算同名 ' . APP_BUS_OD_SAME_NAME_M . ' m 內'];
+              '站位：同 StationID 不分範圍合併（不同範圍要在 ' . APP_BUS_OD_SAME_ID_M . ' m 內）；起訖用站位、站牌指定時，同名 ' . APP_BUS_OD_SAME_NAME_M . ' m 內的對向站位一起比對；轉乘點也算同名 ' . APP_BUS_OD_SAME_NAME_M . ' m 內',
+              'Through：坐到這個方向的底站後，同一班車接著開另一個方向（Through.Direction）；To.StopSequence 是另一個方向的站序，EstMinutes 含折返的時間'];
     return [
         'Origin'      => ['Stations' => appBusOdStationsOut($O), 'StopTotal' => count($O['stops']), 'Point' => $O['point'] ? ['Lat' => $O['point'][0], 'Lon' => $O['point'][1]] : null, 'Radius' => $O['radius']],
         'Destination' => ['Stations' => appBusOdStationsOut($D), 'StopTotal' => count($D['stops']), 'Point' => $D['point'] ? ['Lat' => $D['point'][0], 'Lon' => $D['point'][1]] : null, 'Radius' => $D['radius']],

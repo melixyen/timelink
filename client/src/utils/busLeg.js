@@ -17,18 +17,20 @@ export function busLineColor(line) {
 
 /**
  * 公車段 → 這條路線的站牌列（public_bus_route/detail 的 data）：同一個子路線、方向、變體的整條站序，標出搭乘範圍。
+ * 坐過底站、同一班車接著開另一個方向的（leg.Through），後面接另一個方向的整條站序，下車的站在那裡面找。
  * 用站序認上下車的站（環狀路線同一支站牌會出現兩次），站序對不上（資料更新過）時才用站牌找；找不到這條站序或上下車的站回空陣列
  */
 export function busStopRows(detail, leg) {
-  const sub = (detail?.SubRoutes || []).find((s) => s.SubRouteUID === leg.SubRouteUID && s.Direction === leg.Direction && s.Variant === leg.Variant)
-  const stops = sub?.Stops || []
+  const list = (dir) => (detail?.SubRoutes || []).find((s) => s.SubRouteUID === leg.SubRouteUID && s.Direction === dir && s.Variant === leg.Variant)?.Stops || []
+  const head = list(leg.Direction)
+  const stops = leg.Through ? [...head, ...list(leg.Through.Direction)] : head
   const find = (end, after) => {
     const same = (s, i) => i > after && s.StopUID === end.StopUID
     const i = stops.findIndex((s, k) => same(s, k) && s.StopSequence === end.StopSequence)
     return i >= 0 ? i : stops.findIndex(same)
   }
   const a = find(leg.From, -1)
-  const b = a < 0 ? -1 : find(leg.To, a)
+  const b = a < 0 ? -1 : find(leg.To, leg.Through ? Math.max(a, head.length - 1) : a)
   if (b < 0) return []
   return stops.map((s, i) => ({ stop: s, inRide: i >= a && i <= b, board: i === a, alight: i === b }))
 }

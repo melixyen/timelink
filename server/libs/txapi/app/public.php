@@ -30,30 +30,23 @@ function appStationPositions()
         $sig[] = $path . '@' . (is_file($f) ? filemtime($f) . ':' . filesize($f) : '-');
     }
     $sig = sha1(implode('|', $sig));
-    $cache = appStationPositionsFile();
-    $j = is_file($cache) ? json_decode((string) @file_get_contents($cache), true) : null;
-    if (is_array($j) && ($j['sig'] ?? '') === $sig) {
-        return $pos = $j['pos'];
-    }
-    $pos = [];
-    foreach ($files as $sys => $path) {
-        try {
-            $list = finderDbLoad($path);
-        } catch (Throwable $e) {
-            continue;
-        }
-        foreach ($list as $x) {
-            if (isset($x['StationID'], $x['StationPosition']['PositionLat'])) {
-                $pos[finderDbUID($sys, $x['StationID'])] = ['Lat' => (float) $x['StationPosition']['PositionLat'],
-                                                             'Lon' => (float) $x['StationPosition']['PositionLon']];
+    return $pos = rebuildCache(appStationPositionsFile(), $sig, function () use ($files) {
+        $pos = [];
+        foreach ($files as $sys => $path) {
+            try {
+                $list = finderDbLoad($path);
+            } catch (Throwable $e) {
+                continue;
+            }
+            foreach ($list as $x) {
+                if (isset($x['StationID'], $x['StationPosition']['PositionLat'])) {
+                    $pos[finderDbUID($sys, $x['StationID'])] = ['Lat' => (float) $x['StationPosition']['PositionLat'],
+                                                                 'Lon' => (float) $x['StationPosition']['PositionLon']];
+                }
             }
         }
-    }
-    if (!is_dir(TDX_CACHE_DIR)) {
-        @mkdir(TDX_CACHE_DIR, 0755, true);
-    }
-    @file_put_contents($cache, json_encode(['sig' => $sig, 'pos' => $pos]), LOCK_EX);
-    return $pos;
+        return $pos;
+    });
 }
 
 /** 車站所屬的多站轉乘群組（不含只有一站的群組） */

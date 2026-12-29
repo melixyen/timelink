@@ -294,6 +294,132 @@
             "default": 60,
             "desc": "國道客運（BusRouteType 13）上下車站的生活圈不同而且不相鄰時（台北到新竹以南），估計的車程乘以百分之幾（60＝0.6 倍）。用在 public_bus_od/plan、app_trip/plan、app_trip/trips"
         },
+        "APP_BUS_OD_LONG_METERS": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 3000,
+            "desc": "市區公車相鄰兩站的直線距離幾公尺以上，當成走快速道路或中間不停的長段（車程乘以 APP_BUS_OD_LONG_PERCENT）。公路客運、國道客運不算"
+        },
+        "APP_BUS_OD_LONG_PERCENT": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 50,
+            "desc": "市區公車的長段（APP_BUS_OD_LONG_METERS），估計的車程乘以百分之幾（50＝一半）。只乘那一段，其他路段照原來的。用在 public_bus_od/plan、app_trip/plan、app_trip/trips"
+        },
+        "APP_TRIPS_BUS_FASTER": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 5,
+            "desc": "app_trip/trips：起點和終點都是車站時，要搭公車的方案比最快的鐵路方案快幾分鐘以上才列"
+        },
+        "APP_TRIPS_BUS_RAIL_KM": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 60,
+            "desc": "app_trip/trips：起點和終點都是車站時，直線幾公里以內才另外找比鐵路快的公車（找公車比較花時間；0＝都不找，鐵路到不了時還是會找）"
+        },
+        "APP_TRIPS_BUS_RAIL_MIN": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 30,
+            "desc": "同上，而且鐵路最快的方案要花超過「這裡的分鐘數＋每公里 APP_TRIPS_BUS_RAIL_PER_KM 分鐘」才找"
+        },
+        "APP_TRIPS_BUS_RAIL_PER_KM": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 1.5,
+            "desc": "同上，每公里（直線距離）加幾分鐘"
+        },
+        "APP_TRIPS_BUS_RAIL_RIDES": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 4,
+            "desc": "同上，找比鐵路快的公車時最多搭幾班車（4＝轉乘 3 次）；其他起訖點用 APP_NET_RIDES"
+        },
+        "APP_NET_SECONDS": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 6,
+            "desc": "app_trip/trips 鐵路、公車一起找路由時：最多算幾秒，超過就只列已經查到的方案"
+        },
+        "APP_NET_WAIT": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 5,
+            "desc": "app_trip/trips 鐵路、公車一起找路由時：找路由不看時刻，每次轉乘固定算等幾分鐘；實際的時刻在找到路由以後才對"
+        },
+        "APP_NET_RIDES": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 5,
+            "desc": "app_trip/trips 鐵路、公車一起找路由時：最多搭幾班車（5＝轉乘 4 次）"
+        },
+        "APP_NET_KEEP": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 15,
+            "desc": "app_trip/trips 鐵路、公車一起找路由時：每個地點最多留幾種來法；越多越不會漏、越慢"
+        },
+        "APP_NET_TAIL_MINUTES": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 30,
+            "desc": "app_trip/trips 鐵路、公車一起找路由時：中途下車後接的公車，只搭直達終點的，或在直達路線的最後幾分鐘內轉得到的；越大越不會漏、越慢（國道客運不限）"
+        },
+        "APP_NET_LATE": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 30,
+            "desc": "app_trip/trips 鐵路、公車一起找路由時：到同一個地點，比最快的來法慢幾分鐘以內的都留著（公車要等，看起來慢的可能反而先到）"
+        },
+        "APP_NET_SLACK_MIN": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 40,
+            "desc": "app_trip/trips 鐵路、公車一起找路由時：全程比最快的路由慢一半以內的都留著，這裡是至少留到慢幾分鐘"
+        },
+        "APP_NET_SLACK_MAX": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 45,
+            "desc": "app_trip/trips 鐵路、公車一起找路由時：同上，最多留到慢幾分鐘"
+        },
+        "APP_NET_RETRY": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 1,
+            "desc": "app_trip/trips 鐵路、公車一起找路由時：找到的路線那時候都沒車（要等超過 1 小時），把它們排除再找別的路由，最多再找幾次"
+        },
+        "APP_NET_WALK_BUS": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 250,
+            "desc": "app_trip/trips 鐵路、公車一起找路由時：公車換公車，走幾公尺以內的站牌"
+        },
+        "APP_NET_WALK_RAIL": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 500,
+            "desc": "app_trip/trips 鐵路、公車一起找路由時：鐵路和公車互轉，車站和站牌相距幾公尺以內"
+        },
+        "APP_BUS_OD_WIDEN_METERS": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 300,
+            "desc": "指定的公車站牌之間沒有公車（旅程還包括查的時間沒有車）時，放寬到兩端附近幾公尺內的站牌再找一次，走過去的時間另外加；還是沒有就不再找。用在 public_bus_od/plan、app_trip/trips。0＝不放寬"
+        },
+        "APP_BUS_RUN_TURN_MINUTES": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 3,
+            "desc": "公車只有一個方向有班次資料時（循環線、只給去程的路線），另一個方向的發車時刻＝那個方向開到底站的時刻再加幾分鐘；坐過底站、接著開回程的也加這幾分鐘。用在 app_trip/plan、app_trip/trips"
+        },
+        "APP_BUS_THRU_METERS": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 500,
+            "desc": "公車到底站接著開回程（同一班車，不用下車）：去程最後一站離回程第一站幾公尺以內才算。更遠的是去回程不同路線的車（例如通勤專車）。用在公車起訖、app_trip/plan、app_trip/trips；改了之後公車路網檔會自動重建"
+        },
         "APP_BUS_NEARBY_RADIUS_DEFAULT": {
             "group": "查詢限制",
             "level": "public",
@@ -321,8 +447,8 @@
         "APP_PLAN_MEMORY_PERCENT": {
             "group": "方案查詢",
             "level": "public",
-            "default": 85,
-            "desc": "app_trip/plan 用到主機 PHP 記憶體上限（memory_limit）的百分之幾就停下來，當成沒有方案；多試車站時才超過的，照列已經算好的方案。不會調高主機的上限。0＝不檢查"
+            "default": 75,
+            "desc": "app_trip/plan、trips 實際用到主機 PHP 記憶體上限（memory_limit）的百分之幾就停下來，當成沒有方案（留下的是切碎、一時用不到的空格，不要調到 80 以上）；多試車站時才超過的，照列已經算好的方案。不會調高主機的上限。0＝不檢查"
         },
         "APP_PLAN_WALK_MPM": {
             "group": "方案查詢",
@@ -358,7 +484,7 @@
             "group": "方案查詢",
             "level": "public",
             "default": 10,
-            "desc": "app_trip/plan：公車只知道一段時間內有車（班距、首末班）或沒有班表時，每搭一次多算幾分鐘等車；班表有發車時刻的照時刻"
+            "desc": "app_trip/plan、app_trip/trips：公車只知道首末班、或兩個方向都沒有班次資料時，每搭一次多算幾分鐘等車；有班表或班距的照推算的時刻"
         },
         "APP_PLAN_TRAIN_MPM": {
             "group": "方案查詢",
@@ -758,6 +884,18 @@
             "level": "public",
             "default": 5000,
             "desc": "SQLite 遇到其他連線寫入時最多等多久（毫秒）"
+        },
+        "REBUILD_WAIT_SECONDS": {
+            "group": "連線與執行時間",
+            "level": "public",
+            "default": 20,
+            "desc": "查詢時離線資料（資料庫、轉乘群組、公車路網檔）正由別人重建、舊的又不能先用時，最多等幾秒；超過回 HTTP 503（錯誤代碼 50325）"
+        },
+        "REBUILD_RETRY_SECONDS": {
+            "group": "連線與執行時間",
+            "level": "public",
+            "default": 10,
+            "desc": "離線資料重建中、等太久（錯誤代碼 50325）時，請對方過幾秒再試（Retry-After）"
         },
         "DOWNLOAD_FETCH_TIMEOUT": {
             "group": "連線與執行時間",

@@ -123,7 +123,7 @@ AssistantChat → stores/assistant.js → ai/client.js（CHANG_JSON SDK）
   畫面狀態裡的最近方案第一行是這次查的條件（`askedRow`），LLM 才接得上「那改搭高鐵呢」
 - **卡片就是旅程查到的方案**：最多列 `MAX_CARDS` 張，依用戶說的偏好排（最便宜、少轉乘、車程短），鐵路、公車都有時兩種都列。卡片只是引導，重點是進入旅程：每張卡片的網址是 `/?…&card=N`（N 是查到的第幾筆），打開的條件、方案、時刻和卡片一樣；
   查到的結果留在 `tripSearch.js` 的 `remember`，打開時不再查一次。旅程的時刻表只看星期，所以 `date` 換成 `w`。按鈕要明顯，是卡片上最醒目的東西
-- 查詢的規則在 `server/libs/txapi/app/trips.php`（參數與回應見 `/txapi` 說明的 `app_trip/trips`；測試 `server/agent/skills/rail-transfer/scripts/trips_test.php`）。找地標、挑接駁公車、判斷公車那時候有沒有開，和 `app_trip/plan` 用同一套（`plan.php`、`busod.php`）。
+- 查詢的規則在 `server/libs/txapi/app/trips.php`（參數與回應見 `/txapi` 說明的 `app_trip/trips`；測試 `server/agent/skills/rail-transfer/scripts/trips_test.php`、`tripnet_test.php`）。找地標、挑接駁公車、判斷公車那時候有沒有開，和 `app_trip/plan` 用同一套（`plan.php`、`busod.php`）。
   `app_trip/plan` 還在，是對外的 API；網頁自己不呼叫它
 - 卡片（`client/src/ai/cards.js`、`journey.js` 把方案拆成「到車站、火車捷運、下車後」三段）最上面是**整趟**（起點到終點）的時刻、花費時間、票價；下面是在哪一站上車、那一站的「建議班次」和搭法。文字要短，時刻用大字
   - 搭法：直達寫車次或路線；轉一次寫公司與線、在哪一站轉車；轉兩次以上寫公司與線、要轉幾次
@@ -135,11 +135,12 @@ AssistantChat → stores/assistant.js → ai/client.js（CHANG_JSON SDK）
   只搭火車而目的地是地標時，照樣把接駁公車算進去，只是不列全程公車的；都沒有才只查鐵路。旅程沒有「只看高鐵」，卡片只列有搭高鐵的
 - **不確定就標出來**（方案的 `Uncertain`，分兩級）：公車照班次資料（班表、班距或首末班）推估的，卡片用小字寫「此為預估參考」；公車沒有任何班次資料、推估的火車或捷運時刻、只知道距離，用紅字和驚嘆號三角形寫「實際資料可能與預測結果不同」。走路的時間不算
 - 以下是 `app_trip/plan`（與旅程共用的部分）的規則：
-  - **沒開的公車不列**（`plan.php` 的 `appPlanCatch`、`busod.php` 的 `appBusOdRuns`）：每班火車到站後，那天還有沒有接駁公車（從地標出發則是往前看）；主要路線沒開、並列的有開就換成那一條，都沒有就當成沒有公車、只寫距離。
-    判斷順序：這個方向有班表只看班表（含停駛日）→ 沒有班表看首末班 → 都沒有就照列（例如 TDX 沒給班表的哈佛快線）
+  - **沒開的公車不列**（`plan.php` 的 `appPlanCatch`、`busruns.php` 的 `appBusOdRuns`）：每班火車到站後，那天還有沒有接駁公車（從地標出發則是往前看）；主要路線沒開、並列的有開就換成那一條，都沒有就當成沒有公車、只寫距離。
+    判斷順序：這個方向有班表或班距就照它推算（含停駛日）→ 沒有的看對向（開到底站再加 `APP_BUS_RUN_TURN_MINUTES` 分）→ 都沒有看首末班 → 連首末班都沒有就照列（例如 TDX 沒給班表的哈佛快線），多算 `APP_PLAN_BUS_WAIT` 分等車
   - **接不上的不列**（`appPlanMeet`）：起點和終點同一套規則，只是過程顛倒。從地標出發時，公車要在火車開車前到站；到地標時，下車後還要有公車，而且趕得上「幾點前要到」
   - **不叫人走去比較遠的站**（`trips.php` 的 `appTripsCloser`，只有旅程有）：走路去搭的那班車，中途會停走路更近的站時，改在那一站上車，下車也一樣（台北101 不用走到象山，在台北101/世貿上同一班）。同一條路由從那一站重查，時刻、票價照查到的；會比較早出門或比較晚到時不改
-  - **鐵路、公車各至少一種**（`trips.php` 的 `appTripsDrop`，只有旅程有）：兩種都要找時，慢很多而被拿掉的那一邊留一種搭法；`use` 只選一種時不管。
+  - **鐵路、公車各至少一種**（`trips.php` 的 `appTripsDrop`，只有旅程有）：有一端是站牌或座標、兩種都要找時，慢很多而被拿掉的那一邊留一種搭法；`use` 只選一種時不管。
+    兩端都是車站時不保底：鐵路明顯很慢時才找公車，而且要比最快的鐵路快 `APP_TRIPS_BUS_FASTER` 分鐘以上才列。完整的規則在 [rail-transfer](../rail-transfer/SKILL.md)「旅程：鐵路和公車一起找」
     公車路線有好幾條子路線（停靠方式不同，例如國道客運）時一起對班次（`appTripsBusWays`），不能只看估計最快的那一條，它可能一天只有幾班
   - **車站附近多遠以內的站牌都算**（`plan.php` 的 `appStationBusMeters`）：`server/libs/txapi/transfer/data/transfer_settings.json` 的 `BusStops` 一站一站設定公尺數（寫 `TransferGroupID` 是整個群組，或寫 `StationUIDs`），
     主要車站 500，轉運站或熱門景點的站牌更遠的另外加大（臺南轉運站、往太魯閣的「興田」）。沒列的車站：起訖站用 `APP_BUS_NEARBY_RADIUS_DEFAULT`，要接公車的車站用 `APP_PLAN_BUS_HERE`。用戶自己在「進階條件」選了別的範圍時，起訖站照用戶選的。
@@ -147,7 +148,7 @@ AssistantChat → stores/assistant.js → ai/client.js（CHANG_JSON SDK）
   - **最近的車站接不上時多試幾站**（`appPlanMore`）：從地標附近公車直接開得到的車站裡挑，離另一端比地標近的優先，火車班次多的先，最多 `APP_PLAN_MORE_STATIONS` 個，不維護大站清單
 - 從用戶的位置出發時，沒有公車接、要自己過去超過 `APP_NEAREST_MAX_METERS` 的方案不列（旅程頁照列）
 - 離最近的車站與站牌都超過 `APP_NEAREST_MAX_METERS`（`libs/config.json`，經 `public_info/init` 的 `Ai.NearestMax` 給前端）→「離任何車站都還很遠」；有站但到不了（離島）→「沒有找到方案」
-- **記憶體不夠當成查不到，不調高主機的上限**：用到 `memory_limit` 的 `APP_PLAN_MEMORY_PERCENT`% 就停（`appTick`）；一次讀進太多、來不及停而用完時，PHP 會直接結束程式，由 `appPlanGuard` 在結束時補上一樣的「沒有方案」。
+- **記憶體不夠當成查不到，不調高主機的上限**：實際用到 `memory_limit` 的 `APP_PLAN_MEMORY_PERCENT`% 就停（`appTick`；看實際用量，不看向系統要的量，後者含可以再用的空格），停之前先放掉可以再算的暫存（`appMemoryTrim`），放了還是不夠才停；一次讀進太多、來不及停而用完時，PHP 會直接結束程式，由 `appPlanGuard` 在結束時補上一樣的「沒有方案」。
   多試車站時才超過時間或記憶體的，照列第一輪算好的
 - 有一部分沒查成功時照列查到的，並說方案可能不完整（回應的 `Incomplete`）；一個都沒有時當成查詢失敗（50323），不說「沒有方案」。查詢都成功、只是沒有方案時是正常結果，不重試
 - 算太久回 50324、同一 IP 前一個還沒算完回 42905。前端（`ai/wait.js`）：後端說等幾秒而且等得起就等完再試，否則說明原因，讓用戶按「重試」；重試只重做指令，不再問 LLM

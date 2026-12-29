@@ -14,6 +14,7 @@
    cd client && npm install && npm test && npm run build
    php server/agent/skills/rail-transfer/scripts/route_regression.php
    php server/agent/skills/rail-transfer/scripts/trips_test.php
+   php server/agent/skills/rail-transfer/scripts/tripnet_test.php
    php server/agent/skills/ai-assistant/scripts/plan_test.php
    ```
 5. 要改線上的檔案時才需要主機工具：照 `custom/agent/README.md` 取回 `dev_sync.php`，本機與線上的輸出用 `server/agent/claude/compare/livecmp.php` 比對
@@ -28,7 +29,7 @@ commit、推到哪個分支、合併，都要 Melix 在對話裡明說；推送�
   - 旅程、軌道運輸、公車起訖共用起訖欄位 `EndField.vue`、選站視窗 `StationPicker.vue`（車站和公車站牌）、路網圖與地圖元件（地圖供應商可以抽換，做法見 `client/README.md`）
   - 助理問起訖一律列小卡，點了開旅程。同名地點依兩端的生活圈、距離和縣市可能性挑（`server/libs/txapi/app/place.php`）
   - 公車的上下車限制只看國道客運，市區公車與一般公路客運每一站都可以上下車（TDX 臺北、新北的標記不可信）。資料庫照存原值，查詢時才判斷（`bus.php` 的 `appBusLimitSql`）
-  - 鐵路、公車都要找時兩邊各至少列一個方案。主要車站找站牌的範圍可以一站一站設定（`transfer_settings.json` 的 `BusStops`），國道客運跨生活圈的估計車程乘以 `APP_BUS_OD_FREEWAY_PERCENT`
+  - 鐵路、公車一起找的規則在 `rail-transfer` 的「旅程：鐵路和公車一起找」。主要車站找站牌的範圍可以一站一站設定（`transfer_settings.json` 的 `BusStops`），國道客運跨生活圈的估計車程乘以 `APP_BUS_OD_FREEWAY_PERCENT`
 - 下一輪先做介面（[TODO.md](TODO.md) 第一節）
 - 規則與做法寫在各個 SKILL：找路與旅程在 `rail-transfer`、`ai-assistant`，公車在 `bus-data`，畫面在 `client/README.md`
 

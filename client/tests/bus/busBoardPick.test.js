@@ -1,9 +1,9 @@
 /**
- * utils/busBoardPick.js（路線頁選上車站）回歸測試：能不能上車、最近的站、站名篩選、距離顯示
+ * utils/busBoardPick.js（路線頁選上車站）回歸測試：最近的站、站名篩選、距離顯示
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { canAlight, canBoard, distanceM, distanceParts, filterStops, nearestStops, normName } from '../../src/utils/busBoardPick.js'
+import { distanceM, distanceParts, filterStops, nearestStops, normName } from '../../src/utils/busBoardPick.js'
 
 const stop = (uid, zh, en, lat, lon, o = {}) => ({ StopUID: uid, StopName: { Zh_tw: zh, En: en }, Position: lat == null ? null : { Lat: lat, Lon: lon }, ...o })
 // 臺北車站附近往東一路排過去（每站約 100 公尺），最後一站是終點、第三站只下車、第四站沒有座標
@@ -16,33 +16,23 @@ const stops = [
   stop('E', '終點站', 'Terminal', 25.0478, 121.521),
 ]
 
-test('canBoard：終點站、只下車的站不能選，超出範圍也不行', () => {
-  assert.deepEqual(
-    stops.map((_, i) => canBoard(stops, i)),
-    [true, true, false, true, true, false],
-  )
-  assert.equal(canBoard(stops, -1), false)
-  assert.equal(canBoard(stops, 99), false)
-  assert.equal(canBoard([], 0), false)
-})
-
 test('distanceM：經度差 0.001 度在北緯 25 度約 100 公尺', () => {
   const d = distanceM(25.0478, 121.517, 25.0478, 121.518)
   assert.ok(d > 95 && d < 105, String(d))
   assert.equal(distanceM(25, 121, 25, 121), 0)
 })
 
-test('nearestStops：只取能上車、有座標的站，同站只算第一次，依距離排序', () => {
+test('nearestStops：終點站、只下車的站也算，沒有座標的不算，同站只算第一次，依距離排序', () => {
   const r = nearestStops(stops, 25.0478, 121.5181, 5)
-  assert.deepEqual(r.map((x) => x.index), [1, 0])
+  assert.deepEqual(r.map((x) => x.index), [1, 2, 0, 5])
   assert.ok(r[0].meters < 20)
   assert.equal(nearestStops(stops, NaN, 121.5).length, 0)
   assert.equal(nearestStops(stops, 25.0478, 121.517, 1).length, 1)
 })
 
-test('filterStops：中英文名、臺台、大小寫與空白都比得到；不能上車的也列出但標 ok=false', () => {
+test('filterStops：中英文名、臺台、大小寫與空白都比得到', () => {
   assert.deepEqual(filterStops(stops, '台北').map((x) => x.index), [0, 4])
-  assert.deepEqual(filterStops(stops, 'ntu hos').map((x) => [x.index, x.ok]), [[1, true], [2, false]])
+  assert.deepEqual(filterStops(stops, 'ntu hos').map((x) => x.index), [1, 2])
   assert.deepEqual(filterStops(stops, '台大醫院').map((x) => x.index), [1, 2])
   assert.equal(filterStops(stops, '').length, stops.length)
   assert.equal(filterStops(stops, '  ').length, stops.length)
@@ -59,10 +49,4 @@ test('normName、distanceParts', () => {
   assert.deepEqual(distanceParts(1000), { unit: 'km', n: 1 })
   assert.deepEqual(distanceParts(12345), { unit: 'km', n: 12.3 })
   assert.equal(distanceParts(NaN), null)
-})
-
-test('canAlight：起點站、只上車的站不能當下車站', () => {
-  const list = [{}, { BoardLimit: 1 }, { BoardLimit: -1 }, {}].map((s, i) => ({ StopUID: String(i), StopName: { Zh_tw: `站${i}` }, ...s }))
-  assert.deepEqual(list.map((_, i) => canAlight(list, i)), [false, false, true, true])
-  assert.equal(canAlight(list, 9), false)
 })
