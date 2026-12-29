@@ -32,7 +32,7 @@ function &rebuildHeld()
 
 /**
  * 拿到鎖才執行 $fn。$wait：最多等幾秒（0＝不等，INF＝一直等）。回傳 [有沒有拿到鎖, $fn 的回傳值]；例外照常丟出，鎖一定會放。
- * 鎖檔開不了丟 RuntimeException；同一個行程已經拿著同一把鎖時丟 LogicException（等下去會卡住自己）
+ * 鎖檔開不了、或 INF 時 flock 失敗丟 RuntimeException；同一個行程已經拿著同一把鎖時丟 LogicException（等下去會卡住自己）
  */
 function rebuildLock($file, $wait, callable $fn)
 {
@@ -50,7 +50,11 @@ function rebuildLock($file, $wait, callable $fn)
     try {
         $end = microtime(true) + $wait;
         while (!flock($fp, $wait === INF ? LOCK_EX : LOCK_EX | LOCK_NB)) {
-            if ($wait === INF || microtime(true) >= $end) {
+            // 一直等的拿不到鎖不是別人在建，是鎖本身出錯：丟出來，不能當成做完了（後臺會回報成功）
+            if ($wait === INF) {
+                throw new RuntimeException('無法取得鎖 ' . basename($file));
+            }
+            if (microtime(true) >= $end) {
                 return [false, null];
             }
             usleep(250000);

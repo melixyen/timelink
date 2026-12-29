@@ -56,7 +56,7 @@ php server/agent/skills/data-pipeline/scripts/pipeline.php mirror --transport=al
 離線資料庫、轉乘群組、公車路網檔、整理好的小檔，都可能在查詢途中才建（第一次用到、來源變了）。這種地方一律用
 `server/libs/rebuild.php` 的 `rebuildOnce()`（只存一份整理結果的小檔用 `rebuildCache()`），**不要自己寫鎖、不要直接寫檔**：
 
-- 同時只有一個人建。後面的人看到有人在建就不再建：舊的完整滿足這次要查的就先用舊的，不行才等，最多 `REBUILD_WAIT_SECONDS` 秒，超過回 503（50325）
+- 同時只有一個人建。後面的人看到有人在建就不再建：舊的完整滿足這次要查的就先用舊的，不行才等，最多 `REBUILD_WAIT_SECONDS` 秒，超過回 503（50325）；方案查詢（`appPlanTry` 記下的失敗）只有一個方案都沒有時才回，用 `appPlanFailure()` 判斷
 - 舊的能不能先用由各處判斷（`old`）。判斷不了、或舊的和別的資料對不起來時，不給 `old`，一律等
 - 更新資料的一方（後臺同步、手動重建、`mirror --build`）要的是新的：不用舊的，排隊等到輪到自己
 - 新增或改到這種地方後，跑 `php server/agent/skills/data-pipeline/scripts/rebuild_test.php`；它也會檢查有沒有別處自己寫鎖或直接寫檔

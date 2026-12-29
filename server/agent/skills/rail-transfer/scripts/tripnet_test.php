@@ -25,6 +25,13 @@ function ok($what, $yes, $detail = null)
     }
 }
 
+/* 服務日沒有 ServiceDay（weekmask 是 NULL）也沒有特殊日期：appBusRunStarts 當成每天都開，哪幾個小時有車也要一樣（不讀資料） */
+$x = ['lag' => ['0|0' => [1 => 0, 2 => 5]], 'offs' => [], 'span' => [], 'rows' => [0 => [0 => [['on' => 'S1', 'dep' => [420, 480, 540], 'offset' => null]]]],
+      'svc' => ['S1' => ['service_id' => 'S1', 'weekmask' => null, 'special' => null]]];
+ok('沒有服務日資料的班次：哪幾個小時有車和發車時刻一致', count(appBusRunStarts($x, 0, 0, 1, '2026-12-28')) === 3 && appBusRunHours($x, 0, 0, 1) === (1 << 7 | 1 << 8 | 1 << 9), appBusRunHours($x, 0, 0, 1));
+$x['svc']['S1']['weekmask'] = 2;   // 只有星期一
+ok('有服務日資料的照星期幾', appBusRunHours($x, 0, 0, 1) === (1 << 7 | 1 << 8 | 1 << 9) && appBusRunHours($x, 0, 0, 2) === 0, [appBusRunHours($x, 0, 0, 1), appBusRunHours($x, 0, 0, 2)]);
+
 $db = appBusDb();
 
 /* 公車路網檔：站序、停靠站和資料庫一樣 */

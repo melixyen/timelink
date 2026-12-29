@@ -208,7 +208,8 @@ function appBusRunHours(array $x, $dir, $var, $week)
 {
     foreach ($x['svc'] as $id => $svc) {
         $add = in_array(1, array_map('intval', array_column((array) json_decode((string) $svc['special'], true), 'ServiceStatus')), true);
-        $x['svc'][$id] = ['weekmask' => $add ? 127 : (int) $svc['weekmask'], 'special' => null] + $svc;
+        // 沒有 ServiceDay（weekmask 是 NULL）又沒有特殊日期的，appBusRunStarts 當成每天都開：保留 NULL，不能轉成 0（一天都不開）
+        $x['svc'][$id] = ['weekmask' => $add ? 127 : $svc['weekmask'], 'special' => null] + $svc;
     }
     $starts = appBusRunStarts($x, $dir, $var, $week, null) ?? appBusRunTurn($x, $dir, $var, $week, null);
     $bits = 0;

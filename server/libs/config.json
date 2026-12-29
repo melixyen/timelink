@@ -448,7 +448,13 @@
             "group": "方案查詢",
             "level": "public",
             "default": 75,
-            "desc": "app_trip/plan、trips 實際用到主機 PHP 記憶體上限（memory_limit）的百分之幾就停下來，當成沒有方案（留下的是切碎、一時用不到的空格，不要調到 80 以上）；多試車站時才超過的，照列已經算好的方案。不會調高主機的上限。0＝不檢查"
+            "desc": "app_trip/plan、trips 實際用量（memory_get_usage()）到主機 PHP 記憶體上限（memory_limit）的百分之幾，先放掉可以再算的暫存，放完還是在這條線的 92% 以上才停下來，當成沒有方案；多試車站時才超過的，照列已經算好的方案。向系統要的量另外看 APP_MEMORY_SYSTEM_PERCENT。不會調高主機的上限。0＝不檢查"
+        },
+        "APP_MEMORY_SYSTEM_PERCENT": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 90,
+            "desc": "app_trip/plan、trips 向系統要的量（memory_get_usage(true)，含放掉了、還沒還給系統的空格）到 memory_limit 的百分之幾，先回收空格，還是超過才放掉可以再算的暫存；本身不會讓查詢停止（停不停看 APP_PLAN_MEMORY_PERCENT）。PHP 是在這個量加上新要的一塊超過上限時用完記憶體、直接結束程式。回收過一次後，實際用量要再多用上限的 5% 才再回收。0＝不檢查"
         },
         "APP_PLAN_WALK_MPM": {
             "group": "方案查詢",

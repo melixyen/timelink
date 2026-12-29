@@ -1614,36 +1614,41 @@ function appTripsNet(array $from, array $to, array $at, array $q, array $env, $l
     $out = $memo = [];
     $ways = 0;
     $kept = ['rail' => 0, 'bus' => 0];
-    foreach ($list as $j) {
-        appTick($until);
-        // 名額滿了以後，只補還沒有的那一種
-        if ($ways >= $limit && !array_filter(['rail', 'bus'], function ($k) use ($j, $kept) { return $j['uses'][$k] && !$kept[$k]; })) {
-            continue;
-        }
-        $t = $back ? (int) floor($j['arr'] / 60) : (int) ceil($j['dep'] / 60);
-        // 頭一班是不知道幾點有車的公車：等車的時間已經算過，不再等一次（appPlanBusAt 會再加）
-        $edge = $back ? end($j['legs']) : $j['legs'][0];
-        $t += empty($edge['held']) ? 0 : ($back ? 1 : -1) * max(0, (int) APP_PLAN_BUS_WAIT);
-        $hits = $show($j['code'], $t, ($j['arr'] - $j['dep']) / 60 + 60);
-        if ($fast !== null) {
-            $hits = array_filter($hits, function ($x) use ($fast, $at, $back, $window) {
-                return ($window ? $x['TravelMinutes'] : ($back ? $at['minute'] - $x['DepartureMinute'] : $x['ArrivalMinute'] - $at['minute'])) <= $fast;
-            });
-        }
-        if (!$hits) {
-            continue;
-        }
-        $ways++;
-        array_push($out, ...array_values($hits));
-        // 有搭鐵路的前兩種（前後的接駁不同）：鐵路那一段的其他選擇也列
-        if ($fast === null && $j['uses']['rail'] && $kept['rail'] < 2) {
-            foreach (appTripNetVariants($j, $at, $q, $env, $memo) as $x) {
-                array_push($out, ...$show($x, $t, null));
+    // 時間或記憶體不夠時，已經組好的方案照列（APP_NET_SECONDS），不整個丟掉
+    try {
+        foreach ($list as $j) {
+            appTick($until);
+            // 名額滿了以後，只補還沒有的那一種
+            if ($ways >= $limit && !array_filter(['rail', 'bus'], function ($k) use ($j, $kept) { return $j['uses'][$k] && !$kept[$k]; })) {
+                continue;
+            }
+            $t = $back ? (int) floor($j['arr'] / 60) : (int) ceil($j['dep'] / 60);
+            // 頭一班是不知道幾點有車的公車：等車的時間已經算過，不再等一次（appPlanBusAt 會再加）
+            $edge = $back ? end($j['legs']) : $j['legs'][0];
+            $t += empty($edge['held']) ? 0 : ($back ? 1 : -1) * max(0, (int) APP_PLAN_BUS_WAIT);
+            $hits = $show($j['code'], $t, ($j['arr'] - $j['dep']) / 60 + 60);
+            if ($fast !== null) {
+                $hits = array_filter($hits, function ($x) use ($fast, $at, $back, $window) {
+                    return ($window ? $x['TravelMinutes'] : ($back ? $at['minute'] - $x['DepartureMinute'] : $x['ArrivalMinute'] - $at['minute'])) <= $fast;
+                });
+            }
+            if (!$hits) {
+                continue;
+            }
+            $ways++;
+            array_push($out, ...array_values($hits));
+            // 有搭鐵路的前兩種（前後的接駁不同）：鐵路那一段的其他選擇也列
+            if ($fast === null && $j['uses']['rail'] && $kept['rail'] < 2) {
+                foreach (appTripNetVariants($j, $at, $q, $env, $memo) as $x) {
+                    array_push($out, ...$show($x, $t, null));
+                }
+            }
+            foreach (['rail', 'bus'] as $k) {
+                $kept[$k] += (int) $j['uses'][$k];
             }
         }
-        foreach (['rail', 'bus'] as $k) {
-            $kept[$k] += (int) $j['uses'][$k];
-        }
+    } catch (AppTimeout | AppMemoryLow $e) {
+        error_log('[app_trip/trips] 鐵路＋公車一起找，列方案時停下來，先列已經組好的 ' . count($out) . ' 筆：' . $e->getMessage());
     }
     return $out;
 }

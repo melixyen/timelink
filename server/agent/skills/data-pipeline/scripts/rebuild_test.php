@@ -101,6 +101,24 @@ try {
 }
 $ok('同一個行程再拿同一把鎖會報錯，不會卡死', $e !== null && rebuildHeld() === []);
 
+// 鎖本身出錯（flock 失敗）：一直等的那一方要報錯，不能當成拿到了或做完了（用一個不支援 flock 的檔案系統試）
+class RebuildTestNoLock
+{
+    public $context;
+    public function stream_open($path, $mode, $options, &$opened) { return true; }
+    public function stream_lock($op) { return false; }
+    public function stream_close() {}
+    public function url_stat($path, $flags) { return ['mode' => 040755]; }
+}
+stream_wrapper_register('nolock', 'RebuildTestNoLock');
+$ran = false;
+try {
+    rebuildLock('nolock://d/a.lock', INF, function () use (&$ran) { $ran = true; });
+    $e = null;
+} catch (RuntimeException $e) {
+}
+$ok('一直等的拿不到鎖（flock 失敗）會報錯，不會不做事又當成成功', $e !== null && !$ran && rebuildLock('nolock://d/a.lock', 0, 'time') === [false, null] && rebuildHeld() === []);
+
 $n = 0;
 $f = function () use (&$n) { $n++; return ['a' => 1.5]; };
 $a = [rebuildCache($dir . '/c.json', 's1', $f), rebuildCache($dir . '/c.json', 's1', $f), rebuildCache($dir . '/c.ser', 's1', $f), rebuildCache($dir . '/c.ser', 's2', $f)];

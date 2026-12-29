@@ -397,7 +397,7 @@ GET https://{$host}/txapi/admin_cache/purge?purge=all|<路徑前綴>       清�
 - 沒帶 func（例如 `/txapi/public_station`）回該 action 的功能清單（JSON），不計入查詢次數
 - 成功：`{"ok": true, "action", "func", "data": …, "meta": {"dataUpdatedAt", …}}`（`app_` 的 meta 另有 `tier`）；
   失敗：`errorCode`、`errorName`、`errorMsg`（代碼 40020～40023、40420、50320、50321、50325 見 `/txapi/errors`）
-- 503（50325）是離線資料正在更新、等太久：照 `Retry-After` 的秒數再試一次就好
+- 503（50325）是離線資料正在更新、等太久：照 `Retry-After` 的秒數再試一次就好。方案查詢（`app_trip/plan`、`app_trip/trips`）只有一個方案都沒有時才回 50325；有一部分查得到時照樣回方案，沒查成的部分列在 `Incomplete`
 - 欄位名稱沿用 TDX 的大寫開頭寫法（`StationUID`、`LineUID`…）
 - 多語系名稱（`StationName`、`LineName`、`OperatorNames`、`TrainType.Name`）是 `{Zh_tw, En, Ja}` 物件；TDX 或本站寫死的資料缺某個語言時，
   依補充名稱 `libs/txapi/data/name_supplements.json` 補上（例如高鐵、高捷路線與營運單位的英文）。營運單位另有中文字串 `OperatorName`（相容舊版）

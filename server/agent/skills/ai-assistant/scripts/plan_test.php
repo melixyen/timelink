@@ -49,7 +49,15 @@ if (($argv[1] ?? '') === '--call') {
         echo '{}';
     } else {
         ini_set('error_log', '/dev/null');
-        echo json_encode(appPlanAnswer(appPlanParams(), $env));
+        if ($case === 'rebuild') {
+            // 公車那一部分碰到別人正在重建、等太久；鐵路那一部分是別的錯誤
+            $env['nearest'] = function () { throw new RebuildBusy('bus_net'); };
+        }
+        try {
+            echo json_encode(appPlanAnswer(appPlanParams(), $env));
+        } catch (RebuildBusy $e) {
+            appErrorRebuilding();   // 同入口 actionRun
+        }
     }
     exit;
 }
@@ -202,6 +210,20 @@ $thrown = function ($o, $env) {
     return '';
 };
 same('失敗：一個方案都沒有時當成失敗', $thrown([], env(['journeys' => $down, 'nearest' => $down])), 'AppPlanFailed');
+// 別人正在重建資料、等太久（RebuildBusy）：一個方案都沒有時回 50325，不是 50323；有方案時照樣列
+$busy = function () { throw new RebuildBusy('bus_net'); };
+$cls = function (array $failed) { return get_class(appPlanFailure(new ArrayObject($failed))); };
+same('重建中：不在第一筆也認得出來；沒有時照舊是查詢失敗', [$cls([['rail', new RuntimeException('down')], ['bus', new RebuildBusy('x')]]), $cls([['rail', new RuntimeException('down')]])], ['RebuildBusy', 'AppPlanFailed']);
+$to = new ArrayObject();
+$d = plan([], env(['journeys' => $busy, 'nearest' => $give([stop(26)]), 'busPlan' => $give([busTrip(50, 0)]), 'failedTo' => $to]));
+same('重建中：有方案時照樣列並標出來，借用的一方（旅程）拿得到原本的例外', [$kinds($d), $d['Incomplete'], array_values(array_unique(array_map(function ($f) { return get_class($f[1]); }, $to->getArrayCopy())))], [['bus'], ['rail'], ['RebuildBusy']]);
+$got = '';
+try {
+    plan([], env(['journeys' => $down, 'nearest' => $busy]));
+} catch (RebuildBusy | AppPlanFailed $e) {
+    $got = get_class($e);
+}
+same('重建中：一個方案都沒有時丟 RebuildBusy', $got, 'RebuildBusy');
 same('沒有方案：查詢都成功時照常回，不是失敗', [plan([], env())['Reason'], plan([], env())['Incomplete']], ['noPlan', []]);
 $late = ['until' => microtime(true) - 1];
 same('逾時：不回算到一半的，也不再查', $thrown([], env($late + ['journeys' => $never, 'nearest' => $never])), 'AppTimeout');
@@ -527,6 +549,36 @@ $memo = ['x' => str_repeat('x', 150 * 1048576)];
 $near = (int) ceil(memory_get_usage() / 1048576 / ((int) APP_PLAN_MEMORY_PERCENT + 3) * 100) . 'M';
 same('記憶體：先放掉可以再算的暫存，夠了就不停', [$low($near, INF), count($memo)], [false, 0]);
 unset($memo);
+// 向系統要的量超過 APP_MEMORY_SYSTEM_PERCENT、實際用得不多（空格多）：先回收、清暫存，不停；剛清過、沒再多用多少時不再清
+$fill = [];
+for ($i = 0; $i < 60000; $i++) {
+    $fill[] = str_repeat('x', 1000);
+}
+for ($i = 0; $i < 60000; $i += 2) {
+    unset($fill[$i]);
+}
+$memo = &appNetworkPrefixMemo();
+$cleaned = &appMemoryCleaned();
+$sysTick = function ($mb) use ($limit) {
+    if (ini_set('memory_limit', $mb . 'M') === false) {
+        return '上限設不下去';
+    }
+    try {
+        appTick(INF);
+        return false;
+    } catch (AppMemoryLow $e) {
+        return true;
+    } finally {
+        ini_set('memory_limit', $limit);
+    }
+};
+$cleaned = 0;
+$memo = ['x' => 1];
+$mb = (int) ceil(memory_get_usage(true) / 1048576 / ((int) APP_MEMORY_SYSTEM_PERCENT + 4) * 100);
+same('記憶體：向系統要的量快到上限、實際用得不多時，先回收、清暫存，不停', [memory_get_usage() < $mb * 1048576 * (int) APP_PLAN_MEMORY_PERCENT / 100, $sysTick($mb), count($memo)], [true, false, 0]);
+$memo = ['x' => 1];
+same('記憶體：剛清過、實際用量沒再多用上限的 5% 時不再清', [$sysTick($mb), count($memo)], [false, 1]);
+unset($memo, $cleaned, $fill);
 same('逾時：班次查詢的迴圈裡會停', [$stopped(function () use (&$none) { appJourneysFromRoutes($none, [['legs' => []]], 0, false, 0, 1, 3, $n, null, microtime(true) - 1); }), $stopped(function () { appTick(null); appTick(microtime(true) + 60); })], [true, false]);
 
 // ---------------------------------------------------------------- 車站沒有座標
@@ -577,6 +629,7 @@ foreach (['memoryLow' => '快到上限就停', 'memory' => '來不及檢查就�
     $r = $http('from_lat=25&from_lon=121.5&to_lat=24&to_lon=121', $case);
     same('記憶體：' . $name . '，回查不到', [$r[0], $r[1], $r[3]], [200, null, appPlanNone()]);
 }
+same('錯誤代碼：別人正在重建資料、一個方案都沒有', array_slice($http('from_lat=25&from_lon=121.5&to_lat=24&to_lon=121', 'rebuild'), 0, 2), [503, 50325]);
 same('錯誤代碼：資料查不成、一個方案都沒有', array_slice($http('from_lat=25&from_lon=121.5&to_lat=24&to_lon=121', 'down'), 0, 2), [503, 50323]);
 same('錯誤代碼：同一 IP 前一個還沒算完', array_slice($http($ends, 'busy'), 0, 2), (int) QUERY_PLAN_IP_RUNNING > 0 ? [429, 42905] : [200, null]);
 

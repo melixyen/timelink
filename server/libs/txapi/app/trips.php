@@ -260,7 +260,7 @@ function appTripsCompute(array $q, array $env)
     foreach (['from' => &$from, 'to' => &$to] as $k => &$end) {
         if ($end === null) {
             if (count($failed)) {
-                throw new AppPlanFailed($failed[0][1]->getMessage(), 0, $failed[0][1]);
+                throw appPlanFailure($failed);
             }
             return [['Reason' => 'placeNotFound', 'Missing' => $k] + $out, $meta];
         }
@@ -325,7 +325,7 @@ function appTripsCompute(array $q, array $env)
         }
     }
     if (!$list && count($failed)) {
-        throw new AppPlanFailed($failed[0][1]->getMessage(), 0, $failed[0][1]);
+        throw appPlanFailure($failed);
     }
     $list = appTripsRank($list, $q, $window, !($from['station'] && $to['station']));
     $meta = appTripsBase($list, $q) + array_diff_key($meta, array_flip(['base', 'base_time', 'base_week', 'base_weekday']));
@@ -451,10 +451,7 @@ function appTripsMixed(array $from, array $to, array $at, array $q, array $env)
     }
     $d = appPlanCompute(['from' => ['end' => $from['plan']], 'to' => ['end' => $to['plan']], 'date' => $env['day'], 'week' => $q['week'], 'time' => $at['minute'], 'at' => $at,
                          'by' => $q['by'], 'only' => 'rail', 'prefer' => ['transfers' => 'transfers', 'duration' => 'shortest', 'fare' => 'cheapest'][$q['sort']] ?? '',
-                         'extra' => $q['extra'], 'max_transfers' => $q['max_transfers'], 'limit' => $q['limit']], $env);
-    foreach ($d['Incomplete'] as $what) {
-        $env['failed'][] = [$what, new RuntimeException('app_trip/plan: ' . $what)];
-    }
+                         'extra' => $q['extra'], 'max_transfers' => $q['max_transfers'], 'limit' => $q['limit']], ['failedTo' => $env['failed']] + $env);
     return array_map(function ($c) use ($from, $to, $at, $q, $env) {
         return appTripsFromCard(appTripsCloser($c, $from, $to, $at, $q, $env), $from, $to);
     }, $d['Cards']);

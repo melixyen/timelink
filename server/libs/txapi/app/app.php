@@ -72,7 +72,15 @@ class AppMemoryLow extends RuntimeException
 {
 }
 
-/** 查詢的迴圈裡用：超過 $until（microtime 的秒數，INF＝不限時間）丟 AppTimeout、記憶體快用完丟 AppMemoryLow 停下來。null＝都不檢查 */
+/**
+ * 查詢的迴圈裡用：超過 $until（microtime 的秒數，INF＝不限時間）丟 AppTimeout、記憶體快用完丟 AppMemoryLow 停下來。null＝都不檢查。
+ * 記憶體看兩條線（Melix 2026-12-29）：
+ *   實際用量（memory_get_usage()）超過 APP_PLAN_MEMORY_PERCENT：先清暫存（appMemoryTrim），清完降到那條線的 APP_MEMORY_TRIM_PERCENT% 以下就繼續，不然才停
+ *   向系統要的量（memory_get_usage(true)）超過 APP_MEMORY_SYSTEM_PERCENT：先回收零散的空格（gc_mem_caches），還超過才清暫存；本身不會讓查詢停止。
+ *     PHP 真正用完記憶體是在要新的一大塊、加上去超過 memory_limit 時，空格多、實際用得不多時這條線防的是這個
+ * 向系統要的量那條線：清過一次以後，實際用量要再多用上限的 APP_MEMORY_CLEAN_GAP% 才再清，免得在線的上下一直清、一直重算
+ *（實際用量那條線不用：清完要降到 APP_MEMORY_TRIM_PERCENT% 以下才繼續，再碰到時已經多用了一段）
+ */
 function appTick($until)
 {
     if ($until === null) {
@@ -81,20 +89,45 @@ function appTick($until)
     if (microtime(true) > $until) {
         throw new AppTimeout('timeout');
     }
+    $limit = appMemoryLimit();
+    if ($limit <= 0) {
+        return;
+    }
     $max = appMemoryMax();
-    // 看實際用掉的量：向系統要的（memory_get_usage(true)）含已經放掉、還可以再用的空格，長途查詢常多出三四成，看它會太早停
-    if ($max > 0 && memory_get_usage() > $max && !appMemoryTrim($max)) {
-        throw new AppMemoryLow('記憶體用了 ' . intdiv(memory_get_usage(), 1048576) . ' MB，超過上限 ' . ini_get('memory_limit') . ' 的 ' . (int) APP_PLAN_MEMORY_PERCENT . '%');
+    $use = memory_get_usage();
+    if ($max > 0 && $use > $max) {
+        appMemoryTrim();
+        $use = memory_get_usage();
+        if ($use > $max * APP_MEMORY_TRIM_PERCENT / 100) {
+            throw new AppMemoryLow('記憶體用了 ' . intdiv($use, 1048576) . ' MB，超過上限 ' . ini_get('memory_limit') . ' 的 ' . (int) APP_PLAN_MEMORY_PERCENT . '%');
+        }
+        return;
+    }
+    $sys = $limit * (int) APP_MEMORY_SYSTEM_PERCENT / 100;
+    $last = &appMemoryCleaned();
+    if ($sys > 0 && memory_get_usage(true) > $sys && $use >= $last + $limit * APP_MEMORY_CLEAN_GAP / 100) {
+        gc_mem_caches();
+        if (memory_get_usage(true) > $sys) {
+            appMemoryTrim();
+        }
+        $last = memory_get_usage();
     }
 }
 
-/**
- * 記憶體快到停止線時，先放掉可以再算、再讀的暫存：展開過的發車時刻、找路線的中間結果。
- * 回傳夠不夠繼續：要降到停止線的 APP_MEMORY_TRIM_PERCENT% 以下，不然馬上又會碰到，一直放、一直重算
- */
+/** 清完暫存後要降到停止線的百分之幾以下才繼續；不然馬上又會碰到，一直放、一直重算 */
 const APP_MEMORY_TRIM_PERCENT = 92;
+/** 上次清完以後，實際用量再多用 memory_limit 的百分之幾才再清 */
+const APP_MEMORY_CLEAN_GAP = 5;
 
-function appMemoryTrim($max)
+/** 上次清完暫存或回收空格後的實際用量（位元組） */
+function &appMemoryCleaned()
+{
+    static $last = 0;
+    return $last;
+}
+
+/** 放掉可以再算、再讀的暫存：展開過的發車時刻、找路線的中間結果；放完把空出來的記憶體還給系統（gc_mem_caches） */
+function appMemoryTrim()
 {
     $all = &appRouterCache();
     foreach (array_keys($all) as $week) {
@@ -103,16 +136,24 @@ function appMemoryTrim($max)
     $memo = &appNetworkPrefixMemo();
     $memo = [];
     appRailMinutesTable(true);
-    return memory_get_usage() <= $max * APP_MEMORY_TRIM_PERCENT / 100;
+    gc_mem_caches();
+    $last = &appMemoryCleaned();
+    $last = memory_get_usage();
 }
 
-/** 記憶體實際用到多少位元組就停：memory_limit 的 APP_PLAN_MEMORY_PERCENT%；主機不限制（-1）或設定是 0 時回 0 */
-function appMemoryMax()
+/** 主機的 memory_limit（位元組）；不限制（-1）或讀不出來時回 0 */
+function appMemoryLimit()
 {
     if (!preg_match('/^(\d+)\s*([KMG]?)/i', (string) ini_get('memory_limit'), $m)) {
         return 0;
     }
-    return (int) ($m[1] * ['' => 1, 'K' => 1024, 'M' => 1048576, 'G' => 1073741824][strtoupper($m[2])] * (int) APP_PLAN_MEMORY_PERCENT / 100);
+    return (int) ($m[1] * ['' => 1, 'K' => 1024, 'M' => 1048576, 'G' => 1073741824][strtoupper($m[2])]);
+}
+
+/** 實際用量到多少位元組就先清暫存、清完不夠就停：memory_limit 的 APP_PLAN_MEMORY_PERCENT%；主機不限制（-1）或設定是 0 時回 0 */
+function appMemoryMax()
+{
+    return (int) (appMemoryLimit() * (int) APP_PLAN_MEMORY_PERCENT / 100);
 }
 
 /**

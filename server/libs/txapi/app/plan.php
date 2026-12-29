@@ -23,6 +23,20 @@ class AppPlanFailed extends RuntimeException
 {
 }
 
+/**
+ * 一個方案都沒有、有資料沒查成功時要丟的例外。$failed：[[哪一部分, 例外], …]（appPlanTry 記下的）。
+ * 任何一筆是別人正在重建資料、等太久（RebuildBusy）就丟它，由入口回 503（50325）與 Retry-After，過一下再查就好；其他回 AppPlanFailed（50323）
+ */
+function appPlanFailure($failed)
+{
+    foreach ($failed as $f) {
+        if ($f[1] instanceof RebuildBusy) {
+            return $f[1];
+        }
+    }
+    return new AppPlanFailed($failed[0][1]->getMessage(), 0, $failed[0][1]);
+}
+
 // ================================================================
 // API
 
@@ -259,7 +273,7 @@ function appPlanCompute(array $q, array $env)
     $out = appPlanNone('');
     $stop = function ($reason, array $more = []) use (&$out, $failed) {
         if (count($failed)) {
-            throw new AppPlanFailed($failed[0][1]->getMessage(), 0, $failed[0][1]);
+            throw appPlanFailure($failed);
         }
         return array_merge($out, ['Reason' => $reason], $more);
     };
@@ -339,6 +353,10 @@ function appPlanCompute(array $q, array $env)
     unset($c);
     $out['Cards'] = array_merge($cards, $bus);
     $out['Incomplete'] = array_values(array_unique(array_column($failed->getArrayCopy(), 0)));
+    // 旅程（appTripsMixed）借用這裡時，沒查成的部分連同原本的例外交回去，RebuildBusy 才認得出來
+    foreach (isset($env['failedTo']) ? $failed : [] as $f) {
+        $env['failedTo'][] = $f;
+    }
     if ($from['kind'] !== 'station' && $first !== null) {
         $out['Near'] = ['Kind' => 'rail', 'Station' => $first['station']['out'], 'Meters' => (int) round($first['meters'])];
     } elseif ($from['kind'] !== 'station' && $stopNear !== null) {
