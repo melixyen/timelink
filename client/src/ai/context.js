@@ -14,9 +14,9 @@ const HISTORY_TEXT_MAX = 400
 export const STEPS_MAX = 4 // 一次回答最多幾個操作指令
 /** 回話語言的參考值（判斷順序寫在後端 prompt/role.md「用哪種語言回話」） */
 const LANG_KEYS = { lang: '介面語言（用戶在網站上選的，次要參考）', browser_lang: '瀏覽器語言（用戶作業系統的，只當輔助）' }
-/** 常用的簡體字與對應的繁體字（一個字對一個字，兩串的順序相同） */
-export const HANS = '这从发车点东么样时间国铁钟请问给应该们个为会对说话边过还进远运达转号线动态预计价钱费买卖换语设开关门网页询楼机场飞龙湾岛岗桥头内与业务两见现实际长马鸟鱼电处报书让认识谢听读写热闹较轻轨厅历张红绿蓝黄银标显无经区环岁单双义云医华兴团园圆图县旧总数则规码类级纪组细终结统继续节订记许试诉详误调课谁质购贵资赶载输迟适选递邮错随难题顺须频顾饭馆验惯愿虑戏护担择拥学宁宝寻导将层币帮广庆库归当录忆怀悬惊户执扩扫抢损摇敌断叠术权条来杂极构检欢气汇没济测浏满滨潜灯灵烦爱状独猫狮营获虽补观览觉誉轮软连离稳积称'
-export const HANT = '這從發車點東麼樣時間國鐵鐘請問給應該們個為會對說話邊過還進遠運達轉號線動態預計價錢費買賣換語設開關門網頁詢樓機場飛龍灣島崗橋頭內與業務兩見現實際長馬鳥魚電處報書讓認識謝聽讀寫熱鬧較輕軌廳歷張紅綠藍黃銀標顯無經區環歲單雙義雲醫華興團園圓圖縣舊總數則規碼類級紀組細終結統繼續節訂記許試訴詳誤調課誰質購貴資趕載輸遲適選遞郵錯隨難題順須頻顧飯館驗慣願慮戲護擔擇擁學寧寶尋導將層幣幫廣慶庫歸當錄憶懷懸驚戶執擴掃搶損搖敵斷疊術權條來雜極構檢歡氣匯沒濟測瀏滿濱潛燈靈煩愛狀獨貓獅營獲雖補觀覽覺譽輪軟連離穩積稱'
+/** 常用的簡體字與對應的繁體字（一個字對一個字，兩串的順序相同）。後半是站牌與路線名稱會用到的字；繁體也會寫的字（台、里、后、制）不放 */
+export const HANS = '这从发车点东么样时间国铁钟请问给应该们个为会对说话边过还进远运达转号线动态预计价钱费买卖换语设开关门网页询楼机场飞龙湾岛岗桥头内与业务两见现实际长马鸟鱼电处报书让认识谢听读写热闹较轻轨厅历张红绿蓝黄银标显无经区环岁单双义云医华兴团园圆图县旧总数则规码类级纪组细终结统继续节订记许试诉详误调课谁质购贵资赶载输迟适选递邮错随难题顺须频顾饭馆验惯愿虑戏护担择拥学宁宝寻导将层币帮广庆库归当录忆怀悬惊户执扩扫抢损摇敌断叠术权条来杂极构检欢气汇没济测浏满滨潜灯灵烦爱状独猫狮营获虽补观览觉誉轮软连离稳积称宫顶庙农丰阳复厂万荣凤树乐脚仑寿势圣岭镇军兰联卫冈丽体罗诚强艺围乡沟贤芦贸龟莲师监邻乌渔亚盐横汉峡风厦训员剑吴约专养块别综职协坜胜陆栅货莺爷锦温税临玛维窑办儿辅侨枫恒屿杨凯仓队产雾伦变劳琼传砖妈宪盘驻铭苏刘禄槟议陈静药视凉绕矿弹劲亲瑶纺尔创诊侧莱浓叶窝启财织郑践禅鸿齐练贡宾沪驾缆简麦鹏梦径妇驶闲众饶濑礼栖悦鸣垦弥疗笃纳坛吕备狱扬栈钢樱净鸡赖渊锡啬赛聪澜贞琏铜纸纬弯亿乔钮饰汤鹭剧萧欧暂壮锋驿纱挥卧辉鲁笼鲲镜涌峦声帅柜稣龄阁鲤战绣领储坝桧叙鹤冻猪钻晋刚阄腾销讯参炼湿种兽轩鳌贺灿润鸭'
+export const HANT = '這從發車點東麼樣時間國鐵鐘請問給應該們個為會對說話邊過還進遠運達轉號線動態預計價錢費買賣換語設開關門網頁詢樓機場飛龍灣島崗橋頭內與業務兩見現實際長馬鳥魚電處報書讓認識謝聽讀寫熱鬧較輕軌廳歷張紅綠藍黃銀標顯無經區環歲單雙義雲醫華興團園圓圖縣舊總數則規碼類級紀組細終結統繼續節訂記許試訴詳誤調課誰質購貴資趕載輸遲適選遞郵錯隨難題順須頻顧飯館驗慣願慮戲護擔擇擁學寧寶尋導將層幣幫廣慶庫歸當錄憶懷懸驚戶執擴掃搶損搖敵斷疊術權條來雜極構檢歡氣匯沒濟測瀏滿濱潛燈靈煩愛狀獨貓獅營獲雖補觀覽覺譽輪軟連離穩積稱宮頂廟農豐陽復廠萬榮鳳樹樂腳崙壽勢聖嶺鎮軍蘭聯衛岡麗體羅誠強藝圍鄉溝賢蘆貿龜蓮師監鄰烏漁亞鹽橫漢峽風廈訓員劍吳約專養塊別綜職協壢勝陸柵貨鶯爺錦溫稅臨瑪維窯辦兒輔僑楓恆嶼楊凱倉隊產霧倫變勞瓊傳磚媽憲盤駐銘蘇劉祿檳議陳靜藥視涼繞礦彈勁親瑤紡爾創診側萊濃葉窩啟財織鄭踐禪鴻齊練貢賓滬駕纜簡麥鵬夢徑婦駛閒眾饒瀨禮棲悅鳴墾彌療篤納壇呂備獄揚棧鋼櫻淨雞賴淵錫嗇賽聰瀾貞璉銅紙緯彎億喬鈕飾湯鷺劇蕭歐暫壯鋒驛紗揮臥輝魯籠鯤鏡湧巒聲帥櫃穌齡閣鯉戰繡領儲壩檜敘鶴凍豬鑽晉剛鬮騰銷訊參煉濕種獸軒鰲賀燦潤鴨'
 const hansSet = new Set(HANS)
 const hantSet = new Set(HANT)
 const toHant = new Map([...HANS].map((c, i) => [c, [...HANT][i]]))
@@ -29,6 +29,8 @@ export function cleanText(v, max) {
 }
 
 const WEEK = ['日', '一', '二', '三', '四', '五', '六']
+/** 日期對照也寫英文的星期：用外文問「Friday」「วันศุกร์」時 LLM 才不會對錯天 */
+const WEEK_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const pad = (n) => String(n).padStart(2, '0')
 /** 台灣時間（固定 UTC+8）：平移後用 getUTC* 讀，和用戶裝置的時區無關 */
 const taipei = (now, days = 0) => new Date(now.getTime() + 8 * 3600000 + days * 86400000)
@@ -40,7 +42,7 @@ export function contextText(message, state, history, { now = new Date(), hasBus 
   const out = [`現在：${ymd(t)}（星期${WEEK[t.getUTCDay()]}）${pad(t.getUTCHours())}:${pad(t.getUTCMinutes())}（台灣時間）`]
   const days = Array.from({ length: 14 }, (_, i) => {
     const d = taipei(now, i)
-    return `${['今天 ', '明天 ', '後天 '][i] || ''}${ymd(d)}（${WEEK[d.getUTCDay()]}）`
+    return `${['今天 ', '明天 ', '後天 '][i] || ''}${ymd(d)}（${WEEK[d.getUTCDay()]} ${WEEK_EN[d.getUTCDay()]}）`
   })
   out.push(`日期對照（說「週X」「星期X」時選表裡最近的那一天；「下週X」選下一個星期一開始那週的）：${days.join('、')}`)
   if (!hasBus) out.push('注意：公車客運目前沒有開放，bus_ 開頭的指令都不能用，要如實告訴用戶。')
@@ -114,10 +116,24 @@ function scriptOf(text, ui) {
   return hans > hant ? '簡體中文' : '繁體中文'
 }
 
-/** convert_to_json 的回應 → { reply, needMore, data: { steps } }；hant：回話要用繁體，把夾雜的簡體字換回來 */
-export function replyOf(res, hant) {
+/** 日文也這樣寫的字（国、会、来）：日文的回話不換 */
+export const JA_SAME = '从点国个会号价网楼机湾内与听写黄无区双云医旧数随愿担学宝将广当断条来气没潜灯状独猫誉称厂万脚寿体芦横峡厦温税儿恒禄静凉瑶莱叶践禅麦梦径礼栖悦弥渊弯欧壮涌声桧叙猪晋参湿'
+/** 日文的寫法和繁體字不同的 */
+export const JA_HANS = '说历绿岁录户乡实读转应关继续变对单经检验选图围团览观钱边营总传铁发样乐荣归权杂战软轻显满滨'
+export const JA_KANJI = '説歴緑歳録戸郷実読転応関継続変対単経検験選図囲団覧観銭辺営総伝鉄発様楽栄帰権雑戦軟軽顕満浜'
+const toJa = new Map([...toHant].filter(([c]) => !JA_SAME.includes(c)))
+;[...JA_HANS].forEach((c, i) => toJa.set(c, [...JA_KANJI][i]))
+
+/** 簡體字換成繁體字（站名、地名：LLM 有時照用戶打的簡體字寫進指令，那樣找不到） */
+export const traditional = (s) => [...s].map((c) => toHant.get(c) || c).join('')
+
+/** convert_to_json 的回應 → { reply, needMore, data: { steps } }；lang：回話語言（langOf），繁體中文和日文把夾雜的簡體字換回來 */
+export function replyOf(res, lang) {
   const steps = (Array.isArray(res.data?.steps) ? res.data.steps : []).filter((s) => s && typeof s === 'object')
   let reply = typeof res.reply_chat === 'string' ? res.reply_chat.trim() : ''
-  if (hant) reply = [...reply].map((c) => toHant.get(c) || c).join('').replace(/([哪這那])里(?!程)/g, '$1裡')
+  if (lang === '日文') reply = [...reply].map((c) => toJa.get(c) || c).join('')
+  // 票價都是新台幣：LLM 用日文、韓文回答時會寫成 487円、487원
+  if (lang === '日文' || lang === '韓文') reply = reply.replace(/(?:NT\$\s*)?(\d[\d,]*)\s*(?:円|원)/g, 'NT$$$1')
+  if (lang === '繁體中文') reply = traditional(reply).replace(/([哪這那])里(?!程)/g, '$1裡')
   return { reply, needMore: !!res.is_need_next_chat, data: { steps: steps.slice(0, STEPS_MAX) } }
 }

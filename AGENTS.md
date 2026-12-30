@@ -12,7 +12,7 @@ agent 資料夾的規則與 skills 在 [server/agent/README.md](server/agent/REA
 | 這次改到 | 要檢查、一起改的 |
 | --- | --- |
 | 頁面、導航、路由、按鈕名稱與位置、操作步驟、手機和電腦的差別 | 參考文件 `server/libs/txapi/ai/prompt/site.md` |
-| 說明頁的文字（`client/language/*.json` 的 `about.*`） | 跑 `node server/agent/skills/ai-assistant/scripts/build_about.mjs` 重新產生 `prompt/about.md`，不要手改 |
+| 說明頁的文字（`client/language/*.json` 的 `about.*`）、按鈕在各語言的字 | 跑 `node server/agent/skills/ai-assistant/scripts/build_about.mjs` 重新產生 `prompt/about.md`，不要手改 |
 | 新增、改名、拿掉功能；查詢條件、可以選的值、網址參數 | 三處一起改：指令說明 `prompt/commands.md`、指令表 `client/src/ai/steps.js` 的 `SPEC`、把指令變成網頁動作的 `client/src/ai/plan.js` |
 | 頁面名稱、送給 LLM 的目前畫面與查詢結果 | `client/src/ai/state.js`、`client/src/ai/context.js`，以及內容相同的 `server/libs/txapi/ai/ai.php` |
 | 助理可以回答的範圍、回話語言與寫法 | `prompt/role.md` |

@@ -46,10 +46,13 @@ function appPlaceCity($name)
     return preg_match('/^(' . implode('|', array_keys(APP_PLACE_CITIES)) . ')(?:[市縣](?!政府))?(.{2,})$/u', str_replace('臺', '台', trim($name)), $m) ? [$m[1], $m[2]] : null;
 }
 
+/** 說的是一整個風景區、站牌名稱比對會落在別處的地方 → 公車停在那裡的站名（只說「阿里山」會對到山下的鄉公所、衛生所） */
+const APP_PLACE_STOPS = ['/^阿里山(國家)?(森林)?(遊樂區|風景區)?$/u' => '阿里山轉運站', '/^富岡(漁港)?碼頭$/u' => '富岡漁港', '/^(東港(渡輪|漁港)?|東琉線)碼頭$/u' => '東琉線碼頭站'];
+
 /** 地點的寫法，照順序試：站牌常用簡稱（「墾丁大街」→「墾丁」、「台中歌劇院」→「歌劇院」、「台灣大學」→「台大」） */
 function appPlaceNames($name)
 {
-    $raw = trim($name);
+    $raw = preg_replace(array_keys(APP_PLACE_STOPS), array_values(APP_PLACE_STOPS), trim($name));
     $short = function ($x) { return preg_replace(APP_PLACE_SIGHTS, '', $x); };
     $head = appPlaceCity($raw)[1] ?? preg_replace('/^(國立|市立)/u', '', $raw);
     return array_values(array_unique(array_filter([$raw, $short($raw), $head, $short($head), preg_replace('/^(國立)?[台臺]灣大學/u', '台大', $raw)], function ($x) { return mb_strlen($x) >= 2; })));

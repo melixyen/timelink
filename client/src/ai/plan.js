@@ -35,6 +35,7 @@
  *   error    { key, name } 做不到的原因
  */
 import { ridesOf, splitTrip, WORTH } from '@/ai/journey'
+import { traditional } from '@/ai/context'
 import { HERE } from '@/ai/steps'
 import { dateOf, endZh } from '@/ai/state'
 import { areaScope, cityScopes, distance, findStation, isAmbiguous, nameOf, nearestStation, norm, positionInText, routeNameVariants, saidIn, sameName, stopNameVariants, systemInText } from '@/ai/resolve'
@@ -65,11 +66,15 @@ class NeedLocation extends Error {}
 const askLocate = (step) => ({ effects: [], ask: { key: 'locate', step } })
 
 /** 執行得了就回計畫；做不到（找不到站名等）回 { effects, error }，網路錯誤照樣往外丟 */
+/** 參數裡的站名、地名、路線名：簡體字換成繁體字 */
+const NAMES = ['from', 'to', 'from_place', 'place', 'name', 'board', 'city']
+const inTraditional = (p) => ({ ...p, ...Object.fromEntries(NAMES.filter((k) => typeof p?.[k] === 'string').map((k) => [k, traditional(p[k])])) })
+
 export async function planStep(step, env) {
   const fn = PLAN[step.method]
   if (!fn) return { effects: [], error: { key: 'unknown', name: '' } }
   try {
-    return await fn(step.params, env)
+    return await fn(inTraditional(step.params), env)
   } catch (e) {
     if (e instanceof PlanError) return { effects: e.effects || [], error: e.info }
     if (e instanceof NeedLocation) return askLocate(step)
@@ -624,7 +629,20 @@ async function askTrip(step, env) {
     return (stop ? distance(at, { lat: stop.Lat, lon: stop.Lon }) : walk.Meters) > env.nearestMax
   }
   const fits = (j) => (!railOnly || (p.only === 'hsr' ? ridesOf(j).some((l) => l.System === 'THSR') : splitTrip(j).rail)) && !beyond(j)
-  const pick = () => (res.data.journeys || []).map((j, i) => ({ j, i })).filter((x) => fits(x.j))
+  // 只搭火車時，公車只用來接到地標：第一班和最後一班火車之間不夾公車，車站那一端也不先搭客運（台北到太魯閣先坐客運到宜蘭）。都是這種時才列
+  const railOnlyRide = (j) => {
+    const bus = ridesOf(j).map((l) => l.Mode === 'bus')
+    const [a, b] = [bus.indexOf(false), bus.lastIndexOf(false)]
+    return !bus.slice(a, b).includes(true) && (a === 0 || mine || landmark(from)) && (b === bus.length - 1 || landmark(to))
+  }
+  // 幾點前要到：已經開走的不列（傍晚問「明早六點前到」，最晚一班可能是今天上午的）。日子是台灣的，和裝置的時區無關
+  const day = values.by === 'arr' && Date.parse(`${p.date || dateOf(values.week, env.now)}T00:00:00+08:00`)
+  const gone = (j) => !!day && day + j.DepartureMinute * 60000 < env.now.getTime() - 60000
+  const pick = () => {
+    const list = (res.data.journeys || []).map((j, i) => ({ j, i })).filter((x) => fits(x.j) && !gone(x.j))
+    const best = onward && p.only === 'rail' ? list.filter((x) => railOnlyRide(x.j)) : []
+    return best.length ? best : list
+  }
   if (!pick().length && onward && !res.data.Reason) res = await ask({ use: 'rail' })
   // 國道客運當長途幹線的走法只有兩地隔得夠遠才有；沒有時改找只搭公車客運的（台北到宜蘭）
   if (values.trunk === COACH && !pick().length && res.data.Reason === 'noPlan') res = await ask({ use: 'bus', trunk: '' })
@@ -671,8 +689,8 @@ async function planCards(p, env) {
   return {
     effects: [],
     near: mine ? await nearOf(shown, at, env) : null,
-    // 只列公車時沒有用到車站，不必說明
-    note: shown.some((x) => splitTrip(x.j).rail) ? note : null,
+    // 改查 LLM 說的車站時一律說明；只搭公車也是到那一站，不是用戶說的地方
+    note,
     assumed: res.meta?.no_schedule ? values.day : '',
     partial: (res.data.Incomplete || []).length > 0,
     asked: note ? p : { ...dropEnd(dropEnd(p, 'from'), 'to'), ...settled('from'), ...settled('to') },

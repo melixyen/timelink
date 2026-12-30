@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * 產生 AI 助理讀的網站說明 server/libs/txapi/ai/prompt/about.md：
- * 內容就是前端「說明」頁（client/language/zh-TW.json 的 about.*），避免同一份說明維護兩次。
+ * 內容就是前端「說明」頁（client/language/zh-TW.json 的 about.*），避免同一份說明維護兩次；
+ * 最後附上按鈕與分頁名稱在各語言介面上的字（BUTTONS），外文問操作時 LLM 才說得出畫面上真正的字。
  *   node server/agent/skills/ai-assistant/scripts/build_about.mjs          寫入
  *   node server/agent/skills/ai-assistant/scripts/build_about.mjs --check  只比對，不同時結束碼 1（client 的 npm test 也會比對）
  */
@@ -11,6 +12,26 @@ import { fileURLToPath } from 'node:url'
 const ROOT = new URL('../../../../../', import.meta.url)
 const SRC = new URL('client/language/zh-TW.json', ROOT)
 export const OUT = new URL('server/libs/txapi/ai/prompt/about.md', ROOT)
+
+/** 會教用戶按的按鈕、分頁、欄位（語言檔的 key） */
+const BUTTONS = [
+  'nav.journey', 'nav.search', 'nav.bus', 'nav.stations', 'nav.lines', 'nav.home', 'nav.pref', 'v3.nav.more',
+  'trip.from', 'trip.to', 'search.button', 'v3.form.again', 'v3.band.edit', 'v3.band.filter', 'v3.form.advanced', 'search.setNow',
+  'diagram.sort.default', 'diagram.sort.Fastest', 'diagram.sort.ShortestTime', 'diagram.sort.FewestTransfers', 'diagram.sort.Cheapest',
+  'diagram.title', 'route.title', 'v3.saved.fav', 'v3.saved.recent', 'trip.trunk', 'search.extra.noHighSpeed', 'search.extra.noExpress', 'search.extra.noCoach',
+  'trip.radius', 'trip.max', 'search.mode.research', 'lines.title', 'station.map', 'station.byBus', 'bus.tool.map', 'bus.od.here',
+  'bus.mode.route', 'bus.mode.stop', 'bus.mode.od', 'bus.tool.fare', 'bus.tool.timetable', 'pref.save', 'ai.plan.open', 'ai.loc.get',
+]
+const BUTTON_LANGS = ['en', 'ja', 'ko', 'es', 'vi', 'id', 'th']
+
+function buttonNames(zh) {
+  const langs = BUTTON_LANGS.map((l) => [l, JSON.parse(readFileSync(new URL(`client/language/${l}.json`, ROOT), 'utf8'))])
+  const rows = BUTTONS.map((k) => {
+    if (!zh[k] || langs.some(([, m]) => !m[k])) throw new Error(`語言檔沒有 ${k}`)
+    return `- ${zh[k]}：${langs.map(([l, m]) => `${l} ${m[k]}`).join('｜')}`
+  })
+  return ['# 按鈕名稱對照（各語言介面上實際顯示的字）', ...rows]
+}
 
 /** 由說明頁的字串組出 about.md；{數字} 這類由畫面帶入的值不寫死，改成不含數值的說法 */
 export function buildAbout() {
@@ -28,6 +49,7 @@ export function buildAbout() {
     }
     out.push('')
   }
+  out.push(...buttonNames(msg))
   return `${out.join('\n').trim()}\n`
 }
 const FILL = {

@@ -93,7 +93,7 @@ function directClient(info, {
           if (mine !== turn) throw failed()
           sdk.config.secret = token
           body = req
-          return replyOf(await sdk.send(text, { timeout: Math.max(5000, until - Date.now()) }), langOf(text, state, history)[0] === '繁體中文')
+          return replyOf(await sdk.send(text, { timeout: Math.max(5000, until - Date.now()) }), langOf(text, state, history)[0])
         } catch (e) {
           if (mine !== turn) throw failed()
           log('chat', e)

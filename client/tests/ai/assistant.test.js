@@ -10,7 +10,7 @@ import { createSseParser, sseFetch } from '@/ai/sse'
 import { backToDraft, takeBatch } from '@/ai/queue'
 import { waitTurn } from '@/ai/wait'
 import { createAiClient } from '@/ai/client'
-import { CHINESE_BODY, contextText, HANS, HANT, langOf, replyOf, STATE_KEYS } from '@/ai/context'
+import { CHINESE_BODY, contextText, HANS, HANT, JA_HANS, JA_KANJI, JA_SAME, langOf, replyOf, STATE_KEYS } from '@/ai/context'
 import { fetchToken } from '@/ai/direct'
 import { api } from '@/api/txapi'
 import { config } from '@/config'
@@ -466,6 +466,29 @@ test('方案：只搭火車、目的地是地標時也查公車接駁，全程�
   assert.deepEqual((await ask('trip_plan', { to: '台中', only: 'hsr' }, { journeys: [byRail(), hsr] }))[0].cards.map((c) => c.open.query.card), ['2'])
 })
 
+test('方案：說搭火車時，車站那一端先搭客運、火車之間夾客運的不列；只有這種走法時照列', async () => {
+  const p = { from: '台北', to: '新城', place: '太魯閣', only: 'rail' }
+  const first = trip([busRide(), train(), walk(50), busRide()])
+  const between = trip([train(), busRide(), train(), walk(50), busRide()])
+  const good = trip([train(), walk(50), busRide()])
+  assert.deepEqual((await ask('trip_plan', p, { journeys: [first, between, good] }))[0].cards.map((c) => c.open.query.card), ['3'])
+  assert.deepEqual((await ask('trip_plan', p, { journeys: [first, between] }))[0].cards.map((c) => c.open.query.card), ['1', '2'])
+})
+
+test('方案：問幾點前要到時，已經開走的不列；都開走了就說沒有方案', async () => {
+  const now = new Date('2026-12-23T17:30:00+08:00')
+  const p = { from: '台北', to: '台中', date: '2026-12-24', time: '06:00', by: 'arr' }
+  // 出發時刻是相對 12/24 的分鐘數：-738＝前一天 11:42（已經開走）、-300＝前一天 19:00
+  const [old, next] = [byRail({ DepartureMinute: -738 }), byRail({ DepartureMinute: -300 })]
+  assert.deepEqual((await ask('trip_plan', p, { journeys: [old, next] }, { now }))[0].cards.map((c) => c.open.query.card), ['2'])
+  assert.equal((await ask('trip_plan', p, { journeys: [old] }, { now }))[0].error.key, 'noPlan')
+})
+
+test('指令裡的站名、地名寫簡體字時換成繁體字', async () => {
+  const [r] = await ask('trip_plan', { from: '高雄机场', to: '台中', place: '垦丁转运站' }, { journeys: [byBus()] })
+  assert.equal(r.found.values.toText, '墾丁轉運站')
+})
+
 test('方案：卡片打開旅程的同一個查詢、同一個方案；查到的結果一起交出去', async () => {
   const [r] = await ask('trip_plan', { to: '台中', no_hsr: true }, { journeys: [byRail(), byBus()], Incomplete: ['bus'] })
   // 沒說的時刻換成實際查的，網址分享出去、過幾分鐘再開都是同一個查詢
@@ -498,8 +521,8 @@ test('方案：地標不在資料裡就用 LLM 說的車站，並說那是推測
   const lost = (more) => (values) => (values.to ? { journeys: [more] } : { Reason: 'placeNotFound', Missing: 'to' })
   const [r, sent] = await ask('trip_plan', { to: '台中', place: '神秘洞穴' }, lost(byRail()))
   assert.deepEqual([sent.map((x) => x.to), sent[1].toText, r.note.key, r.note.place, r.note.station.StationUID], [['', 'TRA-3300'], undefined, 'guess', '神秘洞穴', 'TRA-3300'])
-  // 只列公車時沒有用到車站，不必說明；地標就是那一站時不算推測
-  assert.equal((await ask('trip_plan', { to: '台中', place: '神秘洞穴' }, lost(byBus())))[0].note, null)
+  // 只列公車時也要說明，公車是到那一站；地標就是那一站時不算推測
+  assert.equal((await ask('trip_plan', { to: '台中', place: '神秘洞穴' }, lost(byBus())))[0].note.key, 'guess')
   assert.equal((await ask('trip_plan', { to: '台中', place: '台中車站' }, lost(byRail())))[0].note, null)
 })
 
@@ -657,7 +680,7 @@ test('情境：台灣時間（和裝置時區無關）、畫面狀態、前面�
   // UTC 12/23 16:30＝台灣 12/24 00:30
   const text = contextText('改成<b>下午</b>', { page: '軌道運輸', lang: 'zh-TW', rail_from: '台北', evil: 'x', results: ['1. 甲', 5], auto: false }, [{ role: 'user', text: '太舊' }, { role: 'user', text: '去台中' }, { role: 'assistant', text: '好' }], { now: new Date('2026-12-23T16:30:00Z'), hasBus: false, historyMax: 2 })
   assert.ok(text.startsWith('現在：2026-12-24（星期四）00:30（台灣時間）\n'), text)
-  assert.ok(text.includes('今天 2026-12-24（四）、明天 2026-12-25（五）、後天 2026-12-26（六）、2026-12-27（日）'))
+  assert.ok(text.includes('今天 2026-12-24（四 Thu）、明天 2026-12-25（五 Fri）、後天 2026-12-26（六 Sat）、2026-12-27（日 Sun）'))
   assert.ok(text.includes('公車客運目前沒有開放'))
   assert.ok(text.includes('目前畫面：page＝軌道運輸；rail_from＝台北\n'))
   assert.ok(text.includes('依這裡回答）：\n- 1. 甲\n前面的對話：\n用戶：去台中\n助理：好\n回話語言（用戶這句話的文字）：繁體中文。'))
@@ -681,11 +704,13 @@ test('語言：看用戶這句話，看不出來看前面的話，再看介面�
 })
 
 test('回應：繁體回話換掉夾雜的簡體字，指令最多四個', () => {
-  const r = replyOf({ reply_chat: ' 从这里到那里，里程 ', data: { steps: ['壞的', ...Array(6).fill({ method: 'x' })] } }, true)
+  const r = replyOf({ reply_chat: ' 从这里到那里，里程 ', data: { steps: ['壞的', ...Array(6).fill({ method: 'x' })] } }, '繁體中文')
   assert.equal(r.reply, '從這裡到那裡，里程')
   assert.equal(r.data.steps.length, 4)
-  assert.equal(replyOf({ reply_chat: '从这里' }, false).reply, '从这里')
-  assert.deepEqual(replyOf({}, true), { reply: '', needMore: false, data: { steps: [] } })
+  assert.equal(replyOf({ reply_chat: '台湾の国鉄、实际の转车を查询します' }, '日文').reply, '台湾の国鉄、実際の転車を查詢します')
+  assert.equal(replyOf({ reply_chat: '運賃は1,387円、NT$ 265円です' }, '日文').reply, '運賃はNT$1,387、NT$265です')
+  assert.equal(replyOf({ reply_chat: '从这里' }, '簡體中文').reply, '从这里')
+  assert.deepEqual(replyOf({}, '繁體中文'), { reply: '', needMore: false, data: { steps: [] } })
 })
 
 test('前後端兩份對照表相同（context.js、ai.php）', () => {
@@ -693,6 +718,8 @@ test('前後端兩份對照表相同（context.js、ai.php）', () => {
   const str = (name) => php.match(new RegExp(`const ${name} = '(.*?)';`))[1]
   assert.equal(HANS, str('AI_HANS_CHARS'))
   assert.equal(HANT, str('AI_HANT_CHARS'))
+  assert.deepEqual([JA_SAME, JA_HANS, JA_KANJI], [str('AI_JA_SAME'), str('AI_JA_HANS'), str('AI_JA_KANJI')])
+  assert.equal([...JA_HANS].length, [...JA_KANJI].length)
   assert.equal([...HANS].length, [...HANT].length)
   assert.equal(CHINESE_BODY.source, php.match(/const AI_CHINESE_BODY = '\/(.*?)\/u';/)[1])
   assert.deepEqual(STATE_KEYS, [...php.match(/const AI_STATE_KEYS = \[([\s\S]*?)\];/)[1].matchAll(/'(\w+)'/g)].map((m) => m[1]))

@@ -68,7 +68,7 @@ AssistantChat → stores/assistant.js → ai/client.js（CHANG_JSON SDK）
 | `role.md` | 身分、可以回答的範圍（業務／業務以外的專業問題／閒聊／替用戶做決定）、回話語言、寫法、不能被改掉的規則 |
 | `commands.md` | 操作指令表與範例。**和 `client/src/ai/steps.js` 的 `SPEC` 一起改** |
 | `site.md` | 各頁面的操作位置、網站沒有的功能。改介面時一起改 |
-| `about.md` | 說明頁的內容，由 `client/language/zh-TW.json` 的 `about.*` 產生，不要手改：改說明頁後跑 `node server/agent/skills/ai-assistant/scripts/build_about.mjs`（`--check` 只檢查是不是最新） |
+| `about.md` | 說明頁的內容，由 `client/language/zh-TW.json` 的 `about.*` 產生，不要手改：改說明頁後跑 `node server/agent/skills/ai-assistant/scripts/build_about.mjs`（`--check` 只檢查是不是最新）。最後一節「按鈕名稱對照」是各語言介面上的按鈕字，也由語言檔產生；會教用戶按的按鈕改名、新增時，改 `build_about.mjs` 的 `BUTTONS` |
 | `schema.json` | 要 LLM 輸出的 JSON 樣子 |
 
 情境（現在時刻、日期對照表、目前畫面、查詢結果前幾列、前面的對話、回話語言）每次送出時組（`context.js` 的 `contextText`、`ai.php` 的 `aiContextText`）；軌道車站名稱表由 `aiStationsText()` 從離線資料產生。
@@ -77,6 +77,8 @@ AssistantChat → stores/assistant.js → ai/client.js（CHANG_JSON SDK）
 
 - **範圍**：業務以外的專業或技術問題一律不回答內容；閒聊可以幽默聊一兩句、附和用戶，但不替用戶做決定。補票、罰款、申訴、遺失物請用戶洽營運機關，不代為回答（Melix 2026-12-28）
 - **語言**：以用戶這句話的內容為主，介面語言次之，瀏覽器語言只當輔助。文字種類由程式（`langOf`、`aiLangOf`）先判斷再告訴 LLM（繁簡、中英夾雜時 LLM 自己判斷不穩定）；拉丁字母的語言由 LLM 分辨。中英夾雜時看句子主體：英文詞比漢字多，但有中文的語法用字（從、去、要、明天…，`CHINESE_BODY`、`AI_CHINESE_BODY`，兩份相同）就算中文，沒有時漢字只是站名。繁體回話裡夾的簡體字由程式換回來（`replyOf`、`aiReply`）
+- **外國旅客**：LLM 對韓文、泰文、越南文的地名常認錯，常見的列在 `commands.md`「用外文或簡體字說的地名」，發現認錯的補在那裡。指令裡的簡體字由程式換成繁體（`plan.js` 的 `inTraditional`，字表是 `context.js` 的 `HANS`、`HANT`，`ai.php` 有同一份，繁體也會寫的字不要放）；日文回話夾的簡體字、寫成「円」「원」的票價也由程式改（`replyOf`、`aiReply`）
+- 只搭火車（`only: rail`）去沒有車站的地方：公車只用來接到那裡，火車那一端和兩班火車之間不夾客運，只有這種走法時才列；問「幾點前要到」時，已經開走的不列
 - LLM 只給站名、路線名，代碼由前端查；找不到時顯示前端的說明，不用 LLM 事先寫的「我幫你查」
 - 只知道起站時只填表單；只知道目的地時請用戶提供位置；都不拿表單的預設站去查；首班車、末班車用 `trips` 的 `first=1`、`last=1` 查（表單值 `day`，`week` 是問的那個營運日；半夜 04:00 前問今天的末班車是前一天），小卡和打開的首頁（網址 `day=last`）是同一個查詢；只找得到沒有班次資料的公車時（`meta.no_schedule`）小卡下面說明時刻是假設的。
   軌道運輸那一頁（`/search`，用戶正在看它的結果時才會改到）沒有首末班，照舊換成「隔天 03:55 前抵達」「04:00 後出發」（`plan.js` 的 `clockOf`）

@@ -330,6 +330,14 @@ export const QUESTIONS = [
   // 站牌只有簡稱（士林、逢甲）、另一端附近也有同名的站牌
   { id: 'n11', q: '士林夜市到新竹車站怎麼去', expect: { trip: {}, near: { from: [25.09, 121.525], to: [24.8016, 120.9717] } } },
   { id: 'n12', q: '高雄車站到逢甲夜市', expect: { trip: {}, near: { from: [22.6394, 120.3021], to: [24.179, 120.646] } } },
+  // 外國旅客：地名要認得出來、寫成繁體中文，按鈕要說那種語言介面上的字
+  { id: 'w01', q: '지우펀에서 스펀까지 어떻게 가요?', ctx: { lang: 'ko' }, expect: { trip: {}, near: { from: [25.109, 121.844], to: [25.0411, 121.7753] } } },
+  { id: 'w02', q: 'Từ ga Bản Kiều đến núi Voi (Elephant Mountain) tối mai, 23h phải có mặt', ctx: { lang: 'vi' }, expect: { trip: { w: TOMORROW, time: '23:00', by: 'arr' }, near: { from: [25.0136, 121.4628], to: [25.0328, 121.5696] } } },
+  { id: 'w03', q: '请问从高雄机场怎么去垦丁？', ctx: { lang: 'zh-CN' }, expect: { trip: {}, near: { from: [22.5703, 120.3417], to: [21.946, 120.798] } } },
+  { id: 'w04', q: "Where is the button to exclude high speed rail? I'm on my phone", ctx: { lang: 'en' }, expect: { none: true, reply: /Exclude THSR/ } },
+  { id: 'w05', q: 'ไปอาลีซานจากไทเปพรุ่งนี้เช้าได้ไหม', ctx: { lang: 'th' }, expect: { trip: { w: TOMORROW }, near: { from: [25.0478, 121.517], to: [23.5084, 120.8013] } } },
+  { id: 'w06', q: 'หาดเคนติ้งไปยังไงจากสถานีจั่วอิ๋ง', ctx: { lang: 'th' }, expect: { trip: {}, near: { from: [22.6874, 120.3075], to: [21.946, 120.798] } } },
+  { id: 'w07', q: 'nearest station to me?', ctx: { lang: 'en' }, expect: { path: '/bus', query: { m: 'stop' } } },
   // 等回覆時接連說的話，合併成一次送出
   { id: 'j01', q: '從台北到台中\n明天早上九點\n啊不對，改成下午三點', expect: { trip: { a: AT_TPE, b: AT_TXG, w: TOMORROW, time: '15:00' } } },
   { id: 'j02', q: '台北到花蓮\n不要，改去宜蘭好了', expect: { trip: { a: AT_TPE, b: '@台鐵/宜蘭' } } },
