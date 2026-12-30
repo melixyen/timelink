@@ -364,14 +364,21 @@ function appBusOdMinutes(array $route, $cum, $long, $n, array $from, array $to, 
     return $freeway ? $min * (int) APP_BUS_OD_FREEWAY_PERCENT / 100 : $min;
 }
 
-/** 起點出發（$from＝true）或到達終點（false）的所有站：依（樣式, 端點站牌, 站序）分組，帶累積距離與站數 */
-function appBusOdLegs(array $E, $from, $until = null, $route = null)
+/** 查站序（seq，別名 $a）時不搭國道客運的條件；$noCoach 是 false 時不加 */
+function appBusNoCoachSql($a, $noCoach)
+{
+    return $noCoach ? " AND NOT EXISTS (SELECT 1 FROM subroute s JOIN route r ON r.route_uid = s.route_uid WHERE s.subroute_uid = $a.subroute_uid AND r.route_type = " . APP_BUS_TYPE_FREEWAY . ')' : '';
+}
+
+/** 起點出發（$from＝true）或到達終點（false）的所有站：依（樣式, 端點站牌, 站序）分組，帶累積距離與站數。$noCoach：不搭國道客運 */
+function appBusOdLegs(array $E, $from, $until = null, $route = null, $noCoach = false)
 {
     $db = appBusDb();
     $uids = array_keys($E['stops']);
     $legs = [];
     // 只看一條路線：+ 讓資料庫照樣從站牌找起
     $only = $route === null ? '' : ' AND +' . ($from ? 'a' : 'b') . '.subroute_uid IN (SELECT subroute_uid FROM subroute WHERE route_uid = ?)';
+    $only .= appBusNoCoachSql($from ? 'a' : 'b', $noCoach);
     foreach (array_chunk($uids, 500) as $chunk) {
         $ph = implode(',', array_fill(0, count($chunk), '?'));
         if ($from) {
@@ -429,7 +436,7 @@ function appBusOdReach(array $E, $from, $noCoach = false)
 {
     list($a, $b, $no) = $from ? ['a', 'b', [-1, 1]] : ['b', 'a', [1, -1]];
     list($la, $lb) = [appBusLimitSql($a), appBusLimitSql($b)];
-    $skip = $noCoach ? " AND NOT EXISTS (SELECT 1 FROM subroute s JOIN route r ON r.route_uid = s.route_uid WHERE s.subroute_uid = $a.subroute_uid AND r.route_type = " . APP_BUS_TYPE_FREEWAY . ')' : '';
+    $skip = appBusNoCoachSql($a, $noCoach);
     return array_map(function ($r) {
         return [$r['lat'] / 1e5, $r['lon'] / 1e5];
     }, appBusDb()->allIn("SELECT DISTINCT t.lat, t.lon
@@ -514,8 +521,8 @@ function appBusOdService(array $subDirs)
 function appBusOdPlan(array $O, array $D, $limit, $until = null, $subs = false, $route = null, $noCoach = false)
 {
     $t0 = microtime(true);
-    $legsF = $O['stops'] ? appBusOdLegs($O, true, $until, $route) : [];
-    $legsT = $D['stops'] && $route === null ? appBusOdLegs($D, false, $until) : [];
+    $legsF = $O['stops'] ? appBusOdLegs($O, true, $until, $route, $noCoach) : [];
+    $legsT = $D['stops'] && $route === null ? appBusOdLegs($D, false, $until, null, $noCoach) : [];
     $info = appBusOdSubInfo(array_merge(array_map(function ($L) {
         return $L['sub'] . '|' . $L['dir'] . '|' . $L['var'];
     }, array_values($legsF)), array_map(function ($L) {
@@ -524,10 +531,6 @@ function appBusOdPlan(array $O, array $D, $limit, $until = null, $subs = false, 
     $routeOf = function ($L) use ($info) {
         return $info[$L['sub'] . '|' . $L['dir'] . '|' . $L['var']] ?? null;
     };
-    if ($noCoach) {
-        $city = function ($L) use ($routeOf) { return (int) ($routeOf($L)['route_type'] ?? 0) !== APP_BUS_TYPE_FREEWAY; };
-        list($legsF, $legsT) = [array_filter($legsF, $city), array_filter($legsT, $city)];
-    }
     $walkMin = function ($m) {
         return $m / APP_BUS_OD_WALK_MPM;
     };
