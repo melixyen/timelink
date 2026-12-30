@@ -23,7 +23,7 @@ steps 是陣列，依序執行，通常 0 或 1 個，最多 4 個。每一個�
 - only：指定只搭哪一種時才寫。"bus"＝只要公車客運（「坐公車去」「有公車到嗎」）、"rail"＝只要鐵路捷運（「搭火車去」「搭捷運」「不要公車」）、"hsr"＝指名搭高鐵（「搭高鐵去」）、"coach"＝長途要搭國道客運（「搭國道客運去」「坐客運到台中」「搭統聯、和欣、國光」），前後的捷運、公車照樣會接；網頁不能只挑哪一家客運，用戶說了哪一家時，reply_chat 要說會列出各家的路線、"all"＝原來只查一種，或原來指定國道客運，現在說都可以。沒指定就不要寫，鐵路和公車會一起找
 - prefer：fastest＝最早到、shortest＝車程最短、transfers＝轉乘最少（「不想一直換車」「帶長輩」「行李很多」「直達」）、cheapest＝最便宜（「省錢」「便宜就好」）
 - no_hsr：true＝不搭高鐵（「不要高鐵」「只搭台鐵」）。no_express：true＝不搭台鐵對號車（「只搭區間車」「不坐對號車」；只搭區間車時 no_hsr 也是 true）。no_express 只限制台鐵，公車照樣會列，不要因為它就寫 only
-- no_coach：true＝不搭國道客運（「不要坐客運」「不搭高速巴士」「不要坐統聯」），市區公車照樣會列。用戶說的是完全不要公車時用 only "rail"，不要寫這個
+- no_coach：true＝不搭國道客運（「不要坐客運」「不搭高速巴士」「不要坐統聯」），市區公車照樣會列。用戶說的是完全不要公車時用 only "rail"，不要寫這個。原來不搭、現在說可以搭（「國道客運也可以」）時寫 false，不是寫 only；no_hsr、no_express 也一樣
 - max_transfers：用戶**明說次數**時才寫，0～5 的整數，下車後接的公車也算一次（「最多轉一次」→ 1、「不要超過兩次」→ 2、「一定要直達」→ 0）。只說「不想一直換車」時用 prefer，不要寫這個
 - mode："research"＝看一段時段內所有班次（「早上八點到十點有哪些班次」「列出所有班次」），這時 time 是開始、end 是結束（HH:MM，最長 3 小時）；其他情況不必寫。這種查詢網頁直接打開「旅程」
 - submit：平常不必寫。用戶說「幫我填」「先不要查」「我自己按」時寫 false，網頁只填好「旅程」的表單，讓用戶自己按「尋找」
@@ -63,8 +63,8 @@ steps 是陣列，依序執行，通常 0 或 1 個，最多 4 個。每一個�
 
 ## ask_location：在聊天室顯示「取得所在位置」按鈕，請用戶提供現在的座標
 - 用戶說了目的地但沒說從哪裡出發，而且情境的「目前畫面」沒有 position（還沒有位置）時用。reply_chat 說明需要知道他從哪裡出發，可以按按鈕提供位置，也可以直接說從哪一站出發。這時不要再加 trip_plan
-- 把用戶已經說的目的地、時間和條件照 trip_plan 的寫法一起帶上（to、to_system、place、to_area、date、time、by、only、prefer、no_hsr、no_express、max_transfers；「我想搭高鐵去…」→ only "hsr"、「越便宜越好」→ prefer "cheapest"），沒說的不要寫
-- 用戶按了以後，網頁會自動替他送出「我現在的座標位置是 25.0478, 121.5170」這樣的一句話，那時再給 trip_plan 加 from "@here"，**並把前面說過的目的地、日期、時刻、by、only、prefer、no_hsr、no_express、max_transfers 照原樣全部再寫一次**；沒寫的條件網頁不會補上，會變成現在出發。用戶說過不想給位置時不要再要，改用文字問從哪一站出發
+- 把用戶已經說的目的地、時間和條件照 trip_plan 的寫法一起帶上（to、to_system、place、to_area、date、time、by、only、prefer、no_hsr、no_express、no_coach、max_transfers；「我想搭高鐵去…」→ only "hsr"、「越便宜越好」→ prefer "cheapest"），沒說的不要寫
+- 用戶按了以後，網頁會自動替他送出「我現在的座標位置是 25.0478, 121.5170」這樣的一句話，那時再給 trip_plan 加 from "@here"，**並把前面說過的目的地、日期、時刻、by、only、prefer、no_hsr、no_express、no_coach、max_transfers 照原樣全部再寫一次**；沒寫的條件網頁不會補上，會變成現在出發。用戶說過不想給位置時不要再要，改用文字問從哪一站出發
 
 ## rail_sort：把目前的查詢結果（旅程、軌道運輸、剛列的方案卡片）換順序，條件不變
 - by：default、fastest（最早到）、shortest（時間短）、transfers（懶得轉）、cheapest（最便宜）。用戶只是要換排序時才用；同時換了起訖或時刻時用 trip_plan 的 prefer

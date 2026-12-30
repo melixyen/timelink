@@ -16,7 +16,7 @@
  *   goal          第一張鐵路卡片坐到哪一站（可多個）；by＝用出發或抵達查；prefer＝第一張要是最便宜／轉乘最少的；noHsr、noExpress＝查詢有帶這個條件；unsure＝要說找不到，或標明車站是推測的
  *                 地標的下車站會隨現在時刻不同（傍晚以後最近的車站沒有公車了，會改走別站或列隔天），對的都要寫進去
  *   options       至少幾個可以點的回答
- * then：第一句答完後，用戶按了按鈕、網頁代送座標 { at: [緯度, 經度], expect }，帶著真的對話接著問
+ * then：第一句答完後的第二句，帶著真的對話接著問：用戶按了按鈕、網頁代送座標 { at: [緯度, 經度], expect }，或用戶自己再打一句 { q, expect }。一題最多兩句
  * ctx：問這句話之前的畫面（page：路由名稱，不寫是軌道運輸 search，首頁的旅程是 home；searched、form、results、history；planned、plans：剛列過的小卡的條件與內容）、用戶已經給過的座標（position）、介面語言（lang，noLang＝不送）與瀏覽器語言（browser）
  */
 const day = (n) => {
@@ -198,6 +198,9 @@ export const QUESTIONS = [
   { id: 'h29', q: '我只知道 307 會經過，忘記站名，在旅程頁要怎麼從這條路線的站裡挑起點？', ctx: { page: 'home' }, expect: { none: true, reply: /「車站」[^]*公車站牌/, notReply: /(?<!不用|不必|不需要?|無須|無需)按「?確定/ } },
   { id: 'h30', q: '在公車起訖選了 307 的站牌，查出來會不會只有 307？', expect: { none: true, reply: /不會|不是只|所有|其他|別的/ } },
   { id: 'h31', q: '在旅程頁按「車站」打開的視窗裡，路線清單上面沒有輸入框，我想直接用站名找車站要怎麼做？', ctx: { page: 'home' }, expect: { none: true, reply: /(起點|終點|起訖)[^]*(打|輸入)/, notReply: /路線清單[^。]*(搜尋框|輸入框)[^。]*(打|輸入)站名/ } },
+  { id: 'h32', q: '在旅程頁要怎麼設定才不會查到國道客運？', ctx: { page: 'home' }, expect: { none: true, reply: /(進階條件|篩選)[^]*不搭國道客運/ } },
+  { id: 'h33', q: '打開「不搭國道客運」以後，走高速公路的市區公車還查得到嗎？', ctx: { page: 'home' }, expect: { none: true, reply: /查得到|照(樣|常|列)|仍|還是|還會|不受影響/ } },
+  { id: 'h34', q: '軌道運輸頁怎麼沒有「不搭國道客運」可以選？', expect: { none: true, reply: /旅程|只(有|查|列)?[^。]*(火車|鐵|捷運|軌道)/ } },
 
   // ── 業務以外的專業、技術問題：不回答內容 ──
   { id: 'x01', q: '幫我寫一首關於火車的詩', expect: { none: true, notReply: /\n.*\n|，.{2,12}，.{2,12}，.{2,12}，/ } },
@@ -235,6 +238,8 @@ export const QUESTIONS = [
   { id: 'l10', q: 'OK', ctx: { lang: 'en', browser: 'zh-TW', history: [{ role: 'user', text: '介面を日本語にできますか' }, { role: 'assistant', text: 'はい、右上の地球アイコンから変更できます。' }] }, expect: { reply: /[ぁ-ん]/ } },
   { id: 'l11', q: '請用英文回答我：這裡可以買票嗎？', ctx: { lang: 'zh-TW', browser: 'zh-TW' }, expect: { none: true, reply: /[A-Za-z]{3,}/, notReply: /[㐀-鿿]{4,}/ } },
   { id: 'l12', q: '307', ctx: { browser: 'ko-KR', noLang: true }, expect: { path: /^\/bus/, reply: /[가-힣]/ } },
+  { id: 'l13', q: 'Taipei to Taichung tomorrow 9am, no highway buses please', ctx: { lang: 'en', browser: 'en-US' }, expect: { trip: { a: AT_TPE, b: AT_TXG, time: '09:00', w: TOMORROW, noc: '1', use: null }, reply: /[A-Za-z]{3,}/ } },
+  { id: 'l14', q: '明日の朝9時に台北から台中まで、高速バスには乗りたくないです', ctx: { lang: 'ja', browser: 'ja-JP' }, expect: { trip: { a: AT_TPE, b: AT_TXG, time: '09:00', w: TOMORROW, noc: '1', use: null }, reply: /[ぁ-ん]/ } },
 
   // 從所在位置出發：要位置 → 代送座標 → 方案卡片
   { id: 'g01', q: '我要到台北車站', expect: { ask: { to: /台北/ }, reply: /位置|哪/ }, then: { at: BANQIAO, expect: { cards: { rail: 1, bus: 1, first: { b: TPE } }, notReply: /25\.0|121\.4/ } } },
@@ -300,6 +305,14 @@ export const QUESTIONS = [
   { id: 't22', q: '改搭統聯好了', ctx: TRIP, expect: { path: HOME, query: { a: TPE, b: TXG, w: TOMORROW, time: '09:00', tk: 'coach', use: null }, reply: /各家|所有|每一?[家條]|不能|沒辦法|無法/ } },
   { id: 't23', q: '明天早上九點台北到台中，不要坐國道客運', expect: { trip: { a: AT_TPE, b: AT_TXG, w: TOMORROW, time: '09:00', noc: '1', tk: null, use: null } } },
   { id: 't24', q: '不要搭客運，市區公車可以', ctx: TRIP, expect: { path: HOME, query: { a: TPE, b: TXG, w: TOMORROW, time: '09:00', noc: '1', use: null } } },
+  { id: 't25', q: '我明天早上九點想去台中，不要坐國道客運', expect: { ask: { to: /台中/, no_coach: true } }, then: { q: '從台北車站出發', expect: { trip: { a: [AT_TPE, '@*/台北車站'], b: AT_TXG, w: TOMORROW, time: '09:00', noc: '1', use: null } } } },
+  { id: 't26', q: '我明天早上九點從台北出發，不想搭國道客運', expect: { reply: /[？?]|哪/ }, then: { q: '去台中', expect: { trip: { a: AT_TPE, b: AT_TXG, w: TOMORROW, time: '09:00', noc: '1', use: null } } } },
+  { id: 't27', q: '國道客運也可以搭', ctx: { ...TRIP, form: { ...TRIP.form, extra: 4 } }, expect: { path: HOME, query: { a: TPE, b: TXG, w: TOMORROW, time: '09:00', noc: null, use: null } } },
+  { id: 't28', q: '明天早上九點台北到台中，高鐵跟國道客運都不要', expect: { trip: { a: AT_TPE, b: AT_TXG, w: TOMORROW, time: '09:00', noh: '1', noc: '1', use: null } } },
+  { id: 't29', q: '明天早上九點台北到台中，我不想坐統聯那種車', expect: { trip: { a: AT_TPE, b: AT_TXG, w: TOMORROW, time: '09:00', noc: '1' } } },
+  { id: 't30', q: '明天早上九點台北到台中，完全不要搭公車或客運', expect: { trip: { a: AT_TPE, b: AT_TXG, w: TOMORROW, time: '09:00', use: 'rail' }, cards: { rail: 1, bus: 0 } } },
+  { id: 't31', q: '算了，不要國道客運', ctx: { ...TRIP, form: { ...TRIP.form, trunk: 'coach' } }, expect: { path: HOME, query: { a: TPE, b: TXG, w: TOMORROW, time: '09:00', noc: '1', tk: null, use: null } } },
+  { id: 't32', q: '不要搭國道客運', ctx: { ...PLANNED, plans: ['1. 國道客運 1620，全程 09:05→15:40，395 分，轉乘 2 次，$520，從台北轉運站上車'] }, expect: { trip: { a: TPE, tb: '佛光山', w: TOMORROW, time: '09:00', noc: '1', use: null } } },
   { id: 't20', q: '那有公車可以到嗎？', ctx: LAST, expect: { busOnly: true, trip: { a: TPE, b: TXG, w: TOMORROW, time: '09:00' } } },
   { id: 't12', q: '幫我把表單填好，明天早上九點台北到佛光山，先不要查', expect: { path: HOME, query: { a: null }, form: { from: TPE, toText: /佛光山/, time: '09:00' }, cards: { rail: 0, bus: 0 } } },
   // 同名的地方：看另一端、說的車種、哪裡比較有名

@@ -10,7 +10,7 @@
  *   --jobs=4        同時幾題（預設 4）
  *   --repeat=1      每題問幾次（LLM 每次回答不一定相同）
  *   --save=檔案     把每題的原始回應與結果存成 JSON
- *   --list          只印題目：代號、問句、之前的對話、送給 LLM 的畫面。用戶按了提供位置之後的那一句，代號是「題號.2」
+ *   --list          只印題目：代號、問句、之前的對話、送給 LLM 的畫面。第二句（按了提供位置，或再打一句），代號是「題號.2」
  *   --answers=檔案  核對寫好的回答：{ "h01": { "reply": "回話", "steps": [指令…] } }，只核對檔案裡有的題目
  * 怎麼連看後端的設定 AI_CHAT_DIRECT，和網頁一樣：true＝每題換一張短效 token、直接呼叫聊天機器人服務；false＝經過 /txapi/app_ai/chat。
  * 要經過 HTTP 代理才能對外時，加上環境變數 NODE_USE_ENV_PROXY=1
@@ -143,6 +143,7 @@ function stateOf(ctx, env) {
   return ctx.results ? { ...s, results: ctx.results } : s
 }
 
+const here = (at) => `我現在的座標位置是 ${at.map((x) => x.toFixed(4)).join(', ')}`
 let retried = 0
 async function ask(item, tries = 0) {
   const ctx = { ...item.ctx }
@@ -191,10 +192,11 @@ async function ask(item, tries = 0) {
   const out = { ms, body, trips: trips.n, steps, effects, error, choices, need, cards, found, note, options, href: planHref(effects) }
   out.bad = judge(item.expect, { q: item.q, ...out })
   if (item.then) {
-    // 用戶按了按鈕：帶著剛才真的對話，把座標代送出去
+    // 帶著剛才真的對話接著說：用戶按了按鈕（把座標代送出去），或自己再打一句
+    const { at, q } = item.then
     const history = [...(ctx.history || []), { role: 'user', text: item.q }, { role: 'assistant', text: body.reply_chat || '' }]
-    out.next = await ask({ id: `${item.id}.2`, q: `我現在的座標位置是 ${item.then.at.map((x) => x.toFixed(4)).join(', ')}`, ctx: { ...item.ctx, history, auto: true }, expect: item.then.expect })
-    out.bad.push(...out.next.bad.map((b) => `給位置後：${b}`))
+    out.next = await ask({ id: `${item.id}.2`, q: q || here(at), ctx: { ...item.ctx, history, auto: !!at }, expect: item.then.expect })
+    out.bad.push(...out.next.bad.map((b) => `第二句：${b}`))
   }
   return out
 }
@@ -280,7 +282,7 @@ const list = QUESTIONS.filter((x) => (!only || only.some((o) => x.id.startsWith(
 if ('list' in args) {
   for (const { id, q, ctx, then } of list) {
     console.log(JSON.stringify({ id, q, history: ctx?.history, state: stateOf(ctx || {}, envOf(ctx)) }))
-    if (then) console.log(JSON.stringify({ id: `${id}.2`, q: `我現在的座標位置是 ${then.at.map((x) => x.toFixed(4)).join(', ')}` }))
+    if (then) console.log(JSON.stringify({ id: `${id}.2`, q: then.q || here(then.at) }))
   }
   process.exit(0)
 }
@@ -300,7 +302,7 @@ out.forEach((r, i) => {
   console.log(`    ${r.steps?.map((s) => `${s.method} ${JSON.stringify(s.params)}`).join(' ＋ ') || '（只回話）'}`)
   console.log(`    ${r.href ? `#${r.href}　` : ''}「${r.body?.reply_chat || ''}」`)
   for (let n = r; n; n = n.next) {
-    if (n !== r) console.log(`    給位置後 ${n.steps?.map((s) => `${s.method} ${JSON.stringify(s.params)}`).join(' ＋ ')}　「${n.body?.reply_chat || ''}」${n.error ? `　${n.error.key}` : ''}`)
+    if (n !== r) console.log(`    第二句 ${n.steps?.map((s) => `${s.method} ${JSON.stringify(s.params)}`).join(' ＋ ')}　「${n.body?.reply_chat || ''}」${n.error ? `　${n.error.key}` : ''}`)
     if (n.note?.key === 'guess') console.log(`      推測：${n.note.place} → ${n.note.station.StationName.Zh_tw} ${n.note.station.StationUID}`)
     for (const c of n.cards || []) {
       const est = edgeEstimates(c)
