@@ -33,7 +33,7 @@ const SECTIONS = [
   { id: 'form', icon: 'route', items: ['station', 'time', 'week', 'by', 'extra', ...(bus ? ['use'] : [])] },
   { id: 'mode', icon: 'clock', items: ['traveler', 'research'] },
   { id: 'result', icon: 'check', items: ['card', 'diagram', 'stops', 'day', 'sort', 'fare', 'filter', 'shift', 'base'] },
-  { id: 'trip', icon: 'route', items: ['page', 'detail', ...(transports.ai ? ['ai', 'plans'] : [])] },
+  { id: 'trip', icon: 'route', items: ['page', 'detail', ...(bus ? ['trunk'] : []), ...(transports.ai ? ['ai', 'plans'] : [])] },
   { id: 'advanced', icon: 'filter', items: ['picker', 'share', 'lang', 'pages'] },
   { id: 'data', icon: 'info', items: ['coverage', ...(bus ? ['bus'] : []), 'source', 'api'] },
 ]

@@ -192,7 +192,7 @@ test('畫面狀態：沒查過不送預設站，查過才送條件與結果', ()
 
 // ---------------------------------------------------------------- 首頁的旅程
 
-const HOME_FORM = { ...FORM, to: 'TRA-3300', week: 5, time: '09:00', fromText: '', toText: '', use: '', r: 300, max: '' }
+const HOME_FORM = { ...FORM, to: 'TRA-3300', week: 5, time: '09:00', fromText: '', toText: '', use: '', r: 300, max: '', trunk: '' }
 const homeOf = (form = {}, o = {}) => ({ home: true, searched: true, form: { ...HOME_FORM, ...form }, ...o })
 const home = (form, o) => env(homeOf(form, o))
 
@@ -206,6 +206,12 @@ test('首頁：接著改條件、換目的地、回程都留在首頁；全新�
   // 換交通工具、最多轉乘：旅程自己就有
   assert.equal(await go({ only: 'bus', max_transfers: 1 }), '/?a=TRA-1000&b=TRA-3300&w=5&time=09%3A00&use=bus&mt=1')
   assert.equal(await go({ only: 'all' }, { use: 'bus' }), '/?a=TRA-1000&b=TRA-3300&w=5&time=09%3A00')
+  // 長途搭國道客運：三種交通工具都用，前後的捷運照樣接；改時間時留著，換了地方或改說別種時不留
+  assert.equal(await go({ only: 'coach' }, { use: 'rail' }), '/?a=TRA-1000&b=TRA-3300&w=5&time=09%3A00&tk=coach')
+  assert.equal(await go({ time: '15:00' }, { trunk: 'THB1728' }), '/?a=TRA-1000&b=TRA-3300&w=5&time=15%3A00&tk=THB1728')
+  assert.equal(await go({ to: '花蓮' }, { trunk: 'THB1728' }), '/?a=TRA-1000&b=TRA-7000&w=5&time=09%3A00')
+  assert.equal(await go({ from: '台中', to: '台北' }, { trunk: 'THB1728' }), '/?a=TRA-3300&b=TRA-1000&w=5&time=09%3A00&tk=coach')
+  assert.equal(await go({ only: 'all' }, { trunk: 'coach' }), '/?a=TRA-1000&b=TRA-3300&w=5&time=09%3A00')
   const [fresh, sent] = await ask('trip_plan', { from: '花蓮', to: '左營' }, { journeys: [byRail()] }, homeOf())
   assert.deepEqual([fresh.effects, fresh.cards.length, sent], [[], 1, [{ ...SOON, from: 'TRA-7000', to: 'THSR-1070' }]])
   const sort = await planStep(step('trip_plan', { time: '15:00', prefer: 'cheapest' }), home())
@@ -341,7 +347,7 @@ const trip = (Legs, o = {}) => ({ Legs, DepartureMinute: 605, ArrivalMinute: 725
 const byRail = (o) => trip([train()], o)
 const byBus = (o) => trip([walk(26), busRide(), walk(80)], o)
 /** 執行指令；data 是旅程的回應。回傳 [結果, 每次查詢的 { values（和表單預設不同的）, scope }] */
-const HOME_VALUES = { fromText: '', toText: '', use: '', r: 300, max: '' }
+const HOME_VALUES = { fromText: '', toText: '', use: '', r: 300, max: '', trunk: '' }
 async function ask(method, params, data, o = {}) {
   const sent = []
   const trips = async (values, scope) => {
@@ -390,6 +396,15 @@ test('方案：不搭對號車只限制台鐵、公車照樣查；指名高鐵�
   assert.equal((await sent({ only: 'hsr', no_hsr: true })).extra, 0)
   assert.equal((await sent({ only: 'bus' })).use, 'bus')
   assert.equal((await planStep(step('trip_plan', { to: '台中', only: 'bus' }), env({ position: HERE_POS, hasBus: false }))).error.key, 'busClosed')
+  assert.equal((await planStep(step('trip_plan', { to: '台中', only: 'coach' }), env({ position: HERE_POS, hasBus: false }))).error.key, 'busClosed')
+})
+
+test('方案：長途搭國道客運當幹線；兩地太近沒有這種走法時改找只搭公車客運的', async () => {
+  const p = { to: '台中', only: 'coach' }
+  const [r, sent] = await ask('trip_plan', p, { journeys: [byBus()] })
+  assert.deepEqual([sent.map((x) => [x.use, x.trunk]), r.cards.length, r.cards[0].open.query.tk], [[[undefined, 'coach']], 1, 'coach'])
+  const [again, two] = await ask('trip_plan', p, (values) => (values.trunk ? { journeys: [], Reason: 'noPlan' } : { journeys: [byBus()] }))
+  assert.deepEqual([two.map((x) => [x.use, x.trunk]), again.cards[0].open.query.use, again.cards[0].open.query.tk], [[[undefined, 'coach'], ['bus', undefined]], 'bus', undefined])
 })
 
 test('方案：只搭火車、目的地是地標時也查公車接駁，全程公車的不列；都沒有才只查鐵路', async () => {

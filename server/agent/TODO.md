@@ -29,12 +29,17 @@
 1. **景點資料（spot point）與熱門轉乘路線**：地標目前用站牌名稱找座標，站牌沒有那個名稱的地方找不到或不準，例如寧夏夜市、華西街夜市、東區商圈。
    方向：固定資料列出景點的座標與別名，熱門的走法也可以寫進去當參考。
    只是「車站離公車站牌比較遠」的，不用等這一項，改 `transfer_settings.json` 的 `BusStops`
-2. **國道客運有逐站時刻的，車程直接用班表**：現在一律用距離估計，跨生活圈的乘以 `APP_BUS_OD_FREEWAY_PERCENT`。這個比例是整體的中位數，少數路線差很多（1661 羅東到桃園機場估得太短）
+2. **沒有逐站時刻的國道客運，車程估得準一點**：有逐站時刻的已經照班表（`appBusRunTimes`），沒有的還是距離估計，跨生活圈的乘以 `APP_BUS_OD_FREEWAY_PERCENT`。
+   可以試的：同樣兩站有別條客運的班表就照那一條、同一對生活圈用自己的比例。先用真資料比過會不會真的比較準
 3. **每班車的時刻改用 TDX 線上最新資料**：路由照離線資料找，再經由 `X-TDX-Authorization` 更新時刻；`railCacheFetchData()` 已經可以和 `/api/` 共用快取
 4. **公車即時到站**：各範圍的查詢規則已實測，放在 `libs/txapi/bus/data/bus_rt_rules.json`，注意事項在 [DEV_SPEC_BUS_INITIAL.md](skills/bus-data/DEV_SPEC_BUS_INITIAL.md) 第 14 節
-5. **線上 agent 的查詢指引（`/llms.txt`）加入公車與旅程**：`agentguide.php` 現在只寫軌道運輸；加了要一起補自然語言查詢測試
-6. **國道客運加入幹線**（Melix 2026-12-29）：中長途是兩端各自在生活圈裡接車站，中間走幹線；現在幹線只有台鐵、高鐵。國道客運當成第三種幹線一起比，兩端接車站的做法不變，不沿路展開公車。
-   要研究的：每個生活圈有哪些客運站可以當幹線站、班次和車程怎麼估（見第 2 項）、直達的國道客運現在另外找（`busod.php`），兩邊怎麼合在一起。改 `trunk.php`、`tripnet.php`
+5. **國道客運幹線的轉車**：後端（`app/coach.php`）、結果頁的切換、客運站清單（`FreewayHubs`）都做好了，還差：
+   - 沒有直達時在客運站轉一次客運：先看真資料有多少起訖需要
+6. **`app_trip/plan` 退場**：Melix 2026-12-30 決定文件都引導用 `trips`，並標記 deprecated（`app.php` 的 `APP_DEPRECATED`：`Deprecation` 標頭、`meta.deprecated`、功能清單），沒有定日期。
+   自己的專案沒有在呼叫（2026-12-30 查過：本專案的網頁、AI 助理、後臺、面板都沒有；`plan` 是 2026-12-24 才有的，之後還有更新的專案只剩 changbot，還沒查）。拿掉以前要先：
+   - 查 changbot；確認外面還有沒有人在用（流量記錄只分種類，看不出是哪一支）；定停用日期、加 `Sunset` 標頭，過一段時間再拿掉
+   - 能拿掉的只有對外的入口：`appTripPlan`、`appPlanParams`、`appPlanAnswer`、`QUERY_PLAN_IP_*`、`APP_DEPRECATED` 那一筆、說明與測試，前端 `utils/apiError.js` 的 `FEATURES` 與語言檔裡的 `plan`；`plan.php` 其他函式 `trips.php`、`tripnet.php`、`place.php` 在用（`appPlanCompute`、`appPlanBusAt`、`appPlanGuard`…），`QUERY_PLAN_RETRY_SECONDS` 也是
+   - `trips` 要補的只有首班、末班，2026-12-30 已補（`first=1`、`last=1`）。其他三項 Melix 2026-12-30 決定不補：地標查不到時改用給的車站、`tooFar` 與 `Near`（呼叫的人自己做得到），指名只搭高鐵（違反「列出所有方案，由用戶排除」的原則，見 `rail-transfer` 的「旅程」）。換過來的寫法在 `docs.php` 的 `app_trip/plan` 對照表
 
 ## 四、資料待補、待確認
 

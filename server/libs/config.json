@@ -292,7 +292,7 @@
             "group": "方案查詢",
             "level": "public",
             "default": 60,
-            "desc": "國道客運（BusRouteType 13）上下車站的生活圈不同而且不相鄰時（台北到新竹以南），估計的車程乘以百分之幾（60＝0.6 倍）。用在 public_bus_od/plan、app_trip/plan、app_trip/trips"
+            "desc": "國道客運（BusRouteType 13）上下車站的生活圈不同而且不相鄰時（台北到新竹以南），估計的車程乘以百分之幾（60＝0.6 倍）。班次有逐站時刻的照班表，不用這個比例。用在 public_bus_od/plan、app_trip/plan、app_trip/trips"
         },
         "APP_BUS_OD_LONG_METERS": {
             "group": "方案查詢",
@@ -395,6 +395,42 @@
             "level": "public",
             "default": 30,
             "desc": "app_trip/trips 鐵路、公車一起找路由時：挑出來只有一種搭法時，再補一種在別的地方換車的，最多比它慢幾分鐘（公車的時刻是推估的，留一個備案）。0＝不補"
+        },
+        "APP_COACH_LIST": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 1,
+            "desc": "app_trip/trips 國道客運幹線：長途查詢除了原來的方案，要不要另外找一種國道客運當幹線的搭法（比較早到、比較便宜或沒有別的方案時才列）。0＝不找，只有 trunk=coach 時才找"
+        },
+        "APP_COACH_ROUTES": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 8,
+            "desc": "app_trip/trips 國道客運幹線：估計最快的前幾條路線對時刻，也是 trunk=coach 最多列幾條"
+        },
+        "APP_COACH_ACCESS_RIDES": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 3,
+            "desc": "app_trip/trips 國道客運幹線：起點到上車站、下車站到終點，各最多搭幾班車"
+        },
+        "APP_COACH_ADJACENT": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 1,
+            "desc": "app_trip/trips 國道客運幹線：兩端生活圈之間沒有直達的（或那時候沒有車）時，要不要改找相鄰生活圈上下車的。0＝不找"
+        },
+        "APP_COACH_SLOWER_PERCENT": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 30,
+            "desc": "app_trip/trips 國道客運幹線：整趟估計比最快的那條慢百分之幾以上的路線不列進可以選的幹線（要繞到別的縣市再接回來的）；trunk_route 指定時照查"
+        },
+        "APP_COACH_HUB_MINUTES": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 5,
+            "desc": "app_trip/trips 國道客運幹線：上車站、下車站在客運站清單（transfer_regions.json 的 FreewayHubs）上時，排名各少算幾分鐘（錯過一班還有別條）。清單是空的時沒有作用"
         },
         "APP_NET_WALK_BUS": {
             "group": "方案查詢",
@@ -545,6 +581,12 @@
             "level": "public",
             "default": 10,
             "desc": "app_trip/plan：每一組起訖查幾個班次方案來挑；公車方案也是"
+        },
+        "APP_PLAN_DAY_JOURNEYS": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 60,
+            "desc": "app_trip/plan 查首班車、末班車時，每一組起訖看幾個要轉乘的公車方案：車程最短的不一定開得最早、最晚，所以比 APP_PLAN_JOURNEYS 多"
         },
         "APP_PLAN_RAIL_CARDS": {
             "group": "方案查詢",

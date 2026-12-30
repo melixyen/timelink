@@ -19,14 +19,14 @@ PAT 在後臺頁面（網址見 custom/agent/README.md）登入後的「我的�
 
 連到網站的 AI agent 讀不到這個資料夾（網址一律交給 index.php），所以「用自然語言查路線、班次」的指引由網站直接輸出：
 `/txapi/readme/agent`（同一份也在 `/llms.txt`；根路徑 `/` 的 `agent_guide`、`hint` 與 `/txapi/readme` 開頭都指過去）。
-內容在 `libs/txapi/agentguide.php`：站名解析、意圖與參數對照、怎麼讀結果、資料限制、查詢次數。**改查詢 API 的參數或回應欄位時一起改**；
+內容在 `libs/txapi/agentguide.php`：站名解析、意圖與參數對照、怎麼讀結果、資料限制、查詢次數；第九節是公車、客運、國道客運幹線與景點（`app_trip/trips`、`public_bus_*`）。**改查詢 API 的參數或回應欄位時一起改**；
 只寫公開查詢的用法，數值即時讀設定，不寫站址以外的主機細節、金鑰或 PAT。
 
 車站與路線代碼表（給 LLM 放進 prompt，不必呼叫搜尋就能把站名換成 StationUID）：`/txapi/readme/stations`（`lang=zh|en|both`、`system=`），
 `/llms-full.txt`＝指引＋代碼表。由 `docsStationCatalog()` 每次依目前的離線資料組出（finder 的車站與路線站序、轉乘群組檔、
 `transfer_settings.json` 的 `Search.Aliases`（`En` 是英文說法，只列在代碼表）、`transfer_route_rules.json` 的別名站），只列站碼與站名；不在任何路線上的車站不列。
 另外自動列出「同名、不同地點的車站」（站名相同卻不在同一個轉乘群組，例如臺鐵左營與高鐵左營、臺鐵新竹與高鐵新竹），避免 LLM 選到不能步行轉乘的同名站。
-指引裡舉例的站碼要在代碼表裡（改範例時確認）。改了指引、代碼表或查詢 API 的參數後跑自然語言查詢測試 `node skills/rail-transfer/scripts/nl_query_test/run.js`（`tests/nl_cases.json` 的 100 句多國語言，只看組出的參數合法、符合語意，不看查詢結果；見該目錄 README.md）。
+指引裡舉例的站碼要在代碼表裡（改範例時確認）。改了指引、代碼表或查詢 API 的參數後跑自然語言查詢測試 `node skills/rail-transfer/scripts/nl_query_test/run.js`（`tests/nl_cases.json` 的 108 句多國語言，只看組出的參數合法、符合語意，不看查詢結果；見該目錄 README.md）。
 
 站名解析一律由 LLM 讀代碼表判斷（使用者 2026-12 決定）：指引與代碼表都明確要求 AI agent **不要用 `public_station/search` 解析站名**。
 站名搜尋只比對字串、不懂「高鐵」「火車站」「捷運」等語意，是給網站搜尋框用的；不要為了讓 agent 好用而在指引裡加回搜尋的用法。

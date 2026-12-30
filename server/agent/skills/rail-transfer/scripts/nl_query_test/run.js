@@ -1,4 +1,4 @@
-// 自然語言查詢測試（tests/nl_cases.json 的 100 句多國語言）：只看參數，不呼叫查詢 API、不看查詢結果。
+// 自然語言查詢測試（tests/nl_cases.json 的多國語言句子）：只看參數，不呼叫查詢 API、不看查詢結果。
 //   (1) 代碼表能不能照指引規則逐字對到站碼 (2) 每句人工判斷的正確參數合不合法（參數名稱、格式、互斥組合、站碼）。
 // 查詢結果對不對是路由回歸測試（../route_regression.php）的事。說明見同目錄 README.md。
 // 用法：node run.js [http://127.0.0.1:8099] [--only=1,2,3]（站台只用來讀代碼表與 API 的參數規格）
@@ -17,11 +17,11 @@ async function main() {
             const [cl, cands] = T.classify(m.say, m.kind, m.accept, catalog);
             stat[m.kind] = stat[m.kind] || {};
             stat[m.kind][cl] = (stat[m.kind][cl] || 0) + 1;
-            if (cl !== 'ok' && cl !== 'train') res.push(`${k}「${m.say}」[${m.kind}]→${cl} ${JSON.stringify([...cands].sort().slice(0, 6))}`);
+            if (cl !== 'ok' && cl !== 'train' && cl !== 'place') res.push(`${k}「${m.say}」[${m.kind}]→${cl} ${JSON.stringify([...cands].sort().slice(0, 6))}`);
         }
         const [url, p] = T.build(c);
         const errs = T.paramErrors(c.func, p, catalog);
-        const bad = Object.values(c.mentions).filter((m) => m.kind !== 'train').flatMap((m) => m.accept).filter((u) => !(u in catalog.stations));
+        const bad = Object.values(c.mentions).filter((m) => m.kind !== 'train' && m.kind !== 'place').flatMap((m) => m.accept).filter((u) => !(u in catalog.stations));
         if (bad.length) errs.push('可接受清單有代碼表沒有的站碼 ' + JSON.stringify(bad));
         if (errs.length) fails++;
         const flag = errs.length ? 'FAIL' : res.length ? 'note' : 'pass';

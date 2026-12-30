@@ -9,6 +9,7 @@
         "Gateways": "東部往來西部時可以轉乘的生活圈（北邊、南邊）",
         "產生方式": "臺鐵依 TDX v3/Rail/TRA/Station 的 StationAddress 縣市、高鐵依 v2/Rail/THSR/Station 的 LocationCity；捷運、輕軌依系統（機捷 A1～A6 在北北基，其餘（含林口 A9，使用者指定）在桃園）。2026-11-02 產生",
         "Trunk": "中長途分解（app/trunk.php，使用者 2026-11 設計）：起訖生活圈不相鄰時，拆成「起點端（起站→幹線站）＋幹線（只搭臺鐵、高鐵）＋終點端（幹線站→終站）」組合。幹線站＝起點（終點）生活圈與相鄰生活圈的高鐵站、TraHubs 大站，起站（終站）本身是臺鐵站或高鐵站也算。Enabled＝開關（false 回到整段搜尋）；Candidates＝每端每個系統先取最近幾個幹線站做短程找路（臺鐵大站依路網距離：沿路網往外擴展先碰到的先選，山線的大慶、松竹先碰到臺中、彰化，經成追線才到海線；高鐵站依直線距離。選出的臺鐵大站都不往另一端的方向時，再依路網距離補一個順向大站，範圍含相鄰生活圈）（起站本身是臺鐵大站或高鐵站時，那個系統只用起站）；Keep＝依「生活圈端＋幹線＋另一端」估計每個系統留幾個；AccessPerStation＝每個幹線站留幾條生活圈端路由（與一般查詢同一套找路、只多不搭高鐵，取原本演算法排序的前幾名）；AccessRail＝幹線站是高鐵站、前 AccessPerStation 名都沒搭臺鐵時，另外留一條有搭臺鐵的生活圈端路由（松山搭臺鐵到臺北轉高鐵）；RailCombos＝這種接駁組出的組合另外保留幾條（不參加 MaxCombos 的排名、不佔 journeys 前幾條路由的名額）；TrunkPerPair＝每對幹線站留幾條幹線；MaxCombos＝組合後最多幾條基本路由（臺鐵幹線、高鐵幹線各至少一半）；TransferMinutes＝估計排序時每次轉乘加幾分",
+        "FreewayHubs": "國道客運主要的終端站、轉運站（人工維護，使用者 2026-12 決定列清單；app/coach.php 用）：[{Name, Region, Lat, Lon, Meters}]，Meters 是中心多少公尺內的站牌都算（沒寫是 400）。上下車不限在清單上的站，差不多快時優先在這裡轉。2026-12-30 依離線公車資料（12-20 的版本）列出名稱是轉運站、客運站，而且跨過整個生活圈的國道客運平日停靠較多的，座標取自站牌；苗栗、宜蘭沒有符合的，沒列到的地方照樣可以上下車。列候選：php agent/skills/rail-transfer/scripts/coach_test.php --hubs",
         "TraTrunks": "臺鐵幹線（對號列車轉乘大站用）：e＝東部幹線（樹林—八堵—宜蘭線—北迴—臺東線）、w＝西部幹線（基隆—潮州，含海線）、s＝南迴（新左營—屏東線—南迴線—臺東）。Stations 是車站範圍（[{Line, StationRange?}]，同 RouteBans）；共用的區段（樹林—八堵、新左營—潮州）同時屬於兩條",
         "TraJunctions": "臺鐵幹線跨線的換車站（使用者規則 2026-11）：中長途（起訖生活圈不相鄰）時，臺鐵幹線段兩端在不同幹線（TraTrunks 沒有共同的）就多產生一個在這裡換車的版本：東部↔西部在臺北、西部↔南迴在高雄、南迴↔東部在臺東。這三站的臺鐵換臺鐵不受生活圈轉乘限制",
         "TraWaitMinutes": "臺鐵在各生活圈的平均候車分鐘（綜合指數找路用，人工維護；使用者規則 2026-11）：該生活圈 TraHubs 大站全日平均班距（平日每方向「末班−首班」÷（班數−1），appHeadways）的平均再取一半，2026-11 依當時時刻表算出後手寫。指數在這個生活圈搭臺鐵時一律用它當候車（含第一次上車），不再用各站自己的班距；表裡沒有的生活圈用該站班距的一半",
@@ -164,5 +165,27 @@
         "hualien": ["TRA-6080", "TRA-6090", "TRA-6100", "TRA-6110", "TRA-6120", "TRA-6130", "TRA-6140", "TRA-6150", "TRA-6160", "TRA-6170", "TRA-6180", "TRA-6190", "TRA-6200", "TRA-6210", "TRA-6220", "TRA-6230", "TRA-6240", "TRA-6250", "TRA-7000", "TRA-7010", "TRA-7020", "TRA-7030", "TRA-7040", "TRA-7050", "TRA-7060"],
         "taitung": ["TRA-5190", "TRA-5200", "TRA-5210", "TRA-5220", "TRA-5230", "TRA-5240", "TRA-6000", "TRA-6010", "TRA-6020", "TRA-6030", "TRA-6040", "TRA-6050", "TRA-6060", "TRA-6070"]
     },
+    "FreewayHubs": [
+        {"Name": "臺北轉運站", "Region": "taipei", "Lat": 25.04887, "Lon": 121.51761},
+        {"Name": "板橋客運站", "Region": "taipei", "Lat": 25.01551, "Lon": 121.46511},
+        {"Name": "經國轉運站", "Region": "taoyuan", "Lat": 25.02877, "Lon": 121.30022},
+        {"Name": "桃園長庚轉運站", "Region": "taoyuan", "Lat": 25.06432, "Lon": 121.36666},
+        {"Name": "龍潭轉運站", "Region": "taoyuan", "Lat": 24.85729, "Lon": 121.22153},
+        {"Name": "新竹轉運站", "Region": "hsinchu", "Lat": 24.80096, "Lon": 120.97255},
+        {"Name": "中港轉運站", "Region": "taichung", "Lat": 24.17946, "Lon": 120.62216},
+        {"Name": "朝馬站", "Region": "taichung", "Lat": 24.16901, "Lon": 120.63777},
+        {"Name": "水湳轉運中心", "Region": "taichung", "Lat": 24.19767, "Lon": 120.65267},
+        {"Name": "臺中轉運中心", "Region": "taichung", "Lat": 24.13967, "Lon": 120.68633},
+        {"Name": "豐原轉運中心", "Region": "taichung", "Lat": 24.25422, "Lon": 120.72443},
+        {"Name": "員林轉運站", "Region": "changhua", "Lat": 23.96245, "Lon": 120.56918},
+        {"Name": "西螺轉運站", "Region": "yunlin", "Lat": 23.80027, "Lon": 120.4621},
+        {"Name": "嘉義市轉運中心", "Region": "chiayi", "Lat": 23.48013, "Lon": 120.43991},
+        {"Name": "臺南轉運站", "Region": "tainan", "Lat": 23.00238, "Lon": 120.2091},
+        {"Name": "永康轉運站", "Region": "tainan", "Lat": 23.0434, "Lon": 120.24786},
+        {"Name": "麻豆轉運站", "Region": "tainan", "Lat": 23.18545, "Lon": 120.23908},
+        {"Name": "新營轉運站", "Region": "tainan", "Lat": 23.3106, "Lon": 120.2832},
+        {"Name": "建國客運站", "Region": "kaohsiung", "Lat": 22.63773, "Lon": 120.30182},
+        {"Name": "屏東轉運站", "Region": "pingtung", "Lat": 22.66947, "Lon": 120.48522}
+    ],
     "LocalDiversity": {"Enabled": true, "Regions": ["taipei"], "SkipOperators": ["TRTC"], "Hub": "TRANSGRP_taipei", "HubExcludeSystems": ["THSR"], "HubSlowerPercent": 33, "HubSpreadPercent": 10, "HubMaxRoutes": 3}
 }

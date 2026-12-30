@@ -4,6 +4,7 @@
  *   固定班表        起站的發車時刻＋開到這一站的車程（班次有站間時間的照它，沒有的照站牌距離估，appBusOdMinutes）
  *   班距            從第一班起，每隔平均班距（最短與最長的平均）一班；前後時段相連時接著排，不重新起算；時段的結尾是末班車
  *   只有對向有資料  對向開到底站的時刻＋APP_BUS_RUN_TURN_MINUTES 分鐘，就是這個方向從起站發車的時刻
+ *   國道客運        班次有站間時間的，沒寫站間時間的班次、坐幾分鐘也照它（appBusRunTimes），不用距離估（Melix 2026-12-29）
  *   兩個方向都沒有  只有首末班的是一整段時間；連首末班都沒有的不知道幾點有車（null）。這兩種由 plan.php 的 appPlanBusAt 多算幾分鐘等車
  * 找路由（tripnet.php）不看時刻，找到以後才用這裡的時刻對班次。
  */
@@ -63,6 +64,7 @@ function appBusRunSubs(array $subs, $forget = false, $net = null)
         }
     }
     $at = null;
+    $timed = appBusRunTimes(array_values(array_filter($read, function ($s) use ($info) { return in_array(APP_BUS_TYPE_FREEWAY, array_map('intval', array_column($info[$s] ?? [], 'route_type')), true); })));
     foreach ($db->allIn('SELECT q.subroute_uid, q.direction, q.variant, q.seq, t.lat, t.lon, t.city FROM seq q JOIN stop t ON t.stop_uid = q.stop_uid
                          WHERE q.subroute_uid IN ({in}) ORDER BY q.subroute_uid, q.direction, q.variant, q.seq', $read) as $s) {
         $k = $s['direction'] . '|' . $s['variant'];
@@ -76,7 +78,8 @@ function appBusRunSubs(array $subs, $forget = false, $net = null)
             $n++;
             $last = $s;
         }
-        $all[$s['subroute_uid']]['lag'][$k][(int) $s['seq']] = $n ? (int) round(appBusOdMinutes($info[$s['subroute_uid']][$k] ?? [], $cum, $long, $n, $first, $s)) : 0;
+        $sec = $timed[$at][(int) $s['seq']] ?? null;
+        $all[$s['subroute_uid']]['lag'][$k][(int) $s['seq']] = $sec !== null ? (int) round($sec / 60) : ($n ? (int) round(appBusOdMinutes($info[$s['subroute_uid']][$k] ?? [], $cum, $long, $n, $first, $s)) : 0);
     }
     $on = [];
     $offs = [];
@@ -119,6 +122,114 @@ function appBusRunSubs(array $subs, $forget = false, $net = null)
         }
     }
     return $all;
+}
+
+/**
+ * 國道客運照班表的站間時間，每一站離起站幾秒：['子路線|方向|變體' => [站序 => 秒]]；不是國道客運、沒有逐站時刻的不在裡面。讀過的不重讀。
+ * 相鄰兩站的時間取各班次的中位數（從中途站才發車的班次也用得到）；班表只寫幾個大站時，中間的站照距離分配；完全沒有班次寫到的那一段照距離估
+ */
+function appBusRunTimes(array $subs)
+{
+    static $all = [];
+    if (count($subs) === 1 && isset($all[$subs[0]])) {
+        return $all[$subs[0]];
+    }
+    $new = array_values(array_filter(array_unique($subs), function ($s) use (&$all) { return !isset($all[$s]); }));
+    foreach (array_chunk($new, APP_BUS_RUN_BATCH) as $part) {
+        $all += array_fill_keys($part, []);
+        $db = appBusDb();
+        $trips = $stops = $ids = $offs = [];
+        foreach ($db->allIn('SELECT p.subroute_uid, p.direction, p.variant, p.offset_id, COUNT(*) AS n
+                             FROM trip p JOIN subroute s ON s.subroute_uid = p.subroute_uid AND s.direction = p.direction AND s.variant = p.variant JOIN route r ON r.route_uid = s.route_uid
+                             WHERE p.subroute_uid IN ({in}) AND p.offset_id IS NOT NULL AND r.route_type = ' . APP_BUS_TYPE_FREEWAY . '
+                             GROUP BY p.subroute_uid, p.direction, p.variant, p.offset_id', $part) as $r) {
+            $trips[$r['subroute_uid']][$r['direction'] . '|' . $r['variant']][$r['offset_id']] = (int) $r['n'];
+            $ids[$r['offset_id']] = true;
+        }
+        if (!$trips) {
+            continue;
+        }
+        foreach ($db->allIn('SELECT offset_id, stops FROM trip_offset WHERE offset_id IN ({in})', array_map('strval', array_keys($ids))) as $o) {
+            foreach ((array) json_decode($o['stops'], true) as $p) {
+                $offs[$o['offset_id']][$p[0]] = $p[2] ?? $p[1];
+            }
+        }
+        foreach ($db->allIn('SELECT q.subroute_uid, q.direction, q.variant, q.seq, t.lat, t.lon, t.city, t.scope FROM seq q JOIN stop t ON t.stop_uid = q.stop_uid
+                             WHERE q.subroute_uid IN ({in}) ORDER BY q.subroute_uid, q.direction, q.variant, q.seq', array_map('strval', array_keys($trips))) as $s) {
+            $stops[$s['subroute_uid']][$s['direction'] . '|' . $s['variant']][] = $s;
+        }
+        foreach ($trips as $sub => $list) {
+            foreach ($list as $k => $use) {
+                $t = appBusRunTimed($stops[$sub][$k] ?? [], array_intersect_key($offs, $use), $use);
+                if ($t !== null) {
+                    $all[$sub][$sub . '|' . $k] = $t;
+                }
+            }
+        }
+    }
+    return array_merge([], ...array_values(array_intersect_key($all, array_flip($subs))));
+}
+
+/** 一個樣式的 appBusRunTimes：$stops 依序的站牌列；$offs：站間時間代碼 => [站序 => 分]；$use：代碼 => 幾班。班表用不得（沒有兩站以上、時間倒退、快得不合理）回 null */
+function appBusRunTimed(array $stops, array $offs, array $use)
+{
+    $n = count($stops);
+    $est = $meters = [];
+    for ($i = 1; $i < $n; $i++) {
+        $d = appBusOdDist($stops[$i - 1], $stops[$i]);
+        $meters[$i] = is_finite($d) ? $d : 0;
+        $est[$i] = appBusOdDrive('THB', $meters[$i], 0, 1);
+    }
+    $gap = [];   // 第幾站 => [[從前一站開過來幾分, 幾班], …]
+    foreach ($offs as $id => $off) {
+        $last = null;
+        $new = [];
+        foreach ($stops as $i => $s) {
+            $m = $off[(int) $s['seq']] ?? null;
+            if ($m === null) {
+                continue;
+            }
+            if ($last !== null) {
+                if ($m < $last[1]) {
+                    continue 2;
+                }
+                $all = array_sum(array_slice($est, $last[0], $i - $last[0]));
+                for ($j = $last[0] + 1; $j <= $i; $j++) {
+                    $new[$j] = ($m - $last[1]) * $est[$j] / $all;
+                }
+            }
+            $last = [$i, $m];
+        }
+        foreach ($new as $j => $m) {
+            $gap[$j][] = [$m, $use[$id]];
+        }
+    }
+    if (!$gap) {
+        return null;
+    }
+    // 沒有班次寫到的那幾段：和 appBusOdMinutes 同樣的比例
+    $rate = appCitiesApart($stops[0]['city'], $stops[$n - 1]['city']) ? (int) APP_BUS_OD_FREEWAY_PERCENT / 100 : 1;
+    $sum = 0;
+    $out = [(int) $stops[0]['seq'] => 0];
+    for ($i = 1; $i < $n; $i++) {
+        $sum += isset($gap[$i]) ? appBusRunMedian($gap[$i]) : $est[$i] * $rate;
+        $out[(int) $stops[$i]['seq']] = (int) round($sum * 60);
+    }
+    return $sum > 0 && array_sum($meters) / $sum <= APP_NET_SPEED ? $out : null;
+}
+
+/** [[值, 幾筆], …] 的中位數 */
+function appBusRunMedian(array $list)
+{
+    sort($list);
+    $half = array_sum(array_column($list, 1)) / 2;
+    $n = 0;
+    foreach ($list as $i => list($v, $w)) {
+        $n += $w;
+        if ($n >= $half) {
+            return $n == $half && isset($list[$i + 1]) ? ($v + $list[$i + 1][0]) / 2 : $v;
+        }
+    }
 }
 
 /** 一個方向在某一天從起站發車的班次：[[分, 站間時間代碼|null, 是不是照班距排的], …]（依時刻，那天沒開是 []）；沒有班表也沒有班距回 null。$x：appBusRunSubs 的一條子路線 */

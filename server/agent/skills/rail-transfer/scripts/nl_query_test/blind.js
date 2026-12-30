@@ -1,4 +1,4 @@
-// 盲測：讓一個沒看過程式與測試答案的 agent，只讀 /llms-full.txt（查詢指引＋代碼表），把 tests/nl_cases.json 的 100 句換成查詢網址，再評分。
+// 盲測：讓一個沒看過程式與測試答案的 agent，只讀 /llms-full.txt（查詢指引＋代碼表），把 tests/nl_cases.json 的句子換成查詢網址，再評分。
 //
 //   node blind.js prepare <資料夾> [http://127.0.0.1:8099]
 //       寫出 guide.txt（/llms-full.txt）、sentences.txt（編號＋原文，不含答案）、context.txt（今天的台灣日期、星期、現在時刻）
@@ -29,8 +29,8 @@ const TASK = `# 盲測任務
   - \`url\`：你會呼叫的第一個查詢網址（路徑從 \`/txapi/\` 開始，參數照指引）
   - \`on_empty\`：指引要求「查不到（0 筆）時再查一次」的情況才寫，寫那個第二次的網址
   - 一句只輸出一行；需要先問使用者才能確定的，照你的最佳判斷組網址，並在 note 說明
-  - 地標、景點判斷沒有合適的車站時，\`url\` 寫 null，在 note 寫你會怎麼問使用者
-- 站名一律自己讀代碼表判斷；地標、外文、俗稱也要換成最合適的車站代碼
+  - 地標、景點判斷沒有合適的查法時，\`url\` 寫 null，在 note 寫你會怎麼問使用者
+- 站名一律自己讀代碼表判斷，外文、俗稱也要換成最合適的車站代碼；地標、景點照指引處理
 `;
 
 async function prepare(folder) {
@@ -82,6 +82,7 @@ function intentErrors(c, func, p) {
     }
     const q = windowEquiv(p, exp);
     const skip = new Set([...Object.keys(c.mentions), ...IGNORE]);
+    for (const x of ['from', 'to']) for (const y of ['', '_text', '_scope']) skip.add(x + y);   // 起訖上面已經比過
     for (const k of [...new Set([...Object.keys(exp), ...Object.keys(q)])].filter((k) => !skip.has(k)).sort()) {
         if (exp[k] !== q[k]) errs.push(`${k}=${q[k] ?? '-'}（預期 ${exp[k] ?? '-'}）`);
     }
@@ -146,9 +147,11 @@ async function score(file, only) {
                     if (k === 'to') continue;
                     k = 'station';
                 }
-                const v = p[k];
+                const end = k.replace(/_text$/, '');
+                const v = p[k] ?? (func === 'app_trip/trips' ? p[end] ?? p[end + '_text'] : undefined);   // trips 也收文字、座標
+                if (m.kind === 'place' && p[k] !== undefined && !(p[end + '_scope'] || '').includes(m.scope)) errs.push(`${end}_scope 要有 ${m.scope}（「${m.say}」）`);
                 if (v === undefined) errs.push(`少了 ${k}（「${m.say}」）`);
-                else if (m.kind === 'city' || m.kind === 'land') continue;   // 只說城市、地標：LLM 自己判斷用哪一站，只要合法
+                else if (m.kind === 'city' || m.kind === 'land' || m.kind === 'place') continue;   // 只說城市、地標、景點：LLM 自己判斷用哪一站，只要合法
                 else if (!m.accept.includes(v)) errs.push(`${k}=${v} 不對（「${m.say}」可接受 ${JSON.stringify(m.accept.slice(0, 5))}）`);
             }
             errs.push(...intentErrors(c, func, p).map((e) => '參數 ' + e));

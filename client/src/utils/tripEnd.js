@@ -64,13 +64,25 @@ export function parseUse(text) {
   return Object.fromEntries(USES.map((k) => [k, !on.length || on.includes(k)]))
 }
 
-/** 首頁比軌道運輸多出來的網址參數（起訖的文字、選用的交通工具、站牌範圍、最多轉乘），不必寫的是 undefined */
+/** 長途的國道客運幹線（後端 app/coach.php）：''＝照一般的找、'coach'＝只看國道客運當幹線的、RouteUID＝只看那一條。寫錯的當成沒有 */
+export const COACH = 'coach'
+export const parseTrunk = (text) => (/^(coach|[A-Z]{3}[\w-]{1,37})$/.test(String(text || '')) ? String(text) : '')
+const ENDS = ['from', 'to', 'fromText', 'toText']
+const OTHER = { from: 'to', to: 'from', fromText: 'toText', toText: 'fromText' }
+/** 換了起訖之後切換到哪裡（old、now 是兩次的表單）：沒換就不動；對調（回程）還是看國道客運，那一條路線的去回程不一定一樣所以不指定；換了地方回到一般的找法 */
+export function trunkAfter(trunk, old, now) {
+  if (!trunk || !old || ENDS.every((k) => (old[k] || '') === (now[k] || ''))) return trunk || ''
+  return ENDS.every((k) => (old[OTHER[k]] || '') === (now[k] || '')) ? COACH : ''
+}
+
+/** 首頁比軌道運輸多出來的網址參數（起訖的文字、選用的交通工具、站牌範圍、最多轉乘、國道客運幹線），不必寫的是 undefined */
 export const endQuery = (form) => ({
   ta: isRailEnd(form.from) ? undefined : form.fromText || undefined,
   tb: isRailEnd(form.to) ? undefined : form.toText || undefined,
   use: form.use || undefined,
   rad: form.r !== OD_RADIUS_DEFAULT ? String(form.r) : undefined,
   mt: form.max !== '' ? form.max : undefined,
+  tk: form.trunk || undefined,
 })
 
 /** 打到一半的注音 */

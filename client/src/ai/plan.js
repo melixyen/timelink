@@ -5,7 +5,7 @@
  * env：
  *   now            現在時刻（Date）
  *   text           用戶的原句
- *   form           畫面上那個查詢的表單（stores/search.js 的 form；首頁的旅程多了 fromText、toText、use、r、max）
+ *   form           畫面上那個查詢的表單（stores/search.js 的 form；首頁的旅程多了 fromText、toText、use、r、max、trunk）
  *   home           那個查詢是首頁的旅程（接著改條件就留在首頁），否則是軌道運輸
  *   searched       那個查詢有沒有結果
  *   planned        剛列出小卡的那次 trip_plan 的條件（plan 的 asked），之後沒有再在網頁上查別的；沒有就是 null
@@ -39,7 +39,7 @@ import { dateOf, endZh } from '@/ai/state'
 import { areaScope, cityScopes, distance, findStation, isAmbiguous, nameOf, nearestStation, norm, positionInText, routeNameVariants, saidIn, sameName, stopNameVariants, systemInText } from '@/ai/resolve'
 import { OD_RADIUS_DEFAULT } from '@/utils/busOd'
 import { nextSlot } from '@/utils/nextSlot'
-import { endQuery, geoCode, isRailEnd } from '@/utils/tripEnd'
+import { COACH, endQuery, geoCode, isRailEnd, trunkAfter } from '@/utils/tripEnd'
 
 const MAX_CHOICES = 6
 /** 最多幾張方案卡片；其他的在旅程頁都看得到 */
@@ -139,7 +139,7 @@ export function railValues(p, from, to, env) {
 
   const v = {
     // 首頁才有的欄位（HOME_ONLY）
-    ...(env.home && !fresh && { fromText: from ? '' : cur.fromText, toText: to ? '' : cur.toText, use: cur.use, r: cur.r, max: cur.max }),
+    ...(env.home && !fresh && { fromText: from ? '' : cur.fromText, toText: to ? '' : cur.toText, use: cur.use, r: cur.r, max: cur.max, trunk: cur.trunk || '' }),
     from: from || cur.from,
     to: to || cur.to,
     mode: p.mode || (fresh ? 'traveler' : cur.mode),
@@ -200,8 +200,8 @@ export function railQuery(v) {
   return q
 }
 
-/** 首頁的表單才有的欄位（stores/tripSearch.js）：起訖不是車站時的名稱、選用的交通工具、站牌範圍、最多轉乘 */
-const HOME_ONLY = { fromText: '', toText: '', use: '', r: OD_RADIUS_DEFAULT, max: '' }
+/** 首頁的表單才有的欄位（stores/tripSearch.js）：起訖不是車站時的名稱、選用的交通工具、站牌範圍、最多轉乘、國道客運幹線 */
+const HOME_ONLY = { fromText: '', toText: '', use: '', r: OD_RADIUS_DEFAULT, max: '', trunk: '' }
 /** 首頁的網址（和 composables/tripPage.js 同一形狀）：起訖可以是站牌、座標或文字，空的不寫 */
 const homeQuery = (v) => Object.fromEntries(Object.entries({ ...railQuery(v), ...endQuery(v) }).filter(([, x]) => x))
 
@@ -231,11 +231,11 @@ const endOfForm = (form, side, as = side) => ({ [END[as].end]: { code: form[side
 /** 表單查過的條件 → 指令的參數：用戶只說要改的時沿用 */
 const termsOfForm = ({ form, now }) => ({
   date: dateOf(form.week, now), time: form.time, by: form.by, no_hsr: !!(form.extra & 2), no_express: !!(form.extra & 1),
-  // 旅程才有的：只選一種交通工具、站牌範圍、最多轉乘
-  use: form.use || '', r: form.r, max_transfers: form.max ? Number(form.max) : undefined,
+  // 旅程才有的：只選一種交通工具、站牌範圍、最多轉乘、國道客運幹線
+  use: form.use || '', trunk: form.trunk || '', r: form.r, max_transfers: form.max ? Number(form.max) : undefined,
 })
 /** 用戶改了交通工具：表單原來選的不留 */
-const merge = (old, p) => ({ ...(p.only ? omit(old, ['use', 'only']) : p.no_hsr && old.only === 'hsr' ? omit(old, ['only']) : old), ...p })
+const merge = (old, p) => ({ ...(p.only ? omit(old, ['use', 'trunk', 'only']) : p.no_hsr && old.only === 'hsr' ? omit(old, ['only']) : old), ...p })
 
 /**
  * 用戶說的起訖裡，哪幾端是上一次查詢的（old＝{ from, to } 名稱）。對調時（「那回程呢」）swap 是 true。
@@ -260,7 +260,7 @@ const askedZh = (p, side, zh) => (isHere(saidOf(p, side)) ? '用戶的位置' : 
 export function askedRow(p, zh) {
   const time = p.time && ({ now: '現在', first: '首班車', last: '末班車' }[p.time] || p.time)
   const terms = [
-    p.date, time && `${time}${p.by === 'arr' ? ' 前抵達' : ''}`, { rail: '只搭鐵路', bus: '只搭公車', hsr: '搭高鐵' }[p.only],
+    p.date, time && `${time}${p.by === 'arr' ? ' 前抵達' : ''}`, { rail: '只搭鐵路', bus: '只搭公車', hsr: '搭高鐵', coach: '長途搭國道客運' }[p.only],
     { fastest: '最早到', shortest: '車程最短', transfers: '轉乘最少', cheapest: '最便宜' }[p.prefer],
     p.no_hsr && '不搭高鐵', p.no_express && '不搭對號車', p.max_transfers !== undefined && `最多轉 ${p.max_transfers} 次`,
   ].filter(Boolean)
@@ -290,7 +290,7 @@ const namesOf = async (env) => {
  *   看一段時間的所有班次（research）、只填表單（submit＝false）：直接開旅程
  */
 async function planTrip(step, env) {
-  if (step.only === 'bus') needBus(env)
+  if (step.only === 'bus' || step.only === 'coach') needBus(env)
   let p = { ...step }
   // 這句話就是座標（按了「取得所在位置」）：從那裡出發
   if (!has(p, 'from') && !isHere(saidOf(p, 'to')) && env.position && positionInText(env.text)) p.from = HERE
@@ -313,7 +313,10 @@ async function planTrip(step, env) {
   }
   return p.mode === 'research' ? openRange(p, env) : planCards(p, env)
 }
-const turned = (f) => ({ ...f, from: f.to, to: f.from, fromText: f.toText, toText: f.fromText })
+const turned = (f) => {
+  const g = { ...f, from: f.to, to: f.from, fromText: f.toText, toText: f.fromText }
+  return f.trunk ? { ...g, trunk: trunkAfter(f.trunk, f, g) } : g
+}
 
 /** LLM 有時把地標寫在站名的位置（to「九份」）：不是車站的改當地點，由後端用站牌資料找 */
 async function asPlaces(p, env) {
@@ -331,7 +334,7 @@ async function asPlaces(p, env) {
 }
 
 /** 搭乘工具、最多轉乘 → 旅程表單的欄位；沒說的不動 */
-const usesOf = (p) => ({ ...(p.only && { use: { bus: 'bus', all: '' }[p.only] ?? 'rail' }), ...(p.max_transfers !== undefined && { max: String(p.max_transfers) }) })
+const usesOf = (p) => ({ ...(p.only && { use: { bus: 'bus', coach: '', all: '' }[p.only] ?? 'rail', trunk: p.only === 'coach' ? COACH : '' }), ...(p.max_transfers !== undefined && { max: String(p.max_transfers) }) })
 const whenOf = (p) => (p.time === 'first' || p.time === 'last' ? p.time : '')
 
 /** 畫面上有查詢結果，接著改：直接改那一頁（旅程或軌道運輸）。p 只有要改的，沒說的沿用表單 */
@@ -339,10 +342,11 @@ async function editPage(given, env) {
   const p = await asPlaces(given, env)
   const asks = p.submit !== false
   const research = p.mode === 'research' || (p.mode !== 'traveler' && env.form.mode === 'research')
-  const all = () => ({ ...SIDES.reduce((o, k) => ({ ...o, ...(has(p, k) ? null : endOfForm(env.form, k)) }), {}), ...merge(termsOfForm(env), p) })
+  const moved = SIDES.some((k) => has(p, k))
+  const all = () => ({ ...SIDES.reduce((o, k) => ({ ...o, ...(has(p, k) ? null : endOfForm(env.form, k)) }), {}), ...merge(omit(termsOfForm(env), moved ? ['trunk'] : []), p) })
   // 那一頁沒有的條件（地標要找車站和公車、只搭高鐵；軌道運輸沒有公車和轉乘次數）：列小卡
   const landmark = !!(p.from_place || p.place)
-  if (asks && !research && (landmark || p.only === 'hsr' || (!env.home && (p.only === 'bus' || p.max_transfers !== undefined)))) return planCards(all(), env)
+  if (asks && !research && (landmark || p.only === 'hsr' || (!env.home && (p.only === 'bus' || p.only === 'coach' || p.max_transfers !== undefined)))) return planCards(all(), env)
   const home = env.home || landmark
   const ends = {}
   for (const k of SIDES) if (has(p, k)) ends[k] = await tripEnd(p, k, env, { exact: !home || research || !asks })
@@ -357,6 +361,7 @@ async function editPage(given, env) {
   }
   const v = { ...(home && HOME_ONLY), ...railValues(p, ...codes, env), ...(home && usesOf(p)) }
   for (const k of SIDES) if (ends[k]) Object.assign(v, { [k]: ends[k].code }, home && { [`${k}Text`]: ends[k].text })
+  if (v.trunk && !p.only) v.trunk = trunkAfter(v.trunk, env.form, v)
   const path = home ? '/' : '/search'
   if (v.from === v.to && (v.fromText || '') === (v.toText || '')) {
     return { effects: [{ type: 'railForm', values: v }, { type: 'route', path, query: {} }], error: { key: 'sameStation', name: saidOf(p, 'to') || saidOf(p, 'from') } }
@@ -580,6 +585,7 @@ async function askTrip(step, env) {
     use: p.only === 'bus' ? 'bus' : railOnly ? (onward ? '' : 'rail') : p.use || '',
     r: p.r || HOME_ONLY.r,
     max: p.max_transfers === undefined ? '' : String(p.max_transfers),
+    trunk: p.only === 'coach' ? COACH : (!p.only && p.trunk) || '',
   }
   const ends = { from, to }
   const ask = (more) => {
@@ -606,6 +612,8 @@ async function askTrip(step, env) {
   const fits = (j) => (!railOnly || (p.only === 'hsr' ? ridesOf(j).some((l) => l.System === 'THSR') : splitTrip(j).rail)) && !beyond(j)
   const pick = () => (res.data.journeys || []).map((j, i) => ({ j, i })).filter((x) => fits(x.j))
   if (!pick().length && onward && !res.data.Reason) res = await ask({ use: 'rail' })
+  // 國道客運當長途幹線的走法只有兩地隔得夠遠才有；沒有時改找只搭公車客運的（台北到宜蘭）
+  if (values.trunk === COACH && !pick().length && res.data.Reason === 'noPlan') res = await ask({ use: 'bus', trunk: '' })
   const journeys = pick()
   for (const [k, end] of [['from', res.data.From], ['to', res.data.To]]) if (!values[k] && end) values[k] = end.StationUID
   let reason = journeys.length ? '' : res.data.Reason || 'noPlan'

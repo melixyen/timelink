@@ -158,11 +158,11 @@ $stop = function ($name, $city) use ($db) {
     return 'STOP-' . $u;
 };
 
-/* 兩端都是車站：鐵路的結果不變，公車只補快 APP_TRIPS_BUS_FASTER 分以上的 */
+/* 兩端都是車站：鐵路的結果不變，公車只補快 APP_TRIPS_BUS_FASTER 分以上的（國道客運幹線另外算，coach_test.php） */
 foreach ([['TRA-1000', 'TRA-3300'], ['TRTC-BL12', 'TRTC-R28'], ['TRA-1080', 'TRTC-G01'], ['THSR-1000', 'TYMC-A18']] as list($a, $b)) {
     $rail = $find($a, $b, ['bus' => false]);
     $both = $find($a, $b);
-    $bus = array_values(array_filter($both, function ($j) use ($uses) { return $uses($j, true); }));
+    $bus = array_values(array_filter($both, function ($j) use ($uses) { return $uses($j, true) && !isset($j['Trunk']); }));
     $first = min(array_column($rail, 'ArrivalMinute'));
     ok("{$a}→{$b} 只搭鐵路時沒有公車", !$any($rail, true));
     ok("{$a}→{$b} 鐵路的方案都還在", !array_diff($codes($rail), $codes($both)), array_diff($codes($rail), $codes($both)));
@@ -235,6 +235,26 @@ foreach (array_chunk($subs, APP_BUS_RUN_BATCH) as $part) {
 appBusRunSubs([], true);
 ok('路網檔記好的站間分鐘和資料庫算的一樣', $same > count($subs) / 2 && !$bad, [$same, array_slice($bad, 0, 5)]);
 
+/* 國道客運有逐站時刻的照班表：路網檔（找路由、對時刻）和起訖查詢（appBusOdMinutes）坐幾分鐘一樣 */
+$timed = array_values(array_filter(range(0, $net->thru - 1), function ($pt) use ($net) { return substr($net->keys[$pt], -1) === '3'; }));
+$bad = [];
+$c = appTripNetClock([], $net, $day, 0);
+foreach ($timed ? array_rand(array_flip($timed), min(60, count($timed))) : [] as $pt) {
+    list($sub, $dir, $var) = explode('|', $net->keys[$pt]);
+    $t = appBusRunTimes([$sub])[$sub . '|' . $dir . '|' . $var];
+    $seq = array_keys($t);
+    $j = count($seq) - 1;
+    foreach ([[0, $j], [intdiv($j, 2), $j], [0, max(1, intdiv($j, 2))]] as list($a, $b)) {
+        $od = (int) round(appBusOdMinutes(['scope' => 'THB', 'route_type' => APP_BUS_TYPE_FREEWAY], 0, 0, 0, [], [], [['sub' => $sub, 'dir' => $dir, 'var' => $var], $seq[$a], $seq[$b]]));
+        if ($a < $b && appTripNetBusMinutes($c, $pt, $a, $b) !== $od) {
+            $bad[] = [$net->keys[$pt], $a, $b, $od];
+        }
+    }
+}
+appBusRunSubs([], true);
+echo '國道客運 ', count(array_filter($net->keys, function ($k) { return substr($k, -1) !== '0'; })), ' 個樣式，照班表的 ', count($timed), " 個\n";
+ok('國道客運照班表的車程，兩邊算的一樣', !$bad, array_slice($bad, 0, 5));
+
 /* 終點這一頭的公車：284 直達吳興街口，下車站以後才上車的沒有用 */
 $at = appTripNetEnd($net, appTripsEnd(appTripsEndCode($xt), [], appPlanEnv()))['at'];
 $tail = appTripNetTail($net, $at);
@@ -282,6 +302,50 @@ ok('一段時間：有方案，都在時段裡出發', $list && min(array_column
 foreach ([0, 1] as $n) {
     ok("最多轉乘 {$n} 次", !array_filter($find($a, $b, ['max_transfers' => $n]), function ($j) use ($n) { return $j['TransferCount'] > $n; }));
 }
+
+/* 首班、末班：和一般查詢逐個時刻掃過的比，不能比較差；沒有班次資料的公車不算。公車的時刻是推估的，只知道班距的從前面、從後面算會差一次等車的時間 */
+$day = function ($a, $b, $which, array $o = []) use ($date) {
+    $last = $which === 'last';
+    return appTripsCompute($o + ['day' => $which, 'from' => appTripsEndCode($a), 'to' => appTripsEndCode($b), 'rail' => true, 'bus' => true, 'week' => (int) $date->format('w'), 'date' => $date->format('Y-m-d'),
+                                 'by' => $last ? 'arr' : 'dep', 'search' => $last ? APP_SERVICE_DAY_END : APP_SERVICE_DAY_START, 'start' => null, 'end' => null, 'sort' => $last ? 'late' : 'arrival', 'extra' => 0, 'limit' => 10,
+                                 'max_transfers' => null, 'r' => null, 'routes' => []], appPlanEnv());
+};
+$known = function (array $list) {
+    return array_values(array_filter($list, function ($j) {
+        return !in_array('bus', $j['Uncertain'] ?? [], true) && !in_array(true, array_column($j['Legs'], 'Far'), true) && $j['DepartureMinute'] >= APP_SERVICE_DAY_START && $j['ArrivalMinute'] <= APP_SERVICE_DAY_END;
+    }));
+};
+foreach (array_merge($ends, [['TRA-1000', 'TRA-3300'], ['TRA-1000', $stop('九份老街', 'NWT')]]) as list($a, $b)) {
+    foreach (['last', 'first'] as $which) {
+        $last = $which === 'last';
+        list($data, $meta) = $day($a, $b, $which);
+        $list = $data['journeys'];
+        $at = array_column($list, $last ? 'DepartureMinute' : 'ArrivalMinute');
+        $sorted = $at;
+        $last ? rsort($sorted) : sort($sorted);
+        ok("{$a}→{$b} {$which}：有方案、照時刻排、都在那個營運日、都有班次資料", $list && $at === $sorted && count($known($list)) === count($list) && !isset($meta['no_schedule']) && $meta['complete'] === true, [$meta, $codes($list)]);
+        $scan = [];
+        foreach ($last ? [1200, 1290, 1350, 1410, 1470, 1530] : [240, 270, 300, 330, 360, 420] as $t) {
+            foreach (['dep', 'arr'] as $by) {
+                $scan = array_merge($scan, $known($find($a, $b, ['by' => $by, 'search' => $t, 'sort' => $by === 'arr' ? 'late' : 'arrival'])));
+            }
+        }
+        $best = $last ? max(array_column($scan, 'DepartureMinute')) : min(array_column($scan, 'ArrivalMinute'));
+        ok("{$a}→{$b} {$which}：逐個時刻掃過，沒有更" . ($last ? '晚' : '早') . '的', $list && ($last ? $best - $at[0] : $at[0] - $best) <= (int) APP_PLAN_BUS_WAIT, [$at[0] ?? null, $best]);
+    }
+}
+$rail = [];
+foreach (['last', 'first'] as $which) {
+    $back = $which === 'last';
+    $x = appJourneysCompute(['from' => 'TRA-1000', 'to' => 'TRA-7000', 'extra' => 0, 'week' => (int) $date->format('w'), 'date' => null, 'mode' => $which, 'start' => APP_SERVICE_DAY_START, 'end' => APP_SERVICE_DAY_END,
+                             'sort' => $back ? 'late' : 'arrival', 'limit' => 50, 'stops' => false, 'opt' => ['extra' => 0, 'max_transfers' => null, 'via' => null, 'limit' => APP_JOURNEY_ROUTES, 'variants' => true]])[0]['journeys'];
+    $y = $day('TRA-1000', 'TRA-7000', $which, ['bus' => false])[0]['journeys'];
+    $rail[] = $back ? [max(array_column($x, 'DepartureMinute')), $y[0]['DepartureMinute'] ?? null] : [min(array_column($x, 'ArrivalMinute')), $y[0]['ArrivalMinute'] ?? null];
+}
+ok('只搭鐵路的首末班和 journeys 一樣', $rail[0][0] === $rail[0][1] && $rail[1][0] === $rail[1][1], $rail);
+$no = array_key_first(array_filter(appTripNetUnknown(appBusNet(), (int) $date->format('w')), function ($pt) { return $pt < appBusNet()->thru; }, ARRAY_FILTER_USE_KEY));
+$ask = function ($whole) use ($no, $date) { return appTripNetBusAt(appTripNetClock([], appBusNet(), $date, 0, null, $whole), $no, 0, 1500, true); };
+ok('沒有班次資料的公車：一般查詢當成隨時有車，查首末班時不算', $no !== null && $ask(false) === [1500 - (int) APP_PLAN_BUS_WAIT, false, true] && $ask(true) === null, [$no, $ask(false), $ask(true)]);
 
 echo ($count - $fail) . " 項通過、{$fail} 項失敗\n";
 exit($fail ? 1 : 0);

@@ -4,6 +4,7 @@
  *   use      選用的交通工具：''（全部）、'rail'、'bus'
  *   r        車站、座標附近多少公尺內的站牌都算
  *   max      最多轉乘幾次（''＝不限）
+ *   trunk    長途的國道客運幹線：''（照一般的找）、'coach'（只看國道客運當幹線的）、RouteUID（只看那一條），在結果上切換（components/trip/TrunkSwitch.vue）
  * AI 助理的方案卡片用 look 照同樣的條件查，查到的用 remember 記著：點卡片打開首頁時不必再查一次，列出來的方案也一樣
  * 查詢用 app_trip/trips；只選鐵路、兩端都是車站時和軌道運輸是同一個查詢，直接用 app_trip/journeys
  */
@@ -18,7 +19,7 @@ import { usePublicStationStore } from '@/stores/publicStation'
 import { hasTransport } from '@/stores/transports'
 import { setupSearch } from '@/stores/search'
 import { OD_RADIUS_DEFAULT, odCodes } from '@/utils/busOd'
-import { isRailEnd, parseEnd, parseUse, tripCodes, useText } from '@/utils/tripEnd'
+import { COACH, isRailEnd, parseEnd, parseUse, tripCodes, trunkAfter, useText } from '@/utils/tripEnd'
 
 /** 這次打開網頁後按「目前位置」得到的座標代碼：只有它寫「目前位置」，重新打開、最近查詢裡的已經不是了 */
 const hereCodes = ref([])
@@ -41,6 +42,8 @@ export function usesOf(form) {
 }
 
 const railOnly = (form) => !usesOf(form).bus && isRailEnd(form.from) && isRailEnd(form.to) && form.max === ''
+/** 切換到國道客運幹線了沒有；沒選公車時沒有這回事 */
+const trunkOf = (form) => (usesOf(form).bus && form.trunk) || ''
 
 /** 記著幾次助理查到的結果 */
 const KEEP = 8
@@ -57,7 +60,7 @@ export const useTripSearchStore = defineStore('tripSearch', () => {
     return res
   }
   const store = setupSearch({
-    extra: { fromText: '', toText: '', use: '', r: OD_RADIUS_DEFAULT, max: '' },
+    extra: { fromText: '', toText: '', use: '', r: OD_RADIUS_DEFAULT, max: '', trunk: '' },
     ready: (f) => !!(f.from || f.fromText.trim()) && !!(f.to || f.toText.trim()),
     ends(f) {
       if (railOnly(f)) return { from: f.from, to: f.to }
@@ -71,6 +74,9 @@ export const useTripSearchStore = defineStore('tripSearch', () => {
       // 預設的範圍不帶：後端照各車站自己的設定（主要車站找得遠一點）
       if (use.bus && f.r !== OD_RADIUS_DEFAULT) out.r = f.r
       if (f.max !== '') out.max_transfers = f.max
+      const trunk = trunkOf(f)
+      if (trunk) out.trunk = COACH
+      if (trunk && trunk !== COACH) out.trunk_route = trunk
       return out
     },
     journeys: async (params, form) => kept.get(paramsKey(params)) || fetchTrips(params, form),
@@ -93,5 +99,18 @@ export const useTripSearchStore = defineStore('tripSearch', () => {
     kept.set(key, res)
     while (kept.size > KEEP) kept.delete(kept.keys().next().value)
   }
-  return { ...store, uses: computed(() => usesOf(store.form)), look, remember }
+  /** 用表單上的條件再查之前：換了起訖、沒選公車了，原來切換到的國道客運幹線不一定適用 */
+  function settleTrunk() {
+    store.form.trunk = trunkAfter(trunkOf(store.form), store.asked.value, store.form)
+  }
+  /** 結果上面的切換。表單上的起訖已經改了還沒查：清單上的路線是上一次查詢的，不能指定 */
+  function setTrunk(value) {
+    const { form, asked } = store
+    form.trunk = value && trunkAfter(value, asked.value, form) !== value ? COACH : value
+  }
+  function reset() {
+    store.reset()
+    store.form.trunk = ''
+  }
+  return { ...store, reset, settleTrunk, setTrunk, uses: computed(() => usesOf(store.form)), look, remember }
 })

@@ -51,7 +51,7 @@ AssistantChat → stores/assistant.js → ai/client.js（CHANG_JSON SDK）
 | 同一 IP 一天最多幾句（只在本站轉發時有效） | `QUERY_AI_CHAT_DAY_TIMES`，時間窗秒數 `QUERY_AI_CHAT_DAY_SECONDS` |
 | 一句話最多幾個字、帶幾則前面的對話 | `AI_CHAT_MESSAGE_MAX`、`AI_CHAT_HISTORY_MAX` |
 | 方案卡片與首頁旅程（`app_trip/trips`）的次數、同時幾個、公車列幾種走法與幾班、附近試幾個車站 | `QUERY_TRIPS_IP_*`、`APP_TRIPS_BUS_*`、`APP_TRIPS_STATIONS*` |
-| 對外的 `app_trip/plan`：次數、同時幾個、太忙時請對方等幾秒 | `QUERY_PLAN_IP_*`、`QUERY_PLAN_RETRY_SECONDS` |
+| 慢慢退場的 `app_trip/plan`：次數、同時幾個、太忙時請對方等幾秒 | `QUERY_PLAN_IP_*`、`QUERY_PLAN_RETRY_SECONDS` |
 | 同名的地點怎麼挑：生活圈、距離、車站、站牌數、縣市可能性各加扣幾分 | `APP_PLACE_` 開頭的項目（「方案查詢」群組） |
 | 方案最多算幾秒，走路速度、找站的距離等（旅程也用） | `APP_PLAN_` 開頭的項目（「方案查詢」群組） |
 | 等 LLM 最多幾秒、連線檢查的結果留幾秒 | `AI_CHAT_TIMEOUT`、`AI_CHAT_HELLO_SECONDS` |
@@ -124,20 +124,22 @@ AssistantChat → stores/assistant.js → ai/client.js（CHANG_JSON SDK）
 - **卡片就是旅程查到的方案**：最多列 `MAX_CARDS` 張，依用戶說的偏好排（最便宜、少轉乘、車程短），鐵路、公車都有時兩種都列。卡片只是引導，重點是進入旅程：每張卡片的網址是 `/?…&card=N`（N 是查到的第幾筆），打開的條件、方案、時刻和卡片一樣；
   查到的結果留在 `tripSearch.js` 的 `remember`，打開時不再查一次。旅程的時刻表只看星期，所以 `date` 換成 `w`。按鈕要明顯，是卡片上最醒目的東西
 - 查詢的規則在 `server/libs/txapi/app/trips.php`（參數與回應見 `/txapi` 說明的 `app_trip/trips`；測試 `server/agent/skills/rail-transfer/scripts/trips_test.php`、`tripnet_test.php`）。找地標、挑接駁公車、判斷公車那時候有沒有開，和 `app_trip/plan` 用同一套（`plan.php`、`busod.php`）。
-  `app_trip/plan` 還在，是對外的 API；網頁自己不呼叫它
+  `app_trip/plan` 已標記 deprecated（`app.php` 的 `APP_DEPRECATED`）、慢慢退場：網頁和 AI 助理都不呼叫它，只留給已經在用的外部程式；要加功能就加在 `trips`，文件也都引導用 `trips`（Melix 2026-12-30）
 - 卡片（`client/src/ai/cards.js`、`journey.js` 把方案拆成「到車站、火車捷運、下車後」三段）最上面是**整趟**（起點到終點）的時刻、花費時間、票價；下面是在哪一站上車、那一站的「建議班次」和搭法。文字要短，時刻用大字
   - 搭法：直達寫車次或路線；轉一次寫公司與線、在哪一站轉車；轉兩次以上寫公司與線、要轉幾次
   - **推估的都要寫明**：公車、步行、捷運與輕軌推算的時刻前面加「約」（看 `DepartureSource`／`ArrivalSource`）；整趟跨過半夜 12 點的標「跨日」
 - **起點或目的地不是車站時**：LLM 把地點寫在 `place`（起點是 `from_place`）、它認為的車站寫在 `to`（`from`）。查的是地點（後端用站牌資料找座標，同名時照上面說的縣市可能性挑）；
   站牌資料裡查不到時，才用 LLM 說的車站再查一次，標明是 AI 推測的（地標就在站名裡的不算推測）；LLM 也沒給車站就說找不到
 - **用戶明說的條件優先，沒說才用預設**（現在出發、最早到目的地的先列）：
-  「幾點前要到」→ `by=arr`；不搭高鐵、只搭區間車 → `no_hsr`、`no_express`（不搭對號車只限制台鐵，公車照樣列；卡片和研究模式一樣，Melix 2026-12-28）；只搭公車、鐵路、指名高鐵 → `only`。
+  「幾點前要到」→ `by=arr`；不搭高鐵、只搭區間車 → `no_hsr`、`no_express`（不搭對號車只限制台鐵，公車照樣列；卡片和研究模式一樣，Melix 2026-12-28）；只搭公車、鐵路、指名高鐵、長途指名國道客運（`coach`，首頁旅程的 `trunk`；兩地太近沒有這種走法時改查只搭公車） → `only`。
   只搭火車而目的地是地標時，照樣把接駁公車算進去，只是不列全程公車的；都沒有才只查鐵路。旅程沒有「只看高鐵」，卡片只列有搭高鐵的
 - **不確定就標出來**（方案的 `Uncertain`，分兩級）：公車照班次資料（班表、班距或首末班）推估的，卡片用小字寫「此為預估參考」；公車沒有任何班次資料、推估的火車或捷運時刻、只知道距離，用紅字和驚嘆號三角形寫「實際資料可能與預測結果不同」。走路的時間不算
-- 以下是 `app_trip/plan`（與旅程共用的部分）的規則：
+- 以下是 `plan.php` 的規則（旅程共用，寫明只有 `app_trip/plan` 的除外）：
   - **沒開的公車不列**（`plan.php` 的 `appPlanCatch`、`busruns.php` 的 `appBusOdRuns`）：每班火車到站後，那天還有沒有接駁公車（從地標出發則是往前看）；主要路線沒開、並列的有開就換成那一條，都沒有就當成沒有公車、只寫距離。
     判斷順序：這個方向有班表或班距就照它推算（含停駛日）→ 沒有的看對向（開到底站再加 `APP_BUS_RUN_TURN_MINUTES` 分）→ 都沒有看首末班 → 連首末班都沒有就照列（例如 TDX 沒給班表的哈佛快線），多算 `APP_PLAN_BUS_WAIT` 分等車
   - **接不上的不列**（`appPlanMeet`）：起點和終點同一套規則，只是過程顛倒。從地標出發時，公車要在火車開車前到站；到地標時，下車後還要有公車，而且趕得上「幾點前要到」
+  - **首末班車比時刻，不比車程**（`appPlanBus`、`appPlanKnown`，只有 `app_trip/plan` 的 `time=first`、`last`）：車程最短的公車不一定開得最早、最晚，所以多看幾個公車方案（`APP_PLAN_DAY_JOURNEYS`，同一條路線的子路線分開看），
+    首班列最早到的、末班列最晚開的；和旅程一樣另外考慮附近幾個車站（`appTripsNearby`）；沒有班次資料的公車不知道開到幾點，有別的可用時不列。說了偏好（便宜、少轉乘）先照偏好
   - **不叫人走去比較遠的站**（`trips.php` 的 `appTripsCloser`，只有旅程有）：走路去搭的那班車，中途會停走路更近的站時，改在那一站上車，下車也一樣（台北101 不用走到象山，在台北101/世貿上同一班）。同一條路由從那一站重查，時刻、票價照查到的；會比較早出門或比較晚到時不改
   - **鐵路、公車各至少一種**（`trips.php` 的 `appTripsDrop`，只有旅程有）：有一端是站牌或座標、兩種都要找時，慢很多而被拿掉的那一邊留一種搭法；`use` 只選一種時不管。
     兩端都是車站時不保底：鐵路明顯很慢時才找公車，而且要比最快的鐵路快 `APP_TRIPS_BUS_FASTER` 分鐘以上才列。完整的規則在 [rail-transfer](../rail-transfer/SKILL.md)「旅程：鐵路和公車一起找」

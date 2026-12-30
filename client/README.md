@@ -325,8 +325,7 @@ cp .env .env.local   # 本機想覆蓋時另存 .env.local（.env.local 不進�
 | 路線站序與轉乘 | `GET /txapi/public_line/detail?line=` |
 | 全站路線站序（一次取得，備援） | `GET /txapi/finder/rail_stations` |
 | 時刻表轉乘方案 | `GET /txapi/app_trip/journeys?from=&to=&week=&start=&end=&by=&sort=&extra=&limit=` |
-| 首頁的旅程（鐵路與公車一起，方案格式同 journeys；失敗不自動重試） | `GET /txapi/app_trip/trips?from=&to=&from_text=&to_text=&use=&week=&search_time=&by=&sort=&extra=&r=&max_transfers=` |
-| 一次查完的方案（AI 助理的方案卡片；失敗不自動重試） | `GET /txapi/app_trip/plan?from=&to=&to_place=&date=&time=&by=&only=&prefer=&max_transfers=` |
+| 首頁的旅程、AI 助理的方案卡片（鐵路與公車一起，方案格式同 journeys；失敗不自動重試） | `GET /txapi/app_trip/trips?from=&to=&from_text=&to_text=&use=&week=&search_time=&by=&sort=&extra=&r=&max_transfers=` |
 | 列車停靠站與時刻（停靠站視窗） | `GET /txapi/app_train/stops?train=<RunCode>&week=&pass=1` |
 | AI 助理（直接呼叫聊天機器人服務；網址由 `public_info/init` 的 `Ai.Direct` 給，每次送出前換一張短效 token） | `GET /txapi/public_info/ai_prompt`、`POST /txapi/app_ai/token`、服務的 `convert_to_json` |
 | AI 助理（後端設定成由本站轉發時，SSE） | `GET /txapi/app_ai/hello`、`POST /txapi/app_ai/chat` |
@@ -387,12 +386,14 @@ client/
   - `composables/useSearchPage.js`：一頁要提供的東西（store、網址、表單、選站、常用路線、起訖名稱、空結果的說明），沒有 `provide` 時是軌道運輸；`tripPage.js` 是首頁的。結果元件一律用 `useSearch()` 取 store，不直接用 `useSearchStore`
   - `stores/tripSearch.js`：用 `stores/search.js` 的 `setupSearch()`，換掉起訖、查詢與路由清單。只選鐵路、兩端都是車站時直接打 `journeys`，結果和軌道運輸一樣
   - `components/trip/TripSearchForm.vue`：「搭乘」一排開關（`TransportToggle`：一種交通工具一個核取方塊，至少留一種；完整名稱是提示）→ 起訖（`EndPair`，見「起訖欄位」）→ `SearchBoard`、`SearchAdvanced`，都和軌道運輸的表單共用。選站的方法與條件跟著選用的交通工具出現
+  - `components/trip/TrunkSwitch.vue`：長途結果上面的「長途」切換（全部走法｜國道客運，再選一條路線），由 `tripPage.js` 的 `resultSwitch` 交給 `SearchView`：手機在換時間的按鈕下面，電腦在快速排序下面。
+    回應有 `Trunks` 或已經切過去時才出現；選了就重新查詢。換了起訖回到全部走法，對調起訖時還是看國道客運（`trunkAfter`）
   - 起訖代碼的寫法（`utils/tripEnd.js`）和路由字串、API 的 `from`／`to` 是同一套：
     車站 `TRA-1000`、站牌 `STOP-<StopUID>`、站位 `BUS-<縣市>-<StationID>`（從清單選的，併進來的其他站位接著寫，後端全部算進去；地圖上選的只寫那一個）、座標 `GEO-<緯度×10⁵>-<經度×10⁵>`
   - 不打字的選法是起訖下面一排按鈕：車站、地圖、目前位置（只選公車時沒有車站）
     - 車站：見「選站視窗」
     - 地圖（`TripMapPicker`）：點一個位置，列出方圓 400 公尺內的車站（本地算距離）與站位（`public_bus_stop/nearby`），形狀與顏色見 `utils/stationMark.js`
-  - 網址：和軌道運輸相同（`a b m w time by startTime endTime r noe noh card train`），多了 `ta`、`tb`（文字或名稱）、`use`（只用一種時）、`rad`（站牌範圍；預設值不寫、查詢時也不送，由後端照各車站的設定找）、`mt`（最多轉乘）
+  - 網址：和軌道運輸相同（`a b m w time by startTime endTime r noe noh card train`），多了 `ta`、`tb`（文字或名稱）、`use`（只用一種時）、`rad`（站牌範圍；預設值不寫、查詢時也不送，由後端照各車站的設定找）、`mt`（最多轉乘）、`tk`（切到國道客運幹線：`coach` 或那一條的 RouteUID）
   - 公車段是 `Mode: 'bus'` 的搭乘段（`utils/busLeg.js`）：路由圖表、路徑條、時間軸、選擇路由共用原本的元件，標誌寫路線號碼；時刻前面標「約」；
     時間軸多營運時段、可以搭的其他路線與路線頁連結；第三層是站牌列表（`TripBusStops`），網址 `train=leg<段號>`
 - `/search` 軌道運輸（導覽列名稱，英文 Railway）時刻檢索：出發站／到達站（一定要選定車站，見「起訖欄位」）、乘車時間、星期幾、出發或到達時刻、排序、不搭的列車；

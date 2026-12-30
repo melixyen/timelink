@@ -96,6 +96,7 @@ function tripParams(v, scope) {
   }
   if (v.use !== 'rail') q.r = v.r
   if (v.max !== '') q.max_transfers = v.max
+  if (v.use !== 'rail' && v.trunk) Object.assign(q, { trunk: 'coach' }, v.trunk !== 'coach' && { trunk_route: v.trunk })
   return q
 }
 
@@ -106,7 +107,7 @@ function envOf(ctx = {}, trips = { n: 0 }) {
   const home = ctx.page === 'home'
   const form = { mode: 'traveler', from: 'TRA-1000', to: 'TRA-0960', week: slot.week, time: slot.time, start: '07:00', end: '09:00', by: 'dep', sort: 'arrival', extra: 0 }
   // 首頁的旅程才有的欄位（stores/tripSearch.js）
-  if (home) Object.assign(form, { fromText: '', toText: '', use: '', r: OD_RADIUS_DEFAULT, max: '' })
+  if (home) Object.assign(form, { fromText: '', toText: '', use: '', r: OD_RADIUS_DEFAULT, max: '', trunk: '' })
   for (const [k, v] of Object.entries(ctx.form || {})) form[k] = code(v)
   return {
     now, form, home, searched: !!ctx.searched, fromChosen: !!ctx.form?.from, hasBus: true, maxRange: 180,

@@ -24,6 +24,7 @@
  *   busfare.php     公車票價：public_bus_fare（段次、起迄、計費站區間等計費模組的查詢）
  *   busod.php       公車起訖：public_bus_od（直達與一次轉乘，不看時刻）
  *   tripnet.php     旅程的鐵路＋公車路由搜尋：找路由（不看時刻）、對時刻
+ *   coach.php       旅程的國道客運幹線：從客運反推，兩頭再接轉乘
  *   busruns.php     公車班次推算：某條子路線在某一天幾點開到某一站（旅程、方案查詢用）
  *   ../ai/ai.php    AI 助理：app_ai（連線檢查、SSE 對話；提示文件在 ../ai/prompt/）
  */
@@ -44,6 +45,7 @@ require_once __DIR__ . '/fare.php';
 require_once __DIR__ . '/bus.php';
 require_once __DIR__ . '/place.php';  // 名稱 → 地點（同名時兩端一起挑）
 require_once __DIR__ . '/plan.php';   // 一次查完的方案 app_trip/plan（鐵路＋公車）
+require_once __DIR__ . '/coach.php';    // 旅程的國道客運幹線（反推，接在 trips.php 後面）
 require_once __DIR__ . '/tripnet.php';  // 旅程的鐵路＋公車路由搜尋（找路由、對時刻）
 require_once __DIR__ . '/trips.php';  // 首頁的旅程查詢 app_trip/trips（鐵路＋公車，格式同 journeys）
 require_once __DIR__ . '/../ai/ai.php';   // AI 助理 app_ai
@@ -60,7 +62,7 @@ const APP_EXTRA_MAX = 3;
 // APP_PUBLIC_MAX_AGE（public_ 回應的 Cache-Control 秒數）：設定項目（libs/config.json）
 
 /** 前端要讀得到的回應標頭（CORS） */
-const APP_EXPOSE_HEADERS = 'X-Auth, X-Tier, ETag, X-Query-Limit-Minute, X-Query-Remaining-Minute, X-Query-Limit-Hour, X-Query-Remaining-Hour, X-TDX-Credential';
+const APP_EXPOSE_HEADERS = 'X-Auth, X-Tier, ETag, X-Query-Limit-Minute, X-Query-Remaining-Minute, X-Query-Limit-Hour, X-Query-Remaining-Hour, X-TDX-Credential, Deprecation';
 
 /** 超過呼叫端給的時間上限（appTick） */
 class AppTimeout extends RuntimeException
@@ -176,6 +178,20 @@ function appIdentity()
     return $id = ['tier' => 'guest', 'auth' => $hasToken ? 'invalid' : 'none'];
 }
 
+/**
+ * 已標記 deprecated 的功能（action/func）：照常可以用，成功與失敗的回應都多帶 Deprecation 標頭（RFC 9745，值是標記的時間），
+ * 成功時 meta 多一個 deprecated，不帶 func 的功能清單也標出來。since 是標記的日期（台灣時間），use 是改用哪一支。沒有定停用日期，所以不帶 Sunset。
+ */
+const APP_DEPRECATED = [
+    'app_trip/plan' => ['since' => '2026-12-30', 'use' => 'app_trip/trips'],
+];
+
+/** 這次請求的功能如果已標記 deprecated，回 APP_DEPRECATED 的那一筆，否則 null */
+function appDeprecated($action, $func)
+{
+    return APP_DEPRECATED[$action . '/' . $func] ?? null;
+}
+
 /** 每個 public_／app_ 回應共用的標頭 */
 function appHeaders($public)
 {
@@ -252,6 +268,10 @@ function appWrite($data, array $meta = [])
     $public = strpos($ctx['action'], 'public_') === 0;
     appHeaders($public);
     $meta = ($public ? [] : ['tier' => appIdentity()['tier']]) + ['dataUpdatedAt' => appDataUpdatedAt()] + $meta;
+    $old = appDeprecated($ctx['action'], $ctx['func']);
+    if ($old !== null) {
+        $meta['deprecated'] = $old;
+    }
     $public = $public && !appNoStore();
     $body = json_encode(['ok' => true, 'action' => $ctx['action'], 'func' => $ctx['func'], 'data' => $data, 'meta' => $meta],
                         JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
@@ -291,12 +311,17 @@ function appDispatch($action, array $funcs)
     if ($func === '') {
         $list = [];
         foreach ($funcs as $name => $f) {
-            $list[] = ['func' => $name, 'url' => txapiUrl($action, $name), 'desc' => $f[1], 'params' => $f[2], 'example' => $f[3]];
+            $list[] = ['func' => $name, 'url' => txapiUrl($action, $name), 'desc' => $f[1], 'params' => $f[2], 'example' => $f[3]]
+                + (($old = appDeprecated($action, $name)) !== null ? ['deprecated' => true, 'replacement' => $old['use']] : []);
         }
         appSend(['funcs' => $list, 'readme' => txapiUrl('readme')]);
     }
     if (!isset($funcs[$func])) {
         appFail(40022, ['func' => $action . '/' . $func], ['funcs' => array_keys($funcs)]);
+    }
+    $old = appDeprecated($action, $func);
+    if ($old !== null) {   // 執行前就設好：參數錯誤、次數超過、記憶體用完的回應也帶到
+        header('Deprecation: @' . (new DateTime($old['since'], new DateTimeZone('Asia/Taipei')))->getTimestamp());
     }
     call_user_func($funcs[$func][0]);
 }

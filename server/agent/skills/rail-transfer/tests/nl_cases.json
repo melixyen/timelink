@@ -1,12 +1,12 @@
 {
-    "Description": "自然語言查詢測試的 100 句多國語言案例：只評組出的參數是否合法、是否符合語意，不呼叫查詢 API、不看查詢結果（結果對不對是路由回歸測試 route_cases.json 的事）。工具在 scripts/nl_query_test/（Node.js）",
+    "Description": "自然語言查詢測試的 108 句多國語言案例：只評組出的參數是否合法、是否符合語意，不呼叫查詢 API、不看查詢結果（結果對不對是路由回歸測試 route_cases.json 的事）。工具在 scripts/nl_query_test/（Node.js）",
     "Fields": {
         "id": "編號（盲測 sentences.txt 與答案用）",
         "lang": "語言",
         "text": "使用者的原文",
         "funcs": "可接受的 API 功能；第一個用來組正確答案，其他也算對（這時只比站碼與日期；用 journeys 查直達要帶 max_transfers=0）",
-        "mentions": "{參數名: {say 原文說法, kind 種類, accept [可接受的 StationUID，第一個是人工判斷的最佳選擇]}}；種類 name 站名、city 只說城市、nick 俗稱、land 地標景點、trans 外文音譯、train 車次。city、land 由 LLM 自己判斷用哪一站，評分只看站碼合法；地標判斷沒有合適的車站（答案 url 為 null）也算對",
-        "params": "意圖參數；date 寫 D0 今天、D1 明天、SAT／SUN／MON 下一個星期幾（沒說日期就不寫，評分照指引換算：說的時刻已過＝明天）"
+        "mentions": "{參數名: {say 原文說法, kind 種類, accept [可接受的 StationUID，第一個是人工判斷的最佳選擇]}}；種類 name 站名、city 只說城市、nick 俗稱、land 地標景點、trans 外文音譯、train 車次、place 不是車站的地點（參數名是 to_text，accept 是站牌上的寫法，scope 是縣市代碼）。city、land 由 LLM 自己判斷用哪一站，評分只看站碼合法；地標判斷沒有合適的車站（答案 url 為 null）也算對",
+        "params": "意圖參數；date 寫 D0 今天、D1 明天、D2 後天、SAT／SUN／MON 下一個星期幾（沒說日期就不寫，評分照指引換算：說的時刻已過＝明天）"
     },
     "cases": [
         {
@@ -266,7 +266,8 @@
             "lang": "zh-TW",
             "text": "嘉義高鐵站要去阿里山，先搭到哪？",
             "funcs": [
-                "app_trip/journeys"
+                "app_trip/journeys",
+                "app_trip/trips"
             ],
             "mentions": {
                 "from": {
@@ -291,7 +292,8 @@
             "lang": "zh-TW",
             "text": "去九份要坐到哪一站？從台北出發，明天早上十點",
             "funcs": [
-                "app_trip/journeys"
+                "app_trip/journeys",
+                "app_trip/trips"
             ],
             "mentions": {
                 "from": {
@@ -323,7 +325,8 @@
             "lang": "zh-TW",
             "text": "士林夜市到西門町",
             "funcs": [
-                "app_trip/journeys"
+                "app_trip/journeys",
+                "app_trip/trips"
             ],
             "mentions": {
                 "from": {
@@ -407,7 +410,8 @@
             "lang": "zh-TW",
             "text": "台中高鐵站到逢甲夜市",
             "funcs": [
-                "app_trip/journeys"
+                "app_trip/journeys",
+                "app_trip/trips"
             ],
             "mentions": {
                 "from": {
@@ -900,7 +904,8 @@
             "lang": "zh-CN",
             "text": "西门町到中正纪念堂",
             "funcs": [
-                "app_trip/journeys"
+                "app_trip/journeys",
+                "app_trip/trips"
             ],
             "mentions": {
                 "from": {
@@ -1412,7 +1417,8 @@
             "lang": "en",
             "text": "From Jiufen back to Taipei",
             "funcs": [
-                "app_trip/journeys"
+                "app_trip/journeys",
+                "app_trip/trips"
             ],
             "mentions": {
                 "from": {
@@ -1919,7 +1925,8 @@
             "lang": "ja",
             "text": "台北駅から九份へ行くには？",
             "funcs": [
-                "app_trip/journeys"
+                "app_trip/journeys",
+                "app_trip/trips"
             ],
             "mentions": {
                 "from": {
@@ -2781,6 +2788,236 @@
             "params": {
                 "date": "D0",
                 "last": 1
+            }
+        },
+        {
+            "id": 101,
+            "lang": "zh-TW",
+            "text": "明天早上九點台北到台中，我想搭國道客運",
+            "funcs": [
+                "app_trip/trips"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "台北",
+                    "kind": "city",
+                    "accept": [
+                        "TRA-1000"
+                    ]
+                },
+                "to": {
+                    "say": "台中",
+                    "kind": "city",
+                    "accept": [
+                        "TRA-3300"
+                    ]
+                }
+            },
+            "params": {
+                "date": "D1",
+                "search_time": "09:00",
+                "trunk": "coach"
+            }
+        },
+        {
+            "id": 102,
+            "lang": "zh-TW",
+            "text": "明天早上八點從台北車站出發，日月潭怎麼去？",
+            "funcs": [
+                "app_trip/trips"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "台北車站",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-1000",
+                        "THSR-1000",
+                        "TRTC-BL12",
+                        "TRTC-R10",
+                        "TYMC-A1"
+                    ]
+                },
+                "to_text": {
+                    "say": "日月潭",
+                    "kind": "place",
+                    "accept": [
+                        "日月潭"
+                    ],
+                    "scope": "NAN"
+                }
+            },
+            "params": {
+                "date": "D1",
+                "search_time": "08:00"
+            }
+        },
+        {
+            "id": 103,
+            "lang": "zh-TW",
+            "text": "板橋車站坐公車到九份，早上九點左右",
+            "funcs": [
+                "app_trip/trips"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "板橋車站",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-1020",
+                        "THSR-1010",
+                        "TRTC-BL07",
+                        "NTMC-Y16"
+                    ]
+                },
+                "to_text": {
+                    "say": "九份",
+                    "kind": "place",
+                    "accept": [
+                        "九份"
+                    ],
+                    "scope": "NWT"
+                }
+            },
+            "params": {
+                "search_time": "09:00",
+                "use": "bus"
+            }
+        },
+        {
+            "id": 104,
+            "lang": "zh-TW",
+            "text": "台北的307公車開到哪裡？",
+            "funcs": [
+                "public_bus_route/search"
+            ],
+            "mentions": {},
+            "params": {
+                "q": "307",
+                "scope": "TPE"
+            }
+        },
+        {
+            "id": 105,
+            "lang": "ja",
+            "text": "明日の夜11時ごろ、台北から高雄まで高速バスで行きたい",
+            "funcs": [
+                "app_trip/trips"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "台北",
+                    "kind": "city",
+                    "accept": [
+                        "TRA-1000"
+                    ]
+                },
+                "to": {
+                    "say": "高雄",
+                    "kind": "city",
+                    "accept": [
+                        "TRA-4400"
+                    ]
+                }
+            },
+            "params": {
+                "date": "D1",
+                "search_time": "23:00",
+                "trunk": "coach"
+            }
+        },
+        {
+            "id": 106,
+            "lang": "en",
+            "text": "What time is the last bus from Taipei Main Station to Jiufen tomorrow?",
+            "funcs": [
+                "app_trip/trips"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "Taipei Main Station",
+                    "kind": "name",
+                    "accept": [
+                        "TRA-1000",
+                        "THSR-1000",
+                        "TRTC-BL12",
+                        "TRTC-R10",
+                        "TYMC-A1"
+                    ]
+                },
+                "to_text": {
+                    "say": "Jiufen",
+                    "kind": "place",
+                    "accept": [
+                        "九份"
+                    ],
+                    "scope": "NWT"
+                }
+            },
+            "params": {
+                "date": "D1",
+                "last": 1,
+                "use": "bus"
+            }
+        },
+        {
+            "id": 107,
+            "lang": "zh-TW",
+            "text": "台北到宜蘭有客運嗎？明天早上十點，不要火車",
+            "funcs": [
+                "app_trip/trips"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "台北",
+                    "kind": "city",
+                    "accept": [
+                        "TRA-1000"
+                    ]
+                },
+                "to": {
+                    "say": "宜蘭",
+                    "kind": "city",
+                    "accept": [
+                        "TRA-7190"
+                    ]
+                }
+            },
+            "params": {
+                "date": "D1",
+                "search_time": "10:00",
+                "use": "bus"
+            }
+        },
+        {
+            "id": 108,
+            "lang": "en",
+            "text": "How do I get from Zuoying HSR station to Kenting? Leaving at 1 pm tomorrow",
+            "funcs": [
+                "app_trip/trips"
+            ],
+            "mentions": {
+                "from": {
+                    "say": "Zuoying HSR station",
+                    "kind": "name",
+                    "accept": [
+                        "THSR-1070",
+                        "TRA-4340",
+                        "KRTC-R16"
+                    ]
+                },
+                "to_text": {
+                    "say": "Kenting",
+                    "kind": "place",
+                    "accept": [
+                        "墾丁"
+                    ],
+                    "scope": "PIF"
+                }
+            },
+            "params": {
+                "date": "D1",
+                "search_time": "13:00"
             }
         }
     ]

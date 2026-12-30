@@ -5,14 +5,16 @@
  *   ta、tb   起訖的文字：沒有 a、b 時是要比對的字，有的話是站牌、座標顯示的名稱
  *   use      rail｜bus：只用其中一種交通工具時才寫
  *   rad、mt  站牌範圍（公尺）、最多轉乘，不是預設值時才寫
+ *   tk       切換到國道客運幹線時才寫：coach（每一條都看）或那一條的 RouteUID
  */
 import TripMapPicker from '@/components/trip/TripMapPicker.vue'
 import TripSearchForm from '@/components/trip/TripSearchForm.vue'
+import TrunkSwitch from '@/components/trip/TrunkSwitch.vue'
 import { createSaved } from '@/composables/useSavedRoutes'
 import { endName, useTripSearchStore, usesOf } from '@/stores/tripSearch'
 import { OD_RADIUS_DEFAULT } from '@/utils/busOd'
 import { hasMap } from '@/maps'
-import { endQuery, isRailEnd, parseEnd, parseUse, useText } from '@/utils/tripEnd'
+import { endQuery, isRailEnd, parseEnd, parseTrunk, parseUse, useText } from '@/utils/tripEnd'
 
 const saved = createSaved('timelink.favTrips', 'timelink.recentTrips', { favs: 'timelink.favRoutes', recents: 'timelink.recentRoutes' })
 const str = (v) => (v === undefined || v === null ? '' : String(Array.isArray(v) ? v[0] : v))
@@ -27,6 +29,9 @@ export const tripPage = {
   saved: () => saved,
   form: TripSearchForm,
   endKey: 'trip',
+  /** 結果上面的切換；換了條件再查時先整理（換了起訖就不留著原來的幹線） */
+  resultSwitch: TrunkSwitch,
+  settle: () => useTripSearchStore().settleTrunk(),
   setEnd(form, side, code, text = '') {
     form[side] = code
     form[`${side}Text`] = text
@@ -42,13 +47,14 @@ export const tripPage = {
       if (!out[side] && !out[`${side}Text`]) return null
     }
     const r = Number(str(q.rad))
-    return { ...out, use: useText(parseUse(str(q.use))), r: r >= 1 && r <= 1000 ? Math.round(r) : OD_RADIUS_DEFAULT, max: /^\d$/.test(str(q.mt)) ? str(q.mt) : '' }
+    const use = parseUse(str(q.use))
+    return { ...out, use: useText(use), trunk: use.bus ? parseTrunk(str(q.tk)) : '', r: r >= 1 && r <= 1000 ? Math.round(r) : OD_RADIUS_DEFAULT, max: /^\d$/.test(str(q.mt)) ? str(q.mt) : '' }
   },
   saveItem: (f) => ({ from: f.from || '', to: f.to || '', fromText: isRailEnd(f.from) ? '' : f.fromText || '', toText: isRailEnd(f.to) ? '' : f.toText || '' }),
   endName,
   emptyText(t) {
     const { data, form } = useTripSearchStore()
-    const why = data?.Reason && data.Reason !== 'noPlan' ? data.Reason : 'noPlan'
+    const why = data?.Reason && data.Reason !== 'noPlan' ? data.Reason : form.trunk ? 'coach' : 'noPlan'
     return t(`trip.none.${why}`, { name: endName(form, data?.Missing || 'to') })
   },
 }

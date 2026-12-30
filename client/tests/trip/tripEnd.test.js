@@ -5,7 +5,7 @@ import { createSaved } from '@/composables/useSavedRoutes'
 import { BUS_COLOR, busLegColor, busLineColor, isBusLeg } from '@/utils/busLeg'
 import { mergeStops, odCodes, parseOdEnd, stopSpec } from '@/utils/busOd'
 import { busLine, parseRouteCode } from '@/utils/routeCode'
-import { busStationCode, geoCode, isRailEnd, parseEnd, parseUse, placeCode, searchable, stationsNear, tripCodes, useText } from '@/utils/tripEnd'
+import { busStationCode, geoCode, isRailEnd, parseEnd, parseTrunk, parseUse, placeCode, searchable, stationsNear, tripCodes, trunkAfter, useText } from '@/utils/tripEnd'
 
 test('起訖代碼：和後端 trips.php 的 appTripsEndCode 同樣的規則', () => {
   assert.deepEqual(parseEnd('TRA-1000'), { kind: 'rail', uid: 'TRA-1000' })
@@ -37,6 +37,16 @@ test('選用的交通工具：都用時網址不寫，寫錯當成都用', () =>
   assert.deepEqual(['', 'rail', 'bus', 'rail,bus', 'boat'].map(parseUse), [
     { rail: true, bus: true }, { rail: true, bus: false }, { rail: false, bus: true }, { rail: true, bus: true }, { rail: true, bus: true },
   ])
+})
+
+test('國道客運幹線的切換：網址寫錯當成沒有；換了地方不留，對調時還是看國道客運', () => {
+  assert.deepEqual(['coach', 'THB1728', 'TPE-1', '', undefined, 'thb1728', 'coach;', `THB${'1'.repeat(38)}`].map(parseTrunk), ['coach', 'THB1728', 'TPE-1', '', '', '', '', ''])
+  const form = { from: 'TRA-1000', to: '', fromText: '', toText: '逢甲' }
+  assert.equal(trunkAfter('THB1728', form, { ...form }), 'THB1728')
+  assert.equal(trunkAfter('THB1728', null, form), 'THB1728')
+  assert.equal(trunkAfter('THB1728', form, { ...form, toText: '西屯' }), '')
+  assert.equal(trunkAfter('THB1728', form, { from: '', to: 'TRA-1000', fromText: '逢甲', toText: '' }), 'coach')
+  assert.equal(trunkAfter('', form, { ...form, toText: '西屯' }), '')
 })
 
 test('路由字串：鐵路接公車', () => {

@@ -469,7 +469,7 @@ GET https://{$host}/txapi/public_bus_od/plan?from_station=TPE:2219&to_station=TP
   `from_lat`＋`from_lon`（`from_r` 半徑，預設 {$busRadiusDef}、上限 {$busRadiusMax} 公尺），終點同樣用 `to_`。
   同 `StationID` 不分範圍合併（不同範圍要在 500 m 內，碰巧同號的不併）；用站位或站牌指定時，同名 100 m 內的對向站位一起比對。
   直達＝起點之後的站序裡有終點；一次轉乘＝起點之後與終點之前有同一站位（同站牌、同 `StationID`，或同名 100 m 內，換到不同站牌時中間是步行段）。
-  不看時刻：依站間距離估計時間（`EstMinutes`、`DataTier: estimate`）排序；市區公車相鄰兩站直線 {$busLongKm} 公里以上的那一段（快速公車中間不停）車程乘以 {$busLong}%（`APP_BUS_OD_LONG_METERS`、`APP_BUS_OD_LONG_PERCENT`）；國道客運上下車站中間隔了一個生活圈以上（台北到新竹以南）時，大半在高速公路上，車程乘以 {$busFreeway}%（`APP_BUS_OD_FREEWAY_PERCENT`）。每段附營運時段 `Service`（不到 4 小時 `Limited`，排在後面）。
+  不看時刻：依站間距離估計時間（`EstMinutes`、`DataTier: estimate`）排序；市區公車相鄰兩站直線 {$busLongKm} 公里以上的那一段（快速公車中間不停）車程乘以 {$busLong}%（`APP_BUS_OD_LONG_METERS`、`APP_BUS_OD_LONG_PERCENT`）；國道客運上下車站中間隔了一個生活圈以上（台北到新竹以南）時，大半在高速公路上，車程乘以 {$busFreeway}%（`APP_BUS_OD_FREEWAY_PERCENT`）；國道客運班次有逐站時刻的照班表（各班次的中位數），不用距離估。每段附營運時段 `Service`（不到 4 小時 `Limited`，排在後面）。
   回應比照軌道方案：`Journeys[]` 的 `Kind`（direct｜transfer）、`Tags`（Fastest、FewestStops、Cheapest）、`Legs`（ride｜walk）、
   `Fare.Segments`（每段全票，同 `fare/pair`，各段相加、不算轉乘優惠）；轉乘的同一段可以搭的其他路線在 `Alternatives`。
   轉乘方案依轉乘站與路線合併，`limit` 1～30（預設 10），直達全列；最快的要 2 小時以上且兩端都靠近軌道車站時 `SuggestRail` 並附 `Rail` 的起訖車站
@@ -495,7 +495,7 @@ GET https://{$host}/txapi/app_line/timetable?line=TRA-WL&from=TRA-1000&to=TRA-12
 | `app_trip/route_trains` | 帶入 `route`，取時段（`start`～`end`，`by=dep` 出發／`arr` 抵達在時段內）內所有串得起來的列車組合（同一路由的前後班次），依出發排序（每個方案帶分段票價 `Fare`，同 journeys）。只照這條路由查：系統直達段（`TRA`）只查一班車坐到底的直達車，要中途換車就把換車站寫進路由；要系統自己找各種走法用 `journeys` |
 | `app_trip/journeys` | 起訖站間各種轉乘列車組合：找路由、每段取時刻、串接。時段：`start`～`end`＋`by`（`dep` 出發時刻在時段內，預設；`arr` 抵達時刻在時段內，反向串接）；或 `first=1`（當天最早能到，首班）、`last=1`（當天最晚還能到，末班；反向串接），不能與時段併用。`sort`＝`arrival` 最早到達、`transfers` 最少轉乘、`duration` 最短行車時間、`fare` 最便宜（`Fare.Total` 由低到高，查不到票價的排最後；不看慢不慢）；沒給時 by=dep／first 用 `arrival`，by=arr／last 依出發由晚到早。每個方案帶 `Tags` 與 `route`，`picks` 是各條件的代表方案（`Tags` 的 `Fastest`、`ShortestTime`、`FewestTransfers`、`Cheapest` 並列最佳的也都標：主要指標＝到達時刻（以抵達為準、代表方案是最晚出發時為出發時刻）、行車時間、轉乘次數、票價合計和代表方案相同的方案；`picks` 只指向代表方案）（不在前 `limit` 個時也會附在後面，例如比較慢的直達仍標「最少轉乘」）；行車時間超過最短方案 1.5 倍再多 30 分、因轉乘較少而留下的方案（例如高鐵為主時的臺鐵直達），依 `arrival`、`duration` 與出發排序時一律排在其他方案後面，也不會標最早到達、最短行車時間；meta 的 `mode` 是採用的模式。**城際多樣性保底**：路由會經過臺鐵或高鐵時，用 RAPTOR 在使用者的條件下另外找一班（出發時刻之後最早到達、或抵達時刻之前最晚出發；往後算到的會固定路由逐段倒回檢查能不能晚一點出發仍同時到），原本的演算法已有同樣好的方案就用原本的，沒有才補進來（RAPTOR 不經過路由：指定 `via` 時不跑，指定 `max_transfers` 時轉乘超過上限的不補）（時段查詢只列時段內的班次：出發時刻、或 by=arr 的抵達時刻不在時段內的不列；`search_time` 才盡可能提供時段外的班次）；「再加不搭臺鐵對號」「再加不搭高鐵」「再加只搭區間車」三種模式最快的方案一定附上，標 `FastestNoExpress`、`FastestNoHSR`、`FastestLocal`（與最早到達是同一個方案時不另外標）；這三種模式也各用 RAPTOR 保底（以原本的演算法在該模式的最快當上界；限制比較寬的模式已證明最快的方案也符合時沿用，不再跑）。**走法類別**：每個方案帶 `Category`、`CategoryName`（主要運具）；互不支配的清單裡沒有的類別，附上它最快的一班並標 `CategoryPick`（例如臺北→中壢機捷到老街溪走過去），**生活圈內的多元性保底**：起訖站都在臺北生活圈（北北基）、公司不同、都不是臺北捷運時（研究模式與 `search_time` 都套用，`routes`、`via` 不套用），另外一定列出生活圈內（不搭高鐵）移動距離最短的走法（步行依分鐘換算距離）最好的一班，標 `LocalPick`＝`ShortestDistance`；以及在臺北車站下車換車（不轉高鐵、不離開生活圈）的走法一到 {$ldMax} 條各最好的一班，標 `LocalPick`＝`Hub`（依估計分鐘由快到慢：第一條比最快的估計慢 {$ldSlow}% 以上就不加，其餘要在第一條的 {$ldSpread}% 內、而且除了第一段與最後一段以外經過的路線都和已選的不同），meta 的 `diversity` 列出有保底的條件，`raptor` 列出耗時與補進來的班次。搭乘段帶 `StopTimes`（上車站到下車站的各站：`StationUID`、`StationName`、`ArrivalTime`、`DepartureTime`、`Source`、`Pass`；通過站 `Pass`＝true、沒有時刻；捷運沒有整列車時刻表，只有上下車站是車站時刻表的時刻，中間各站依站間行駛時間比例推算，`Source`＝`interpolated`），`stops=0` 不帶（route_trains 相同）。`routes`＝逗號分隔的路由代碼（最多 {$journeyRoutes} 條，起訖要與 `from`、`to` 相同）時不找路、只串接這幾條，也不做跨路由的互不支配與繞遠排除，每條串得起來的班次都列（meta 帶 `fixed`＝true）。**`search_time=HH:MM`**（不帶 `start`、`end`、`first`、`last`）：前端只帶一個時間時用，第一頁像 ekitan、jorudan 一樣列出 A 到 B 各種走法裡最接近這個時刻的那幾班。內部就是一般查詢：`by=dep`（預設）時段＝這個時刻起系統最長查詢區間，挑各組合條件下**最早到達**的一班；`by=arr` 時段＝這個時刻往前（抵達時刻在時段內），挑各組合條件下**最晚出發**的一班。組合條件＝每個**走法類別**（主要運具：有搭高鐵＝高鐵；否則臺鐵，再分對號、區間與經過的路線；都沒有＝行車時間最長的捷運；前後怎麼轉乘不另分）＋每個排除條件（`extra` 再加 0～3）最快的一班；行車時間超過最短的 2 倍再加 60 分、轉乘又不比它少的類別不列。**最少轉乘**、**最短行車時間**的第一名也一定附上，只在接近查詢時刻的班次裡挑（`QUERY_NEAR_RANGE_MINUTES`，目前 {$nearMin} 分：`by=dep` 是最早到達那班出發之後這麼多分鐘內出發的，`by=arr` 是最晚出發那班的抵達時刻之前這麼多分鐘內抵達的；最早到達／最晚出發的那班一定算在內），`Fastest`（`by=arr` 時是最晚出發的那班）、`FewestTransfers`、`ShortestTime` 標在這三班；接近查詢時刻的班次裡票價合計最低的那班也一定附上（`Cheapest` 標在最後列出的班次裡票價最低的，同價的都標，不限接近查詢時刻）；保底的排除條件（`extra` 再加不搭對號、不搭高鐵、都不搭）也各附上接近時刻的最少轉乘、最短行車時間（接近範圍以該條件最早到達／最晚出發的那班為起點，不加標籤、不受 `limit` 截掉），旅客一次看到搭或不搭高鐵、臺鐵對號在各種排序下的最佳選擇，前端在三種排序之間切換不必重新查詢。例如臺北→中壢列出臺鐵對號、臺鐵區間、高鐵轉機捷、機捷到老街溪走過去。`search_time` 是標準時間（見下方「時間」）。這個時刻沒有可搭的班次時（例如深夜沒車），`by=dep` 往後一段一段找到首班車、`by=arr` 往前一段一段找到末班車（可以跨營運日：星期三 `02:00` 出發＝星期三的首班車，`02:00` 抵達＝星期二深夜的末班車；以實際查得到的首末班為準），再以它為查詢時刻列出，meta 帶 `base`（`first`／`last`）、`base_time`（首班車出發／末班車抵達的標準時間）與 `base_week`（那個時刻的星期）；查詢參數不變。meta 帶 `search_time`、`near_minutes`。**`full_search=1`**（研究工具，公開；同一 IP {$fullIp} 秒內 {$fullTimes} 次，超過回 429（42904），後臺身分不受限）：時段參數同上，把 `extra` 再加上 0～3 每個排除條件（全搭、不搭臺鐵對號、不搭高鐵、只搭區間車）在時段內所有互不支配的方案都找出來（每個條件：原本的演算法串整個時段＋RAPTOR 從時段開始逐一出發時刻掃到結束），合成一份清單依 `sort` 排序（`limit` 預設 500），每個方案帶 `Modes`（在哪些排除條件下是互不支配的方案）、`Source`（`routes` 原本的演算法、`raptor`、`both`）；最多算 {$fullSec} 秒，沒算完時 meta `complete`＝false、`stopped` 說明停在哪裡。找到的路由清單依起訖與資料版本快取（`APP_ROUTE_CACHE_MAX`），同一組起訖再查時不必重新找路。**分段票價**：每個方案帶 `Fare`＝`{Total, Complete, Segments}`（全票，來源同 `app_trip/fare`），`Segments[]`＝`{Legs（Legs[] 的位置）, System, From, To, Tier, TierName, Price, Note}`，搭乘段帶 `FareSegment`（第幾個計費段）：捷運與淡海輕軌同一系統換線不出站，連續的搭乘段合成一筆（第一段上車→最後一段下車；中間搭了別的系統再回來是新的一筆）；新北捷運環狀線前後接臺北捷運、整筆起訖都是臺北捷運有的車站（共構站換成臺北捷運站碼）時併入臺北捷運、用臺北捷運的票價，否則分開算；臺鐵區間車、區間快車、復興號（同一個票價）接續搭時合成一筆，到換搭自強、莒光、普快或換系統為止；臺鐵自強、莒光、普快，高鐵（標準座），淡海以外的輕軌每段各一筆；艙等一律標準座位。有一段查不到時 `Total`＝null、`Complete`＝false；轉乘優惠、電子票證折扣不含。票價合計最低的方案標 `Cheapest`（全部查不到時不標） |
 | `app_trip/trips` | 首頁的旅程查詢：鐵路與公車一起找，方案格式同 `journeys`（公車段多一些欄位），起訖可以是車站、站牌、站位、座標或文字。同一 IP {$tripsSec} 秒內最多 {$tripsTimes} 次。說明在下方「`app_trip/trips`」 |
-| `app_trip/plan` | 一次帶齊條件、一次回結果的方案查詢（鐵路與公車）：起點、終點可以是車站、地標或座標，找附近的車站與站牌、比較坐到哪一站、查班次與接駁公車，回傳排好序的方案。同一 IP {$planSec} 秒內最多 {$planTimes} 次。說明在下方「`app_trip/plan`」 |
+| `app_trip/plan` | **deprecated：慢慢退場，請改用 `app_trip/trips`。** 一次帶齊條件、一次回結果的方案查詢（鐵路與公車）：起點、終點可以是車站、地標或座標，找附近的車站與站牌、比較坐到哪一站、查班次與接駁公車，回傳排好序的方案。同一 IP {$planSec} 秒內最多 {$planTimes} 次。說明在下方「`app_trip/plan`」 |
 | `app_trip/fare` | 起訖站間的**全票**票價（單程、成人）：離線資料 `libs/txapi/data/rail_fare.json`（TDX 起迄站票價，受版控，格式見同目錄的 `rail_fare.md`）。起訖要在同一個系統（跨系統要分段查，回 `Note` 說明）；這個方向 TDX 沒有時用反方向的票價（`Reversed`＝true）；`Fares`＝這組起迄所有等級的價格（`Tier`、`Name`、`Price`）：臺鐵 `E` 自強（含太魯閣、普悠瑪、EMU3000）、`E2` 自強商務座（EMU3000 騰雲座艙，TDX 有給才有）、`C` 莒光、`L` 區間（含復興、區間快）、`O` 普快；高鐵 `1` 標準座、`2` 商務座、`3` 自由座；捷運、輕軌、貓空纜車 `0`；阿里山林業鐵路 `1` 中興號、`5` 阿里山號、`7` 祝客（祝山線）。阿里山林業鐵路（`AFR-360`）與貓空纜車（`TRTCMG-MK01`）不在 TimeLink 的車站清單，也可以查（站名為 null）。`train_type`＝臺鐵（或阿里山林業鐵路）車種代碼（時刻 API 的 `TrainType.Code`）時另外回這個車種的 `Price`，`cabin`＝艙等（預設 1）。`Source` 是 TDX 的資料更新時間與有效日期。票價只用 TDX 給的值，不推算；轉乘優惠、電子票證折扣不含。沒有票價資料時回 503（50320） |
 | `app_trip/fare_table` | 整包票價資料（前端自己查）：`meta` 與每個系統的 `stations`、`keys`、`tuples`、`matrix`，查法見 `rail_fare.md`；`system`＝只回一個系統 |
 
@@ -534,14 +534,22 @@ GET https://{$host}/txapi/app_trip/trips?from=THSR-1040&to=BUS-TPE-2219&use=bus&
 | `from_scope`、`to_scope` | 文字的地點在哪個縣市（代碼同 `public_bus_stop` 的 scope，逗號分隔）。不確定時接每個縣市的可能性 0～1（`KHH:0.8,TNN:0.2`；沒寫是 1）：可能性高的優先，不會排除別的縣市。說的縣市沒有、找到的又離另一端很遠時，當成找不到（`Missing`） |
 | `use` | `rail`、`bus`，逗號分隔；沒給是全部。公車還沒開放時只找鐵路；只要公車、或起訖是站牌、站位的回 503（50321） |
 | `week` 或 `date`；`search_time`，或 `start`、`end`；`by`、`sort`、`extra`、`limit`、`max_transfers` | 同 `journeys` |
+| `first=1`、`last=1` | 首班（那個營運日最早到得了的）、末班（最晚出發、當天還到得了的）。規則同 `journeys`：`week`／`date` 是那個營運日（04:00～27:59，沒給是現在這個營運日），不能和 `search_time`、`start`、`end`、`by` 或另一個一起給。說明見下 |
 | `r` | 車站、座標附近多少公尺內的站牌都算。沒給是 {$busRadiusDef}，主要車站照各站自己的設定（`transfer/data/transfer_settings.json` 的 `BusStops`，例如臺北 500、新城 650）；座標附近都沒有時用最近的站牌（10 公里內，`APP_NEAREST_MAX_METERS`），過去那一段算進整趟 |
-| `routes` | 只查這幾條路由（逗號分隔，可以有公車段；頭尾要和 `from`、`to` 相同），要和 `start`、`end` 一起給 |
+| `routes` | 只查這幾條路由（逗號分隔，可以有公車段；頭尾要和 `from`、`to` 相同），要和 `start`、`end`，或 `first`、`last` 一起給 |
+| `trunk` | 長途的國道客運幹線：沒給時照原來的找，另外多找一種有好處的；`coach` 只列國道客運當幹線的，一條路線一種（最多 `APP_COACH_ROUTES` 條）；`none` 不找 |
+| `trunk_route` | 指定用哪一條國道客運當幹線（RouteUID，`data.Trunks` 裡的），要和 `trunk=coach` 一起給 |
 
 - `data.From`、`data.To` 是實際用的起訖（`StationUID` 是上面的代碼，好幾個站位時是第一個；公車站牌另有 `City`，站牌所在的縣市，和代碼裡主管的縣市可能不同；座標另有 `StopMeters`，離最近的站牌幾公尺，沒有時是 null）。沒有方案時 `Reason` 是 `noPlan`、`nearDest`（起訖太近）或 `placeNotFound`（`Missing` 是哪一端）；`Incomplete` 是查不成的資料
 - 怎麼找看兩端是什麼。**兩端都是車站**：鐵路的方案就是 `journeys` 的結果，兩站直線 `APP_TRIPS_BUS_RAIL_KM` 公里內、而且鐵路要花超過 `APP_TRIPS_BUS_RAIL_MIN` ＋每公里 `APP_TRIPS_BUS_RAIL_PER_KM` 分鐘時，另外補比最快的鐵路還快 `APP_TRIPS_BUS_FASTER` 分鐘以上、有搭公車的方案，沒有就只列鐵路；鐵路到不了時公車照列。**有一端是站牌或座標**：鐵路和公車放在同一張路網裡一起找（最多搭 `APP_NET_RIDES` 班），中間哪一段搭公車都可以
+- **國道客運幹線**：兩端的生活圈不同又不相鄰時，從國道客運反推：先找起點生活圈上得了、終點生活圈下得了的路線，兩頭再用公車、火車、捷運、輕軌接到它停的每一站（各最多 `APP_COACH_ACCESS_RIDES` 班，不出生活圈、不搭高鐵），整趟最快的當幹線。沒有直達的才找相鄰生活圈上下車的（`APP_COACH_ADJACENT`）。原來的方案都照列；比它們都早到、都便宜（不能慢太多）或原來沒有方案時才多列一種（`APP_COACH_LIST`）。這種方案多 `Trunk`（`Mode`、`RouteUID`）；`data.Trunks` 是可以選的幹線，照整趟估計的時間排：`RouteUID`、`RouteName`、最好的一組上下車站 `From`、`To`、`RideMinutes`、`EstMinutes`（整趟，不含等車）、`Transfers`、`Source`（車程照 `timetable` 或 `estimate`）
 - 只選公車時先找指定的站牌，之間沒有路線、或查的時間沒有車，才放寬到兩端 `APP_BUS_OD_WIDEN_METERS` 公尺內的站牌，走過去的時間算進整趟
 - 只選鐵路、起訖不是車站時，除了最近的車站，也試附近幾個班次多的車站（`APP_TRIPS_STATIONS`、`APP_TRIPS_STATIONS_KM`）。走路去搭的那班車中途會停走路更近的站時，改在那一站上車；下車也一樣
 - 查一個時刻、那個營運日已經沒有方案時列隔天首班起（以抵達為準時是前一天末班以前），`meta` 帶 `base`、`base_time`、`base_week`，同 `journeys`
+- **首班、末班**（`first=1`、`last=1`）：比的是時刻，不管要等多久。和一般查詢一樣，各種走法都列，每一種列它的首班（末班）；`first` 依到達由早到晚、`last` 依出發由晚到早，第一筆就是整體的首班（末班）；隔天 04:00 以後才到的夜班客運不算；`sort`、`use`、`extra`、`max_transfers`、`trunk` 照樣可以用。
+  兩端都是車站時，`APP_TRIPS_BUS_RAIL_KM` 公里內的公車只要比最早（最晚）的鐵路早到（晚開）`APP_TRIPS_BUS_FASTER` 分鐘以上就列，不看鐵路慢不慢。
+  完全沒有班次資料的公車不知道開到幾點，不會當成半夜還有車；沒有別的走法時才用，`meta.no_schedule` 是 true、`Uncertain` 有 `bus`，這時的時刻只是用 06:00 出發（末班 22:00 前到）查的，**不是首末班時刻**。
+  `meta.complete` 是 false 時，時間或記憶體不夠，沒有找完，可能還有更早（更晚）的
 - 方案的 `Kind`：`rail` 只有鐵路（兩端都是車站時就是 `journeys` 的結果）、`mixed` 鐵路接公車或步行、`bus` 只有公車
 - 公車段是 `Type` 為 `ride`、`Mode` 為 `bus` 的段：`LineUID` 是路由字串的寫法，`From`、`To` 的 `StationUID` 是 `STOP-…`，其他欄位同 `public_bus_od/plan`。多 `Through` 的，是坐到底站後同一班車接著開另一個方向（`Through.Direction`），`To.StopSequence` 是那個方向的站序。時刻照班表或班距推估（`DepartureSource`、`ArrivalSource` 是 `estimate`）；這個方向沒有資料時用對向開到底站的時刻推算，兩個方向都沒有時多算 `APP_PLAN_BUS_WAIT` 分鐘等車
 - 步行段的 `Far` 為 true：走不到、也沒有接得上的公車，分鐘數是開車的估計；有別的走法時不列這種方案
@@ -550,6 +558,25 @@ GET https://{$host}/txapi/app_trip/trips?from=THSR-1040&to=BUS-TPE-2219&use=bus&
 - 所有 `*Minute` 都從查詢那一天 0 時起算（`service_week` 等於 `week`）。同一 IP 同時最多 {$tripsRun} 個，超過回 429（42905）
 
 #### `app_trip/plan`
+
+**deprecated（2026-12-30 起）**：慢慢退場，請改用 `app_trip/trips`。留給已經在用的程式，照常可以查，但不再加新功能；還沒有定停用的日期。
+回應多帶 `Deprecation` 標頭（RFC 9745，標記時間的 Unix 秒數，例如 `@1798560000`；錯誤的回應也有）和 `meta.deprecated`（`since`、`use`），其他欄位和狀態碼不變。對照：
+
+| `plan` | `trips` |
+| --- | --- |
+| `from`、`to`、`from_scope`、`to_scope`、`date`、`week`、`by`、`max_transfers` | 一樣 |
+| `from_place`、`to_place` | `from_text`、`to_text` |
+| `from_lat`＋`from_lon`、`to_lat`＋`to_lon` | `from`、`to` 寫 `GEO-<緯度>-<經度>`（乘以十萬的整數） |
+| `time=HH:MM` | `search_time=HH:MM` |
+| `only=rail`、`only=bus` | `use=rail`、`use=bus` |
+| `no_express=1`、`no_hsr=1` | `extra=1`、`extra=2`（兩個都要是 `3`） |
+| `prefer=fastest`、`cheapest`、`transfers`、`shortest` | `sort=arrival`、`fare`、`transfers`、`duration`（只換排列的順序） |
+| `time=first`、`time=last` | `first=1`、`last=1`（`date` 一樣是那一天；沒給 `date` 時 `trips` 是現在這個營運日，今天的首班已經開走也不會換成明天） |
+| `time=now` 或沒給時刻 | 沒有。自己給 `search_time`；都不給時是從現在起的一段時間，不是一個時刻 |
+| `only=hsr` | 沒有。從結果挑 `Legs` 裡 `System` 是 `THSR` 的 |
+| 車站和地標一起給（查不到地標就用車站，`Destination.Guess`） | 沒有。先用 `to_text` 查，`Reason` 是 `placeNotFound` 再改用車站查一次 |
+| `Reason` 的 `tooFar`、`Near`（離起點最近的站） | 沒有。離站牌多遠看 `From.StopMeters`、`To.StopMeters`（只有座標有） |
+| `Cards`（只有分鐘數） | `journeys`（格式同 `app_trip/journeys`，有 `DepartureTime`、`ArrivalTime`） |
 
 ```
 GET https://{$host}/txapi/app_trip/plan?from_lat=25.0136&from_lon=121.4628&to=TRA-1000
@@ -579,6 +606,7 @@ GET https://{$host}/txapi/app_trip/plan?from=TRA-1000&to=THSR-1070&to_place=佛�
 - **接得上才列**：起點和終點同一套規則，只是過程顛倒。公車那天沒開、那個時刻以後當天已經沒有車的不列；接駁公車要在火車開車前到站，下車後也要還有公車；轉乘的每一段都對時刻。有接得上的方案時，接不上的都不列。班表有發車時刻的照時刻，只知道班距或首末班、或完全沒有資料的多算 {$planWait} 分鐘等車。
   看班表的服務日（含停駛日）與時刻，這個方向沒有班表的看首末班；營運日以 04:00 換日。國定假日只看資料有沒有寫。
   地標最近的車站都接不上時，再試最多 {$planMore} 個公車開得到的車站（離另一端比較近的優先）；多試的時候算不完就照列已經算好的。還是沒有，才列只知道距離的方案（可以搭計程車）：那一頭的 `Bus` 是 null
+- **首班車、末班車**（`time=first`、`last`）：公車方案照時刻排（首班最早到的、末班最晚開的先列；給了 `prefer` 先照它），並多試附近幾個車站。只看地點附近的車站，要在很遠的車站才接得到的公車（例如左營經枋寮到墾丁）可能漏掉，可以用 `trips` 查隔天的 `search_time=03:55&by=arr` 對一次
 - **`Uncertain`**：這個方案不確定的地方，空陣列＝都照時刻表。`train` 有推估的班次時刻、`busEstimate` 有公車而且照班次資料推估（班表、班距或首末班）、`bus` 有公車但沒有任何班次資料、`distance` 車站到地標只知道距離、`place` 車站是照參數給的、沒有核對過。只有 `busEstimate` 時註明是預估參考就好，有其他的要提醒用戶實際資料可能不同
 - **`CrossDay`**：true＝整趟（說了時刻時從那個時刻算起，含接駁）跨過半夜 12 點，例如今晚出發、隔天早上才接得上。等很久的方案照列
 - **沒有方案和失敗是兩回事**：查詢都成功、只是沒有方案時回 200 與 `Reason`，不必重試。一個方案都沒有而且有資料查不成時回 503（50323）；超過 {$planMax} 秒回 503（50324），不回算到一半的方案。主機的記憶體不夠算完時當成沒有方案（`noPlan`）
@@ -817,7 +845,7 @@ function statusInfo()
         'panel'      => 'https://' . $host . '/panel/',
         'site'       => siteInfo(),
         'settings'   => $settings,
-        'hint'       => 'AI agents answering Taiwan rail trip questions (routes, transfers, timetables) in natural language: GET agent_guide first '
+        'hint'       => 'AI agents answering Taiwan public transport questions (rail, bus and coach routes, transfers, timetables) in natural language: GET agent_guide first '
             . '(also at /llms.txt; agent_guide_full = guide + station/line code list for your prompt) — public JSON APIs, no key needed. '
             . 'AI agents and developers: GET the readme URL for full Markdown documentation of this proxy, '
             . 'its custom API under /txapi/<action>/<func> (TimeLink eXecute API), caching rules and settings. Admin actions start with admin_ and need a PAT (Authorization: Bearer). '

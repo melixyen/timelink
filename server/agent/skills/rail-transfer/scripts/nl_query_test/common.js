@@ -155,7 +155,7 @@ function resolve(mention, keys) {
 
 /** 代碼表比對結果：ok、ambiguous（同名多站）、missing（代碼表沒有這個說法）、rule（只說城市，照指引選了別的系統的站）、WRONG（對到錯的站） */
 function classify(mention, kind, acc, catalog) {
-    if (kind === 'train') return ['train', new Set()];
+    if (kind === 'train' || kind === 'place') return [kind, new Set()];   // place：給文字，由 API 照站牌找，不查代碼表
     const cands = resolve(mention, catalog.keys);
     cands.delete('TRA-1001');
     if (!cands.size) return ['missing', cands];
@@ -228,7 +228,10 @@ function datesOf(c) {
 /** 人工判斷的正確參數（每個站取可接受清單的第一個）→ [網址, 參數] */
 function build(c) {
     const p = {};
-    for (const [k, m] of Object.entries(c.mentions)) p[k] = m.accept[0];
+    for (const [k, m] of Object.entries(c.mentions)) {
+        p[k] = m.accept[0];
+        if (m.scope) p[k.replace(/_text$/, '_scope')] = m.scope;   // 景點：一起給縣市
+    }
     for (const [k, v] of Object.entries(c.params)) p[k] = k === 'date' ? dateOf(v) : String(v);
     const ds = datesOf(c);
     if (!('date' in p) && !ds.has(dateOf('D0'))) p.date = [...ds].sort()[0];   // 說的時刻今天已過：明天
@@ -261,13 +264,21 @@ const CHOICE = {   // 「功能 參數」或參數 → 可用的值（照 API �
     by: ['dep', 'arr'],
     'app_trip/journeys sort': ['arrival', 'transfers', 'duration'],
     'app_trip/direct sort': ['depart', 'arrival', 'duration'],
+    'app_trip/trips sort': ['arrival', 'transfers', 'duration', 'fare'],
+    'app_trip/trips use': ['rail', 'bus', 'rail,bus', 'bus,rail'],
+    trunk: ['coach', 'none'],
     first: ['1'], last: ['1'], pass: ['1'], full_search: ['1'],
     stops: ['0', '1'], direction: ['0', '1'], class: ['local', 'express'],
 };
 const REQUIRED = {
     'app_trip/journeys': ['from', 'to'], 'app_trip/direct': ['from', 'to'], 'app_trip/routes': ['from', 'to'],
     'app_station/departures': ['station'], 'app_station/timetable': ['station'], 'app_train/stops': ['train'],
+    'public_bus_route/search': ['q'], 'public_bus_route/detail': ['route'], 'public_bus_stop/search': ['q'],
 };
+const ENDS = {   // 每一端給其中一種就好：功能 → 參數名稱的後綴（from、from_text…）
+    'app_trip/trips': ['', '_text'],
+};
+const PLACE = /^(STOP-[A-Z]{3}\w+|BUS(-[A-Z]{3}-\w+)+|GEO-\d+-\d+(-\d+)?)$/;   // trips 的 from、to 另外收站牌、站位、座標
 
 let spec = null;
 
@@ -275,7 +286,7 @@ let spec = null;
 async function loadSpec() {
     if (spec) return spec;
     spec = {};
-    for (const action of ['app_trip', 'app_station', 'app_train']) {
+    for (const action of ['app_trip', 'app_station', 'app_train', 'public_bus_route', 'public_bus_stop']) {
         const d = JSON.parse(await getText('/txapi/' + action));
         for (const f of d.data.funcs) spec[action + '/' + f.func] = f.params;
     }
@@ -296,6 +307,9 @@ function paramErrors(func, p, catalog) {
     for (const k of REQUIRED[func] || []) {
         if (!p[k]) errs.push('少了必填的 ' + k);
     }
+    for (const end of ENDS[func] ? ['from', 'to'] : []) {
+        if (!ENDS[func].some((x) => p[end + x])) errs.push('少了' + (end === 'from' ? '起點' : '終點') + '（' + ENDS[func].map((x) => end + x).join('、') + '）');
+    }
     for (const [k, v] of Object.entries(p)) {
         if (!(k in params) && !(k === 'week' && (params.date || '').includes('week'))) {
             errs.push(`${k} 不是 ${func} 的參數`);
@@ -303,7 +317,7 @@ function paramErrors(func, p, catalog) {
         }
         const ch = CHOICE[func + ' ' + k] || CHOICE[k];
         if (STATION.has(k)) {
-            if (!(v in catalog.stations)) errs.push(`${k}=${v} 不在代碼表`);
+            if (!(v in catalog.stations) && !(func === 'app_trip/trips' && PLACE.test(v))) errs.push(`${k}=${v} 不在代碼表`);
         } else if (k === 'line') {
             if (!catalog.lines.has(v)) errs.push(`line=${v} 不在代碼表`);
         } else if (TIME.has(k)) {
@@ -322,20 +336,23 @@ function paramErrors(func, p, catalog) {
             if (!/^\d+$/.test(v) || (r && !(r[0] <= Number(v) && Number(v) <= r[1]))) {
                 errs.push(`${k}=${v} 要是 ${r ? r[0] + '～' + r[1] : ''} 的整數`);
             }
+        } else if (k === 'scope' || k.endsWith('_scope')) {
+            if (!/^[A-Z]{3}(:[01](\.\d+)?)?(,[A-Z]{3}(:[01](\.\d+)?)?)*$/.test(v)) errs.push(`${k}=${v} 要是縣市代碼（例如 NAN、KHH:0.8,TNN:0.2）`);
         } else if (k === 'train') {
             if (!/^[A-Z]+-\S+$/.test(v)) errs.push(`train=${v} 要是 系統-車次（例如 TRA-152）或 RunCode`);
         }
     }
     if ('from' in p && p.from === p.to) errs.push('起訖是同一站');
     if ('date' in p && 'week' in p) errs.push('date、week 只給一個');
-    if (func === 'app_trip/journeys') {
+    if (p.trunk_route && p.trunk !== 'coach') errs.push('trunk_route 要和 trunk=coach 一起給');
+    if (func === 'app_trip/journeys' || func === 'app_trip/trips') {
         const day = ['first', 'last'].filter((k) => k in p);
         const timed = ['start', 'end', 'by', 'depart', 'arrive'].filter((k) => k in p);
         if (day.length > 1 || (day.length && timed.length)) {
             errs.push('first、last 是整天，不能再給時段（start、end、by）或另一個：' + [...day, ...timed].join(','));
         }
         if ('search_time' in p) {
-            const bad = ['start', 'end', 'first', 'last', 'routes'].filter((k) => k in p);
+            const bad = ['start', 'end', 'first', 'last', 'routes'].filter((k) => k in p);   // trips 也一樣
             if (bad.length) errs.push('search_time 不能與 ' + bad.join(',') + ' 併用');
         }
     }

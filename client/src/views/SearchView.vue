@@ -170,8 +170,9 @@ watch(formOpen, (v) => {
   else if (!search.canSearch) Object.assign(form, kept)
 })
 
-/** 查詢（表單的「尋找」、篩選的「套用」、換時間列共用） */
-async function doSearch(keepView = false) {
+/** 查詢（表單的「尋找」、篩選的「套用」、換時間列、結果上面的切換共用）。switched：從結果上面的切換來的，照它選的查 */
+async function doSearch(keepView = false, switched = false) {
+  if (keepView !== true && switched !== true) page.settle?.()
   // 少了起訖站時留著表單，錯誤訊息在表單裡
   if (search.canSearch) formOpen.value = false
   // 手機從查詢表單查詢時，結果多寫一筆瀏覽紀錄，返回鍵／上一頁就能回到表單，跟打開卡片、時刻表一樣。之後在結果頁改條件、
@@ -614,9 +615,13 @@ const byKey = computed(() => (search.meta?.by === 'arr' ? 'arr' : 'dep'))
           >
             <template #below-tabs>
               <TimeShift :disabled="blocked" @shift="shiftTime" />
+              <component :is="page.resultSwitch" v-if="page.resultSwitch" :disabled="blocked" @change="doSearch(false, true)" />
             </template>
           </ResultViews>
-          <TimeShift v-else-if="search.searched && !search.loading" :disabled="blocked" @shift="shiftTime" />
+          <template v-else-if="search.searched && !search.loading">
+            <TimeShift :disabled="blocked" @shift="shiftTime" />
+            <component :is="page.resultSwitch" v-if="page.resultSwitch" :disabled="blocked" @change="doSearch(false, true)" />
+          </template>
           <train-spinner v-if="search.loading" block :text="t('search.loading')" />
           <div v-else-if="search.failure" class="v3-note is-error">
             <b>{{ t('search.result.failed') }}</b>
@@ -685,6 +690,7 @@ const byKey = computed(() => (search.meta?.by === 'arr' ? 'arr' : 'dep'))
             <span>{{ t('search.quickSort.title') }}</span>
             <SortChips v-model="search.quickSort" :by="byKey" variant="desk" :disabled="search.loading" />
           </div>
+          <component :is="page.resultSwitch" v-if="page.resultSwitch" :disabled="blocked" @change="doSearch(false, true)" />
 
           <train-spinner v-if="search.loading" block :text="t('search.loading')" />
           <div v-else-if="search.failure" class="v3-note is-error">

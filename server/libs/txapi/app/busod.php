@@ -22,7 +22,8 @@
  *   卡片：同轉乘站名＋同第二段路線的第一段路線並列（估計時間在最佳 5 分內），再把第一段路線組相同的第二段路線並列
  *   估計時間（排序用）：站牌座標逐段距離 ÷ 速度（公路客運 36 km/h、其他 15 km/h）＋每站 0.5 分＋轉乘 8 分＋步行 75 m/分；
  *     市區公車相鄰兩站相距 APP_BUS_OD_LONG_METERS 公尺以上的那一段，車程乘以 APP_BUS_OD_LONG_PERCENT%（快速公車中間不停的長段，appBusOdDrive）；
- *     國道客運（BusRouteType 13）上下車站的生活圈不同而且不相鄰時（台北到新竹以南，中間至少跨過桃園），車程乘以 APP_BUS_OD_FREEWAY_PERCENT%（appBusOdMinutes）
+ *     國道客運（BusRouteType 13）上下車站的生活圈不同而且不相鄰時（台北到新竹以南，中間至少跨過桃園），車程乘以 APP_BUS_OD_FREEWAY_PERCENT%（appBusOdMinutes）；
+ *     國道客運班次有逐站時刻的，不用距離估，照班表（appBusRunTimes）
  *   不看時刻：每段附營運時段（臺北、新北用首末班，其他用班表與班距的最早、最晚），不到 4 小時標 Limited 並排在後面
  *   票價：每段代表路線的全票（appBusFareLegCalc，與 public_bus_fare/pair 相同），各段相加，不算轉乘優惠
  *   指定的站位、站牌之間一條都找不到時，放寬到附近的站牌再找一次（appBusOdWide）
@@ -346,9 +347,17 @@ function appBusOdDrive($scope, $cum, $long, $n)
     return $cum / appBusOdSpeed($scope) + APP_BUS_OD_DWELL_MIN * $n;
 }
 
-/** 一段公車估計坐幾分鐘：$route 路線列（scope、route_type），$cum 公尺、其中 $long 公尺是長段，$n 坐幾站，$from、$to 上下車站牌列（city） */
-function appBusOdMinutes(array $route, $cum, $long, $n, array $from, array $to)
+/** 一段公車估計坐幾分鐘：$route 路線列（scope、route_type），$cum 公尺、其中 $long 公尺是長段，$n 坐幾站，$from、$to 上下車站牌列（city）。
+ * $ride：[搭哪個樣式（['sub', 'dir', 'var']）, 上車站序, 下車站序]，有給時國道客運先照班表（appBusRunTimes） */
+function appBusOdMinutes(array $route, $cum, $long, $n, array $from, array $to, $ride = null)
 {
+    if ($ride !== null && (int) ($route['route_type'] ?? 0) === APP_BUS_TYPE_FREEWAY) {
+        list($L, $a, $b) = $ride;
+        $t = appBusRunTimes([$L['sub']])[$L['sub'] . '|' . $L['dir'] . '|' . $L['var']] ?? null;
+        if (isset($t[$a], $t[$b])) {
+            return max(1, ($t[$b] - $t[$a]) / 60);
+        }
+    }
     $min = appBusOdDrive($route['scope'] ?? '', $cum, $long, $n);
     // 跨過整個生活圈的國道客運，大半在高速公路上
     $freeway = (int) ($route['route_type'] ?? 0) === APP_BUS_TYPE_FREEWAY && appCitiesApart($from['city'] ?? null, $to['city'] ?? null);
@@ -535,7 +544,7 @@ function appBusOdPlan(array $O, array $D, $limit, $until = null, $subs = false, 
             }
             $ow = $O['stops'][$L['end']]['walk'];
             $dw = $D['stops'][$uid]['walk'];
-            $min = appBusOdMinutes($rt, $s['cum'], $s['long'], $s['n'], $O['stops'][$L['end']]['row'], $s['row']) + $walkMin($ow + $dw);
+            $min = appBusOdMinutes($rt, $s['cum'], $s['long'], $s['n'], $O['stops'][$L['end']]['row'], $s['row'], [$L, $L['eseq'], $s['seq']]) + $walkMin($ow + $dw);
             $directRoutes[$rt['route_uid']] = true;
             $k = $subs ? $L['sub'] . '|' . $L['dir'] . '|' . $L['var'] : $rt['route_uid'];
             if (!isset($direct[$k]) || $direct[$k]['min'] > $min) {
@@ -662,8 +671,8 @@ function appBusOdPlan(array $O, array $D, $limit, $until = null, $subs = false, 
                 }
                 $ow = $O['stops'][$L1['end']]['walk'];
                 $dw = $D['stops'][$L2['end']]['walk'];
-                $m1 = appBusOdMinutes($rt1, $s1['cum'], $s1['long'], $s1['n'], $O['stops'][$L1['end']]['row'], $r1);
-                $m2 = appBusOdMinutes($rt2, $s2['cum'], $s2['long'], $s2['n'], $r2, $D['stops'][$L2['end']]['row']);
+                $m1 = appBusOdMinutes($rt1, $s1['cum'], $s1['long'], $s1['n'], $O['stops'][$L1['end']]['row'], $r1, [$L1, $L1['eseq'], $s1['seq']]);
+                $m2 = appBusOdMinutes($rt2, $s2['cum'], $s2['long'], $s2['n'], $r2, $D['stops'][$L2['end']]['row'], [$L2, $s2['seq'], $L2['eseq']]);
                 $min = $m1 + $m2 + APP_BUS_OD_XFER_MIN + $walkMin($walkX + $ow + $dw);
                 $leg1 = ['L' => $L1, 'from' => $L1['end'], 'fromSeq' => $L1['eseq'], 'to' => $r1['stop_uid'], 'toSeq' => $s1['seq'], 'cum' => $s1['cum'], 'long' => $s1['long'], 'n' => $s1['n'], 'route' => $rt1, 'min' => $m1 + $walkMin($ow)];
                 $leg2 = ['L' => $L2, 'from' => $r2['stop_uid'], 'fromSeq' => $s2['seq'], 'to' => $L2['end'], 'toSeq' => $L2['eseq'], 'cum' => $s2['cum'], 'long' => $s2['long'], 'n' => $s2['n'], 'route' => $rt2, 'min' => $m2 + $walkMin($dw)];
@@ -836,7 +845,7 @@ function appBusOdPlan(array $O, array $D, $limit, $until = null, $subs = false, 
     $rideOut = function ($leg, array $alts = []) use ($end, $headsign, $service, $stopRows) {
         $rt = $leg['route'];
         $L = $leg['L'];
-        $min = appBusOdMinutes($rt, $leg['cum'], $leg['long'], $leg['n'], $stopRows[$leg['from']], $stopRows[$leg['to']]) + ($leg['turn'] ?? 0);
+        $min = appBusOdMinutes($rt, $leg['cum'], $leg['long'], $leg['n'], $stopRows[$leg['from']], $stopRows[$leg['to']], isset($leg['turn']) ? null : [$L, $leg['fromSeq'], $leg['toSeq']]) + ($leg['turn'] ?? 0);
         $out = ['Type' => 'ride', 'RouteUID' => $rt['route_uid'], 'RouteName' => appBusName($rt['name_zh'], $rt['name_en']), 'Scope' => $rt['scope'],
                 'SubRouteUID' => $L['sub'], 'SubRouteName' => appBusName($rt['sub_zh'], $rt['sub_en']), 'Direction' => $L['dir'], 'Variant' => $L['var'],
                 'From' => $end($leg['from'], $leg['fromSeq']), 'To' => $end($leg['to'], $leg['toSeq']), 'Headsign' => $headsign($L, isset($leg['turn']) ? 1 - $L['dir'] : $L['dir']),
@@ -847,7 +856,7 @@ function appBusOdPlan(array $O, array $D, $limit, $until = null, $subs = false, 
             if ($a['route']['route_uid'] === $rt['route_uid']) {
                 continue;
             }
-            $am = appBusOdMinutes($a['route'], $a['cum'], $a['long'], $a['n'], $stopRows[$a['from']], $stopRows[$a['to']]);
+            $am = appBusOdMinutes($a['route'], $a['cum'], $a['long'], $a['n'], $stopRows[$a['from']], $stopRows[$a['to']], [$a['L'], $a['fromSeq'], $a['toSeq']]);
             $list[] = ['RouteUID' => $a['route']['route_uid'], 'RouteName' => appBusName($a['route']['name_zh'], $a['route']['name_en']), 'Scope' => $a['route']['scope'],
                        'SubRouteUID' => $a['L']['sub'], 'Direction' => $a['L']['dir'], 'Variant' => $a['L']['var'],
                        'From' => $end($a['from'], $a['fromSeq']), 'To' => $end($a['to'], $a['toSeq']),
@@ -978,7 +987,7 @@ function appBusOdPlan(array $O, array $D, $limit, $until = null, $subs = false, 
             }
         }
     }
-    $notes = ['估計時間用站牌座標逐段距離推算（公路客運 36 km/h、其他 15 km/h，每站 0.5 分、轉乘 8 分、步行 75 m/分；國道客運跨過整個生活圈時車程乘以 ' . (int) APP_BUS_OD_FREEWAY_PERCENT . '%），不含等車；不看今天、現在有沒有開',
+    $notes = ['估計時間用站牌座標逐段距離推算（公路客運 36 km/h、其他 15 km/h，每站 0.5 分、轉乘 8 分、步行 75 m/分；國道客運班次有逐站時刻的照班表，沒有的跨過整個生活圈時車程乘以 ' . (int) APP_BUS_OD_FREEWAY_PERCENT . '%），不含等車；不看今天、現在有沒有開',
               'Service：營運時段（臺北、新北等用首末班，其他用班表與班距的最早、最晚發車）；短於 4 小時 Limited＝true，排在後面',
               '票價：每段代表路線的全票相加，不算轉乘優惠與段次緩衝區以外的優惠；Prices 有多個時 Price 取最低、Fare.TotalVaries＝true；並列路線（Alternatives）的票價用 public_bus_fare/pair 查',
               '站位：同 StationID 不分範圍合併（不同範圍要在 ' . APP_BUS_OD_SAME_ID_M . ' m 內）；起訖用站位、站牌指定時，同名 ' . APP_BUS_OD_SAME_NAME_M . ' m 內的對向站位一起比對；轉乘點也算同名 ' . APP_BUS_OD_SAME_NAME_M . ' m 內',

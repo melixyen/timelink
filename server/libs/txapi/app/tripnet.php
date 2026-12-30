@@ -18,13 +18,14 @@
  * 裡面沒有班次，只有每條路線星期幾的哪幾個小時有車
  */
 
-const APP_NET_VERSION = 5;          // 檔案格式或整理的規則改變時 +1
+const APP_NET_VERSION = 6;          // 檔案格式或整理的規則改變時 +1
 const APP_NET_CELL = [300, 330];    // 找附近站牌用的格子：緯度、經度各幾個 1e-5 度（約 330 公尺）
 const APP_NET_CUT = 480;            // 離終點走路幾秒以內就不再轉車
 const APP_NET_NIGHT = 360;          // 末班車最晚到隔天幾分（06:00）才從起站發車
 const APP_NET_IDLE = 60;            // 等超過幾分鐘就當成那時候沒有車，換別的路線再找一次
 const APP_NET_AHEAD = 120;          // 公車幾分鐘內會從起站發車（推算到上車那一站）才算那時候有車
 const APP_NET_AGAIN = 60;           // 對完時刻比找路由時估的慢這麼多分鐘以上才再找
+const APP_NET_PASSES = 6;           // 查首末班時最多找幾輪路由（appTripNetDay）
 const APP_NET_LONG = 45;            // 鐵路搭超過幾分鐘才另外列其他選擇
 const APP_NET_SPEED = 2167;         // 估「最快還要多久」用的車速：公尺／分（130 km/h）；遠的用高鐵的 5000（另加 6 分鐘）
 
@@ -152,13 +153,13 @@ function appBusNetHours(array $keys)
  * 整理公車路網 → [檔頭, 內容]。各段：
  *   ps    第幾個樣式（子路線＋方向＋變體）從第幾站開始（最後多一個結尾）
  *   stop  每一站是哪一個地點＋1（沒有座標是 0），乘以 4，加上 1＝國道客運只能上車、2＝只能下車
- *   sec   每一站離起站幾秒（照 appBusOdMinutes 的速度，還沒乘國道客運的比例）
+ *   sec   每一站離起站幾秒（照 appBusOdMinutes 的速度，還沒乘國道客運的比例；有逐站時刻的國道客運照班表，appBusRunTimes）
  *   lag   每一站離起站幾分（兩個位元組一站，appBusRunSubs 的 lag，對時刻用）；站序不是從 1 連續的子路線整條記 -1，用的時候再讀資料庫
  *   qo、qx 每個地點有哪些樣式的第幾站：樣式×1024＋第幾站
  *   lat、lon、area 地點的位置（1e-5 度）與縣市（第幾個，一個位元組）
  *   cell、co、cp 每一格有哪些地點
  *   hours 每個樣式星期日到星期六各一個整數：哪幾個小時從起站發車（appBusRunHours）
- *   keys  每個樣式是「子路線|方向|變體|路線|1＝國道客運、2＝兩端縣市相隔很遠的國道客運」
+ *   keys  每個樣式是「子路線|方向|變體|路線|1＝國道客運、2＝兩端縣市相隔很遠的國道客運、3＝sec 照班表的國道客運（不再乘比例）」
  * 檔頭的 thru：從第幾個樣式起，是到底站接著開回程的（busthru.php）：去程的後面幾站只能上車、接著回程的前面幾站只能下車，秒數和分鐘照樣從去程的起站算。
  *   方向寫成「方向+從去程的第幾站開始+去程有幾站」；上車的站不同、能坐到的地方不一樣時，分成好幾個樣式
  */
@@ -212,6 +213,7 @@ function appBusNetBuild()
     foreach ($db->run('SELECT s.subroute_uid, s.direction, s.variant, s.route_uid, r.scope, r.route_type FROM subroute s JOIN route r ON r.route_uid = s.route_uid') as $r) {
         $route[$r['subroute_uid'] . '|' . $r['direction'] . '|' . $r['variant']] = [$r['route_uid'], $r['scope'], (int) $r['route_type']];
     }
+    $timed = appBusRunTimes(array_values(array_unique(array_map(function ($k) { return strstr($k, '|', true); }, array_keys(array_filter($route, function ($r) { return $r[2] === APP_BUS_TYPE_FREEWAY; }))))));
     $bin = ['stop' => '', 'sec' => '', 'lag' => ''];
     $odd = [];   // 有樣式沒收、或站序不連續的子路線
     $skip = [];  // 沒收的樣式
@@ -221,12 +223,13 @@ function appBusNetBuild()
     $list = [];
     $pair = [];  // 同一條子路線的站序：'方向|變體' => 站牌列
     $thru = [];  // 到底站接著開回程的樣式
-    $flush = function ($key) use (&$bin, &$ps, &$keys, &$count, &$list, &$odd, &$skip, &$pair, &$thru, $route) {
+    $flush = function ($key) use (&$bin, &$ps, &$keys, &$count, &$list, &$odd, &$skip, &$pair, &$thru, $route, $timed) {
         // 找不到路線、或站太多的不收
         if (count($list) > 1 && count($list) < 1024 && isset($route[$key])) {
             list($uid, $scope, $type) = $route[$key];
             $free = $type === APP_BUS_TYPE_FREEWAY;
             $far = $free && appCitiesApart($list[0]['city'], end($list)['city']);
+            $table = $timed[$key] ?? null;
             $stop = $sec = $lag = [];
             $min = $cum = $long = 0;
             $last = null;
@@ -240,14 +243,14 @@ function appBusNetBuild()
                 }
                 $last = $r;
                 $stop[] = $r['place'] * 4 + ($free ? [1 => 1, -1 => 2][(int) $r['boarding']] ?? 0 : 0);
-                $sec[] = (int) round($min * 60);
-                $lag[] = $i ? (int) round(appBusOdMinutes(['scope' => $scope, 'route_type' => $type], $cum, $long, $i, $list[0], $r)) : 0;
+                $sec[] = $table !== null ? $table[(int) $r['seq']] : (int) round($min * 60);
+                $lag[] = $table !== null ? (int) round($table[(int) $r['seq']] / 60) : ($i ? (int) round(appBusOdMinutes(['scope' => $scope, 'route_type' => $type], $cum, $long, $i, $list[0], $r)) : 0);
                 if ((int) $r['seq'] !== $i + 1) {
                     $odd[strstr($key, '|', true)] = true;
                 }
             }
             $ps[] = $count;
-            $keys[] = $key . '|' . $uid . '|' . ($far ? 2 : (int) $free);
+            $keys[] = $key . '|' . $uid . '|' . ($table !== null ? 3 : ($far ? 2 : (int) $free));
             $bin['stop'] .= pack('l*', ...$stop);
             $bin['sec'] .= pack('l*', ...$sec);
             $bin['lag'] .= pack('s*', ...$lag);
@@ -291,7 +294,7 @@ function appBusNetBuild()
         }
     }
     $ps[] = $count;
-    unset($up, $place, $route, $pair, $thru);
+    unset($up, $place, $route, $timed, $pair, $thru);
     foreach ($keys as $pt => $k) {
         if (isset($odd[strstr($k, '|', true)])) {
             $x = ($ps[$pt + 1] - $ps[$pt]) * 2;
@@ -900,10 +903,22 @@ function appTripNetFind(array &$d, $rail, $net, array $ends, array $o = [])
 // ================================================================
 // 第二段：對時刻
 
-/** 找到的路段對時刻表用的資料，查一次查詢建一份：$axis＝$d 的營運日是查詢那天的後幾天 */
-function appTripNetClock(array $ban, $net, DateTimeInterface $day, $axis, $until = null)
+/** 完全沒有班次資料、不知道幾點有車的公車（appBusRunHours 每個小時都是 1）：[樣式 => true] */
+function appTripNetUnknown($net, $week)
 {
-    return (object) ['ban' => $ban, 'net' => $net, 'day' => $day, 'axis' => $axis, 'until' => $until, 'rail' => [], 'bus' => [], 'pattern' => [], 'runs' => [], 'idle' => []];
+    $out = [];
+    for ($pt = 0, $n = count($net->keys); $pt < $n; $pt++) {
+        if ($net->hours[$pt * 7 + $week] === (1 << 30) - 1) {
+            $out[$pt] = true;
+        }
+    }
+    return $out;
+}
+
+/** 找到的路段對時刻表用的資料，查一次查詢建一份：$axis＝$d 的營運日是查詢那天的後幾天。$whole：查首末班，等再久都算，不用沒有班次資料的公車 */
+function appTripNetClock(array $ban, $net, DateTimeInterface $day, $axis, $until = null, $whole = false)
+{
+    return (object) ['whole' => $whole, 'ban' => $ban, 'net' => $net, 'day' => $day, 'axis' => $axis, 'until' => $until, 'rail' => [], 'bus' => [], 'pattern' => [], 'runs' => [], 'idle' => []];
 }
 
 /** 這個樣式照估計的車程，$t 秒（從起站算起的發車時刻，查詢那天 0 時起；$week 是那天星期幾）以後 $ahead 分鐘內（$back：以前）有沒有車發。前後各多看 15 分鐘，車程是估的 */
@@ -926,7 +941,7 @@ function appTripNetOpen($net, $pt, $week, $t, $back = false, $ahead = APP_NET_AH
 function appTripNetServed($c, $pt, $i, $t, $back)
 {
     $n = $c->net;
-    return appTripNetOpen($n, $pt, (int) $c->day->format('w'), $t - unpack('l', $n->bin, $n->at['sec'] + ($n->ps[$pt] + $i) * 4)[1], $back);
+    return appTripNetOpen($n, $pt, (int) $c->day->format('w'), $t - unpack('l', $n->bin, $n->at['sec'] + ($n->ps[$pt] + $i) * 4)[1], $back, $c->whole ? 1440 : APP_NET_AHEAD);
 }
 
 /** 從 $a 直接開到 $b、可以在這兩站上下車的公車：[樣式×2^20＋第幾站上車×1024＋第幾站下車, …]（幾萬筆，合成一個整數才省記憶體） */
@@ -1082,7 +1097,7 @@ function appTripNetBusAt($c, $pt, $i, $t, $back)
         }
         $r = appTripNetRuns($c, $pt, $n);
         if ($r === null) {
-            return [$back ? $t - $wait : $t + $wait, false, true];
+            return $c->whole ? null : [$back ? $t - $wait : $t + $wait, false, true];
         }
         $z = $n * 1440 + $lag;
         $x = null;
@@ -1116,6 +1131,9 @@ function appTripNetBusMinutes($c, $pt, $i, $j)
     $n = $c->net;
     $int = function ($k, $x) use ($n, $pt) { return unpack('l', $n->bin, $n->at[$k] + ($n->ps[$pt] + $x) * 4)[1]; };
     $min = ($int('sec', $j) - $int('sec', $i)) / 60;
+    if (substr($n->keys[$pt], -1) === '3') {
+        return (int) round(max(1, $min));
+    }
     $city = function ($x) use ($n, $int) { return $n->city[ord($n->bin[$n->at['area'] + ($int('stop', $x) >> 2) - 1])]; };
     return (int) round($p['free'] && appCitiesApart($city($i), $city($j)) ? $min * (int) APP_BUS_OD_FREEWAY_PERCENT / 100 : $min);
 }
@@ -1359,6 +1377,60 @@ function appTripNetSearch(array &$d, $rail, $net, $c, array $ends, array $ts, $b
             break;
         }
         $ban += $c->idle;
+    }
+    return $out;
+}
+
+/**
+ * 首末班：同 appTripNetSearch，$t 是營運日的頭（$back：尾），比時刻，不管等多久。
+ * 找路由不看時刻，只留最快的那些；最快的路線不一定開得最早、最晚，所以一輪一輪找：第一輪不管幾點，對時刻找到最晚出發（首班：最早到）的一班以後，
+ * 下一輪只用在它之後（之前）還有車的公車找路由，再對一次。沒有更晚（更早）的了，再照一般查詢的找法（只用那時候不久就有車的公車）查一次它的後面（首班：一開始的時刻，和它的前面），
+ * 都沒有才算找完。時間或記憶體不夠時用已經找到的，$stop 記一筆
+ */
+function appTripNetDay(array &$d, $rail, $net, $c, array $ends, $t, $back, array $o, ArrayObject $stop)
+{
+    $week = (int) $c->day->format('w');
+    $ban = $net === null ? [] : appTripNetUnknown($net, $week);
+    $start = (int) floor(($t / 60 - APP_SERVICE_DAY_START) / 1440) * 1440 + APP_SERVICE_DAY_START;
+    unset($o['clock']);
+    $end = $start + 1439;
+    $out = [];
+    $edge = null;   // 目前最晚出發（最早到）幾秒
+    // 用 $clock（appTripNetFind 的 clock｜null）找路由，再從 $t 秒往 $dir（true：以前到）對時刻；整趟要在營運日裡
+    $try = function ($clock, $t, $dir) use (&$d, $rail, $net, $c, $ends, $o, $ban, $start, $end) {
+        $found = appTripNetFind($d, $rail, $net, $ends, $o + ['ban' => $ban] + ($clock === null ? [] : ['clock' => $clock]));
+        $list = $found['best'] === null ? [] : appTripNetMatch($d, $c, $found, $t, $dir, $o['rides'] ?? null, $o['within'] ?? null);
+        return array_filter($list, function ($j) use ($start, $end) { return $j['dep'] >= $start * 60 && $j['arr'] <= $end * 60; });
+    };
+    try {
+        for ($n = 0; $n < APP_NET_PASSES; $n++) {
+            $at = $edge === null ? null : intdiv($edge, 60);
+            // clock：[星期幾, 幾秒以後, 比 APP_NET_AHEAD 多看幾分鐘內從起站發車的]
+            $ways = $at === null ? [[$back ? null : [$week, $t, 1440 - APP_NET_AHEAD], $t, $back]]
+                  : ($back ? [[[$week, ($at + 1) * 60, $end + 1 - $at - APP_NET_AHEAD], $t, true], [[$week, ($at + 1) * 60, 0], ($at + 1) * 60, false]]
+                           : [[[$week, $t, $at - $start - APP_NET_AHEAD], $t, false], [[$week, $t, 0], $t, false], [null, ($at - 1) * 60, true]]);
+            $better = false;
+            foreach ($ways as list($clock, $from, $dir)) {
+                $list = $try($clock, $from, $dir);
+                $new = $list ? ($back ? max(array_column($list, 'dep')) : min(array_column($list, 'arr'))) : null;
+                $out = array_merge($out, $list);
+                if ($new !== null && ($edge === null || ($back ? $new > $edge : $new < $edge))) {
+                    $edge = $new;
+                    $better = true;
+                    break;
+                }
+            }
+            if (!$better) {
+                return $out;
+            }
+        }
+        $stop[] = 'passes';
+    } catch (AppTimeout | AppMemoryLow $e) {
+        if (!$out) {
+            throw $e;
+        }
+        $stop[] = 'net';
+        error_log('[app_trip/trips] 首末班找到第 ' . ($n + 1) . ' 輪停下來：' . $e->getMessage());
     }
     return $out;
 }
@@ -1610,7 +1682,8 @@ function appTripsNet(array $from, array $to, array $at, array $q, array $env, $l
     $d['depCache'] = $d['stationDep'] = [];
     gc_mem_caches();
     $rail = $q['rail'] ? appTripNetRail($d, $q['extra']) : null;
-    $c = appTripNetClock($rail['ban'] ?? [], $net, $env['day'], $axis, $until);
+    $day = isset($at['day']);
+    $c = appTripNetClock($rail['ban'] ?? [], $net, $env['day'], $axis, $until, $day);
     // 只補比鐵路快的：留一半的來法就夠，比較快
     $o = ['until' => $until] + ($fast === null ? [] : ['cap' => $fast * 60, 'keep' => intdiv((int) APP_NET_KEEP + 1, 2)]);
     if ($fast !== null) {
@@ -1626,8 +1699,9 @@ function appTripsNet(array $from, array $to, array $at, array $q, array $env, $l
     }
     // 查一段時間：時段的頭和中間各對一次時刻
     $ts = $window ? [$at['minute'] * 60, intdiv($at['minute'] + $at['end'], 2) * 60] : [$at['minute'] * 60];
-    $search = function ($wide) use (&$d, $rail, $net, $c, $from, $to, $ts, $back, $o, $window, $fast) {
-        $list = appTripNetSearch($d, $rail, $net, $c, [appTripNetEnd($net, $from, $wide), appTripNetEnd($net, $to, $wide)], $ts, $back, $o);
+    $search = function ($wide) use (&$d, $rail, $net, $c, $from, $to, $ts, $back, $o, $window, $fast, $day, $env) {
+        $ends = [appTripNetEnd($net, $from, $wide), appTripNetEnd($net, $to, $wide)];
+        $list = $day ? appTripNetDay($d, $rail, $net, $c, $ends, $ts[0], $back, $o, $env['dayStop']) : appTripNetSearch($d, $rail, $net, $c, $ends, $ts, $back, $o);
         // 又回到同一站的不列；只有這種走法時照列，不要變成沒有方案
         $groupOf = $d['m']['groupOf'];
         $good = array_values(array_filter($list, function ($j) use ($groupOf) { return !appTripNetReturns($j, $groupOf); }));
@@ -1701,6 +1775,7 @@ function appTripsNet(array $from, array $to, array $at, array $q, array $env, $l
         }
     } catch (AppTimeout | AppMemoryLow $e) {
         error_log('[app_trip/trips] 鐵路＋公車一起找，列方案時停下來，先列已經組好的 ' . count($out) . ' 筆：' . $e->getMessage());
+        $day && $env['dayStop'][] = 'show';
     }
     return $out;
 }

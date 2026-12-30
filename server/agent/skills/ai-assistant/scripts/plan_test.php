@@ -385,6 +385,31 @@ same('要幾點前到地標：扣掉的是趕得上的那班公車（14:00 開�
 $d = $to([50 => ['*' => [[660, 660], [1320, 1320]]]], [trip('20:00', '21:35', 1460, $up)], ['time' => 'last']);
 same('末班車：地標的末班車是趕得上最後一班接駁公車的那班', [$asked[0], $d['Cards'][0]['Goal']['Bus']['Minutes']], ['22:00', 50]);
 
+// ---------------------------------------------------------------- 首末班車：比時刻，不比車程
+
+$three = [30 => ['*' => [[600, 600], [1080, 1080]]], 44 => ['*' => [[700, 700], [1200, 1200]]], 60 => ['*' => [[400, 400], [1300, 1300]]]];
+$byBus = function (array $q, array $table = [], array $list = [30, 44, 60]) use ($give, $busOf, $ride, $runs, $three) {
+    return array_map(function ($c) { return [$c['Journey']['EstMinutes'], appHM(($c['DepartureMinute'] + 1440) % 1440)]; },
+        plan($q + ['only' => 'bus'], env(['nearest' => $give([stop(26)]), 'busPlan' => $give(array_map(function ($m) use ($busOf, $ride) { return $busOf($m, [$ride($m)]); }, $list)), 'busRuns' => $runs($table + $three)]))['Cards']);
+};
+same('末班車：最晚開的先列，不是車程最短的', $byBus(['time' => 'last']), [[60, '21:40'], [44, '20:00']]);
+same('首班車：最早到的先列', $byBus(['time' => 'first']), [[60, '06:40'], [30, '10:00']]);
+same('末班車：說要車程短的照車程排，時刻排在後面', $byBus(['time' => 'last', 'prefer' => 'shortest'])[0], [30, '18:00']);
+same('末班車：沒有班次資料的不能當末班，排在後面', array_column($byBus(['time' => 'last'], [], [25, 30, 44]), 0), [44, 30]);
+same('有說時刻的照舊：車程短的先列', array_column($byBus(['time' => 540]), 0), [30, 44]);
+$seen = [];
+$nearDay = function (array $q) use (&$seen, $never) {
+    $seen = [];
+    plan($q + ['to' => at(null, '佛光山')], env(['nearest' => function () { return [stop(26)]; }, 'busPlan' => function ($a, $b, $day = false) use (&$seen) { $seen[$day ? 'day' : 'one'] = 1; return []; },
+        'nearbyDay' => function () use (&$seen) { $seen['near'] = 1; return []; }] + $GLOBALS['temple']));
+    ksort($seen);
+    return array_keys($seen);
+};
+same('首末班車才多看公車方案與附近的車站，有說時刻的照舊', [$nearDay(['time' => 'last']), $nearDay(['time' => 'first']), $nearDay(['time' => 540])], [['day', 'near'], ['day', 'near'], ['one']]);
+$link = function ($known) { return ['bus' => ['known' => $known]]; };
+same('首末班車：接駁有班次資料的公車時，不用沒有資料的', [appPlanKnown([$link(false), $link(true)], ['timed' => false]), appPlanKnown([$link(false)], ['timed' => false]), appPlanKnown([$link(false), $link(true)], ['timed' => true])],
+    [[$link(true)], [$link(false)], [$link(false), $link(true)]]);
+
 // ---------------------------------------------------------------- 不確定的地方
 
 $sure = function ($j) { foreach ($j['Legs'] as &$l) { $l += ['DepartureSource' => 'timetable', 'ArrivalSource' => 'timetable']; } return $j; };
@@ -646,6 +671,38 @@ foreach (['memoryLow' => '快到上限就停', 'memory' => '來不及檢查就�
 same('錯誤代碼：別人正在重建資料、一個方案都沒有', array_slice($http('from_lat=25&from_lon=121.5&to_lat=24&to_lon=121', 'rebuild'), 0, 2), [503, 50325]);
 same('錯誤代碼：資料查不成、一個方案都沒有', array_slice($http('from_lat=25&from_lon=121.5&to_lat=24&to_lon=121', 'down'), 0, 2), [503, 50323]);
 same('錯誤代碼：同一 IP 前一個還沒算完', array_slice($http($ends, 'busy'), 0, 2), (int) QUERY_PLAN_IP_RUNNING > 0 ? [429, 42905] : [200, null]);
+
+// ---------------------------------------------------------------- deprecated 的標記（真的開一台本機伺服器，看標頭；不需要離線資料）
+
+$sock = stream_socket_server('tcp://127.0.0.1:0');
+$port = (int) substr(strrchr(stream_socket_get_name($sock, false), ':'), 1);
+fclose($sock);
+$null = ['file', '/dev/null', 'w'];
+$server = proc_open([PHP_BINARY, '-S', '127.0.0.1:' . $port, $root . '/index.php'], [['file', '/dev/null', 'r'], $null, $null], $pipes, $root);
+$get = function ($path) use ($port) {
+    $body = false;
+    for ($i = 0; $i < 50 && $body === false; $i++) {
+        $body = @file_get_contents('http://127.0.0.1:' . $port . '/txapi/' . $path, false, stream_context_create(['http' => ['ignore_errors' => true, 'timeout' => 20]]));
+        $body === false && usleep(100000);
+    }
+    $head = $http_response_header ?? [];
+    $mark = array_values(array_filter($head, function ($h) { return stripos($h, 'Deprecation:') === 0; }));
+    return [(int) (explode(' ', $head[0] ?? '')[1] ?? 0), $mark ? trim(substr($mark[0], 12)) : null, json_decode((string) $body, true)];
+};
+$funcs = array_column($get('app_trip')[2]['data']['funcs'] ?? [], null, 'func');
+same('deprecated：功能清單只標 plan，其他欄位都在', [array_keys(array_filter($funcs, function ($f) { return !empty($f['deprecated']); })), $funcs['plan']['replacement'] ?? null, isset($funcs['plan']['url'], $funcs['plan']['params'])], [['plan'], 'app_trip/trips', true]);
+$r = $get('app_trip/plan');
+same('deprecated：plan 參數有錯時狀態碼照舊，也帶標頭', [$r[0], $r[2]['errorCode'] ?? null, $r[1]], [400, 40021, '@' . strtotime('2026-12-30T00:00:00+08:00')]);
+same('deprecated：trips、journeys 沒有標頭', [$get('app_trip/trips?by=x')[1], $get('app_trip/journeys')[1]], [null, null]);
+proc_terminate($server);
+proc_close($server);
+$meta = function ($func) use ($root) {
+    $code = 'chdir($argv[1]); foreach (["config.php", "http.php", "sqlite.php", "tdx.php", "proxy.php", "ratelimit.php", "railcache.php", "txapi/txapi.php"] as $l) { require $argv[1] . "/libs/" . $l; } appContext("app_trip", $argv[2]); appSend(["x" => 1], ["seconds" => 1]);';
+    $d = json_decode((string) shell_exec(escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg('$_SERVER["REQUEST_URI"] = "/"; ' . $code) . ' -- ' . escapeshellarg($root) . ' ' . $func), true);
+    return [$d['data'] ?? null, $d['meta']['seconds'] ?? null, $d['meta']['deprecated'] ?? null];
+};
+same('deprecated：成功時 meta 多一個欄位，資料不變', $meta('plan'), [['x' => 1], 1, ['since' => '2026-12-30', 'use' => 'app_trip/trips']]);
+same('deprecated：trips、journeys 的 meta 沒有', [$meta('trips')[2], $meta('journeys')[2]], [null, null]);
 
 echo $count - $fail, ' 項通過、', $fail, " 項失敗\n";
 exit($fail ? 1 : 0);

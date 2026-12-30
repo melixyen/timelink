@@ -33,6 +33,19 @@ foreach (['TRA-1000' => 'rail', 'STOP-TPE12345' => 'stop', 'BUS-TPE-2219' => 'st
 same('好幾個站位：第一個是代表，全部都算', array_slice(appTripsEndCode('BUS-TPE-1793-NWT-50041'), 1), ['scope' => 'TPE', 'station' => '1793', 'keys' => ['TPE:1793', 'NWT:50041']]);
 same('座標來回', array_slice(appTripsEndCode(appTripsGeoCode([25.0478, 121.517])), 1, 2), ['lat' => 25.0478, 'lon' => 121.517]);
 
+/* first、last 的參數規則和 journeys 一樣；另外開行程跑（參數有錯會直接回錯誤並結束），只讀參數、不讀資料 */
+$param = function ($call, $query) use ($root) {
+    $code = '$_SERVER["REQUEST_URI"] = "/"; chdir($argv[1]); foreach (["config.php", "http.php", "sqlite.php", "tdx.php", "proxy.php", "ratelimit.php", "railcache.php", "txapi/txapi.php"] as $l) { require $argv[1] . "/libs/" . $l; }'
+          . ' parse_str($argv[2], $_GET); echo json_encode(["value" => ' . $call . ']);';
+    $d = json_decode((string) shell_exec(escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg($code) . ' -- ' . escapeshellarg($root) . ' ' . escapeshellarg($query)), true);
+    return $d['errorCode'] ?? $d['value'] ?? null;
+};
+foreach (['first=1&last=1', 'last=1&by=arr', 'first=1&start=05:00', 'last=yes'] as $x) {
+    same("first、last 寫錯時 trips 和 journeys 都不收：{$x}", [$param('appTripsDayParam()', $x), $param('appJourneyMode(null)', $x)], [40020, 40020]);
+}
+same('trips 的 first、last 不能和 search_time 一起給', $param('appTripsDayParam()', 'last=1&search_time=09:00'), 40020);
+same('first、last 寫對時', [$param('appTripsDayParam()', 'first=1'), $param('appTripsDayParam()', 'last=1'), $param('appTripsDayParam()', 'search_time=09:00')], ['first', 'last', null]);
+
 /* 路由字串：公車段 */
 $code = 'TRA-1000.TRA.local.TRA-0980.walk-7.STOP-THB1.INTERCITY-THB1088.STOP-THB2.walk.STOP-NWT3.CITY-NWT16111.sub-NWT161110-0-1.STOP-NWT4';
 $r = appRouteParse($code);
@@ -266,6 +279,16 @@ $min = function ($type, $from, $to, $scope = 'THB') { return (int) round(appBusO
 $fast = (int) round(100 * (int) APP_BUS_OD_FREEWAY_PERCENT / 100);
 same('台北到新竹以南、反方向都算', [$min(13, 'TPE', 'HSZ'), $min(13, 'NWT', 'KHH'), $min(13, 'KHH', 'NWT')], [$fast, $fast, $fast]);
 same('同一個或相鄰的生活圈、一般公路客運、市區公車照原來的', [$min(13, 'TPE', 'NWT'), $min(13, 'TPE', 'TAO'), $min(12, 'TPE', 'KHH'), $min(null, 'TPE', 'KHH'), $min(13, 'TPE', null), $min(null, 'TPE', 'HSZ', 'TPE')], [100, 100, 100, 100, 100, 240]);
+
+/* 國道客運照班表的站間時間（appBusRunTimed）：五站，每隔 6 公里一站 */
+$stops = array_map(function ($i) { return ['seq' => $i + 1, 'lat' => 2500000 + (int) round($i * 6000 / 1.1132), 'lon' => 12150000, 'city' => 'TPE', 'scope' => 'THB']; }, range(0, 4));
+$timed = function (array $offs, array $use = [], $s = null) use ($stops) { $t = appBusRunTimed($s ?? $stops, $offs, $use + array_fill_keys(array_keys($offs), 1)); return $t === null ? null : array_map(function ($x) { return round($x / 60, 1); }, $t); };
+same('每一站都有寫的照寫的', $timed(['A' => [1 => 0, 2 => 5, 3 => 12, 4 => 20, 5 => 31]]), [1 => 0.0, 2 => 5.0, 3 => 12.0, 4 => 20.0, 5 => 31.0]);
+same('只寫頭尾：中間照距離分配', $timed(['A' => [1 => 0, 5 => 40]]), [1 => 0.0, 2 => 10.0, 3 => 20.0, 4 => 30.0, 5 => 40.0]);
+same('班次多的算得比較重', $timed(['A' => [1 => 0, 5 => 40], 'B' => [1 => 0, 5 => 80]], ['A' => 3])[5], 40.0);
+same('從中途站才發車的班次照站間算，不和起站混在一起', $timed(['A' => [1 => 0, 2 => 8, 3 => 16], 'B' => [3 => 0, 4 => 9, 5 => 18]]), [1 => 0.0, 2 => 8.0, 3 => 16.0, 4 => 25.0, 5 => 34.0]);
+same('沒有班次寫到的那一段照距離估', $timed(['A' => [1 => 0, 4 => 30]])[5], round(30 + appBusOdDrive('THB', 6000, 0, 1), 1));
+same('時間倒退、只有一站、快得不合理的不用', [$timed(['A' => [1 => 0, 2 => 9, 5 => 3]]), $timed(['A' => [3 => 0]]), $timed(['A' => [1 => 0, 5 => 3]])], [null, null, null]);
 
 /* 市區公車站間很長的那一段開得比較快：只有那一段乘以比例，公路客運不變 */
 $drive = function ($scope, array $gaps) { return appBusOdDrive($scope, array_sum($gaps), array_sum(array_map('appBusOdLong', $gaps)), count($gaps)); };
