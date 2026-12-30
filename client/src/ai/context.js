@@ -117,10 +117,10 @@ function scriptOf(text, ui) {
 }
 
 /** 日文也這樣寫的字（国、会、来）：日文的回話不換 */
-export const JA_SAME = '从点国个会号价网楼机湾内与听写黄无区双云医旧数随愿担学宝将广当断条来气没潜灯状独猫誉称厂万脚寿体芦横峡厦温税儿恒禄静凉瑶莱叶践禅麦梦径礼栖悦弥渊弯欧壮涌声桧叙猪晋参湿'
+export const JA_SAME = '从点国个会号价网楼机湾内与听写黄无区双云医旧数随愿担学宝将广当断条来没潜灯状独猫誉称厂万脚寿体芦横峡厦温税儿恒禄静凉瑶莱叶践禅麦梦径礼栖悦弥渊弯欧壮涌声桧叙猪晋参湿'
 /** 日文的寫法和繁體字不同的 */
-export const JA_HANS = '说历绿岁录户乡实读转应关继续变对单经检验选图围团览观钱边营总传铁发样乐荣归权杂战软轻显满滨'
-export const JA_KANJI = '説歴緑歳録戸郷実読転応関継続変対単経検験選図囲団覧観銭辺営総伝鉄発様楽栄帰権雑戦軟軽顕満浜'
+export const JA_HANS = '说历绿岁录户乡实读转应关继续变对单经检验选图围团览观钱边营总传铁发样乐荣归权杂战软轻显满滨县两处药樱驿气'
+export const JA_KANJI = '説歴緑歳録戸郷実読転応関継続変対単経検験選図囲団覧観銭辺営総伝鉄発様楽栄帰権雑戦軟軽顕満浜県両処薬桜駅気'
 const toJa = new Map([...toHant].filter(([c]) => !JA_SAME.includes(c)))
 ;[...JA_HANS].forEach((c, i) => toJa.set(c, [...JA_KANJI][i]))
 
@@ -132,8 +132,11 @@ export function replyOf(res, lang) {
   const steps = (Array.isArray(res.data?.steps) ? res.data.steps : []).filter((s) => s && typeof s === 'object')
   let reply = typeof res.reply_chat === 'string' ? res.reply_chat.trim() : ''
   if (lang === '日文') reply = [...reply].map((c) => toJa.get(c) || c).join('')
-  // 票價都是新台幣：LLM 用日文、韓文回答時會寫成 487円、487원
-  if (lang === '日文' || lang === '韓文') reply = reply.replace(/(?:NT\$\s*)?(\d[\d,]*)\s*(?:円|원)/g, 'NT$$$1')
+  // 票價都是新台幣：LLM 用日文、韓文回答時會寫成 487円、487원；站碼後面接站名的「R14円山」不是票價
+  if (lang === '日文' || lang === '韓文') {
+    // 不用 (?<!…)：舊的 Safari 不支援，整支程式會載入失敗
+    reply = reply.replace(/(?:NT\$\s*)?(\d[\d,]*)\s*(?:円(?!山)|원)/g, (all, n, at, s) => (/[A-Za-z0-9]/.test(s.charAt(at - 1)) ? all : 'NT$' + n))
+  }
   if (lang === '繁體中文') reply = traditional(reply).replace(/([哪這那])里(?!程)/g, '$1裡')
   return { reply, needMore: !!res.is_need_next_chat, data: { steps: steps.slice(0, STEPS_MAX) } }
 }

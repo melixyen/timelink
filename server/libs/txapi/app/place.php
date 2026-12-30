@@ -49,10 +49,22 @@ function appPlaceCity($name)
 /** 說的是一整個風景區、站牌名稱比對會落在別處的地方 → 公車停在那裡的站名（只說「阿里山」會對到山下的鄉公所、衛生所） */
 const APP_PLACE_STOPS = ['/^阿里山(國家)?(森林)?(遊樂區|風景區)?$/u' => '阿里山轉運站', '/^富岡(漁港)?碼頭$/u' => '富岡漁港', '/^(東港(渡輪|漁港)?|東琉線)碼頭$/u' => '東琉線碼頭站'];
 
+/** 說的是 APP_PLACE_STOPS 那些地方時換成公車停的站名，前面的縣市留著（「嘉義阿里山」→「嘉義阿里山轉運站」）；其他照原樣 */
+function appPlaceStop($name)
+{
+    $name = trim($name);
+    $swap = function ($x) { return preg_replace(array_keys(APP_PLACE_STOPS), array_values(APP_PLACE_STOPS), $x); };
+    $to = $swap($name);
+    if ($to !== $name || ($in = appPlaceCity($name)) === null) {
+        return $to;
+    }
+    return mb_substr($name, 0, mb_strlen($name) - mb_strlen($in[1])) . $swap($in[1]);
+}
+
 /** 地點的寫法，照順序試：站牌常用簡稱（「墾丁大街」→「墾丁」、「台中歌劇院」→「歌劇院」、「台灣大學」→「台大」） */
 function appPlaceNames($name)
 {
-    $raw = preg_replace(array_keys(APP_PLACE_STOPS), array_values(APP_PLACE_STOPS), trim($name));
+    $raw = appPlaceStop($name);
     $short = function ($x) { return preg_replace(APP_PLACE_SIGHTS, '', $x); };
     $head = appPlaceCity($raw)[1] ?? preg_replace('/^(國立|市立)/u', '', $raw);
     return array_values(array_unique(array_filter([$raw, $short($raw), $head, $short($head), preg_replace('/^(國立)?[台臺]灣大學/u', '台大', $raw)], function ($x) { return mb_strlen($x) >= 2; })));
@@ -116,7 +128,7 @@ function appPlaces($word, $rail, $bus, array $env)
             return ['pos' => [$g['Position']['Lat'], $g['Position']['Lon']], 'name' => $g['StationName'], 'city' => $g['City'], 'region' => appPlaceRegion($g['City']),
                     'size' => $g['Size'], 'station' => null, 'exact' => appPlaceSame($g['StationName']['Zh_tw'], $same)];
         }, $bus ? $env['stops']($same) : []), $env);
-        $in = appPlaceCity($word);
+        $in = appPlaceCity(appPlaceStop($word));
         if ($in !== null && mb_strpos($in[1], $name) === 0) {
             $codes = APP_PLACE_CITIES[$in[0]];
             $city = array_filter($list, function ($c) use ($codes) { return in_array($c['city'], $codes, true); });
