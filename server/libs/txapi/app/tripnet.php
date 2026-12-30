@@ -915,10 +915,22 @@ function appTripNetUnknown($net, $week)
     return $out;
 }
 
-/** 找到的路段對時刻表用的資料，查一次查詢建一份：$axis＝$d 的營運日是查詢那天的後幾天。$whole：查首末班，等再久都算，不用沒有班次資料的公車 */
-function appTripNetClock(array $ban, $net, DateTimeInterface $day, $axis, $until = null, $whole = false)
+/** 國道客運的樣式（BusRouteType 13，不搭國道客運時用）：[樣式 => true]。市區公車、一般公路客運走高速公路的不算 */
+function appTripNetCoaches($net)
 {
-    return (object) ['whole' => $whole, 'ban' => $ban, 'net' => $net, 'day' => $day, 'axis' => $axis, 'until' => $until, 'rail' => [], 'bus' => [], 'pattern' => [], 'runs' => [], 'idle' => []];
+    $out = [];
+    foreach ($net->keys as $pt => $k) {
+        if (substr($k, -1) !== '0') {
+            $out[$pt] = true;
+        }
+    }
+    return $out;
+}
+
+/** 找到的路段對時刻表用的資料，查一次查詢建一份：$axis＝$d 的營運日是查詢那天的後幾天。$ban：不搭的列車，$skip：不搭的公車樣式。$whole：查首末班，等再久都算，不用沒有班次資料的公車 */
+function appTripNetClock(array $ban, $net, DateTimeInterface $day, $axis, $until = null, $whole = false, array $skip = [])
+{
+    return (object) ['whole' => $whole, 'ban' => $ban, 'skip' => $skip, 'net' => $net, 'day' => $day, 'axis' => $axis, 'until' => $until, 'rail' => [], 'bus' => [], 'pattern' => [], 'runs' => [], 'idle' => []];
 }
 
 /** 這個樣式照估計的車程，$t 秒（從起站算起的發車時刻，查詢那天 0 時起；$week 是那天星期幾）以後 $ahead 分鐘內（$back：以前）有沒有車發。前後各多看 15 分鐘，車程是估的 */
@@ -960,7 +972,7 @@ function appTripNetBuses($c, $a, $b)
     foreach (appBusNetStops($n, $b) as $x) {
         $pt = $x >> 10;
         $j = $x & 1023;
-        foreach ($on[$pt] ?? [] as $i) {
+        foreach (isset($c->skip[$pt]) ? [] : $on[$pt] ?? [] as $i) {
             if ($i < $j && appBusNetLimit($n, $pt, $i) !== 2 && appBusNetLimit($n, $pt, $j) !== 1) {
                 $out[] = $pt << 20 | $i << 10 | $j;
             }
@@ -1358,7 +1370,7 @@ function appTripNetMatch(array &$d, $c, array $found, $t, $back = false, $rides 
 function appTripNetSearch(array &$d, $rail, $net, $c, array $ends, array $ts, $back, array $o = [])
 {
     $out = $main = [];
-    $ban = [];
+    $ban = $c->skip;
     // 只補比鐵路快的只找一次：重找一次多半還是比鐵路慢
     for ($n = 0; $n <= (isset($o['within']) ? 0 : (int) APP_NET_RETRY); $n++) {
         $c->idle = [];
@@ -1390,7 +1402,7 @@ function appTripNetSearch(array &$d, $rail, $net, $c, array $ends, array $ts, $b
 function appTripNetDay(array &$d, $rail, $net, $c, array $ends, $t, $back, array $o, ArrayObject $stop)
 {
     $week = (int) $c->day->format('w');
-    $ban = $net === null ? [] : appTripNetUnknown($net, $week);
+    $ban = $net === null ? [] : $c->skip + appTripNetUnknown($net, $week);
     $start = (int) floor(($t / 60 - APP_SERVICE_DAY_START) / 1440) * 1440 + APP_SERVICE_DAY_START;
     unset($o['clock']);
     $end = $start + 1439;
@@ -1683,7 +1695,7 @@ function appTripsNet(array $from, array $to, array $at, array $q, array $env, $l
     gc_mem_caches();
     $rail = $q['rail'] ? appTripNetRail($d, $q['extra']) : null;
     $day = isset($at['day']);
-    $c = appTripNetClock($rail['ban'] ?? [], $net, $env['day'], $axis, $until, $day);
+    $c = appTripNetClock($rail['ban'] ?? [], $net, $env['day'], $axis, $until, $day, $net !== null && !empty($q['no_coach']) ? appTripNetCoaches($net) : []);
     // 只補比鐵路快的：留一半的來法就夠，比較快
     $o = ['until' => $until] + ($fast === null ? [] : ['cap' => $fast * 60, 'keep' => intdiv((int) APP_NET_KEEP + 1, 2)]);
     if ($fast !== null) {

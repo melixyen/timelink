@@ -644,7 +644,7 @@ function actionAppTrip()
                       'to' => '終點，寫法同 from', 'to_text' => '終點的文字，同 from_text', 'to_scope' => '終點文字在哪個縣市，同 from_scope', 'use' => 'rail（鐵路捷運）、bus（公車客運），用逗號一起給（預設兩種都用）',
                       'date' => 'YYYY-MM-DD（或 week）', 'search_time' => 'HH:MM：只給一個時刻，列出各種走法最接近的一班', 'start' => '時段起 HH:MM（不給 search_time 時）', 'end' => '時段迄', 'by' => 'dep（出發，預設）／arr（抵達）',
                       'first' => '1＝首班，那個營運日最早能到（不能與時刻、時段併用）', 'last' => '1＝末班，最晚出發、當天還能到',
-                      'sort' => 'arrival／transfers／duration／fare', 'extra' => '排除位元 0～3（1 不搭臺鐵對號、2 不搭高鐵）', 'max_transfers' => '最多轉乘次數（接駁公車也算）', 'r' => '車站或座標附近多少公尺內的站牌（預設 ' . APP_BUS_NEARBY_RADIUS_DEFAULT . '，最多 ' . APP_BUS_NEARBY_RADIUS_MAX . '）',
+                      'sort' => 'arrival／transfers／duration／fare', 'extra' => '排除位元 0～7（1 不搭臺鐵對號、2 不搭高鐵、4 不搭國道客運）', 'max_transfers' => '最多轉乘次數（接駁公車也算）', 'r' => '車站或座標附近多少公尺內的站牌（預設 ' . APP_BUS_NEARBY_RADIUS_DEFAULT . '，最多 ' . APP_BUS_NEARBY_RADIUS_MAX . '）',
                       'limit' => '鐵路方案最多幾個（1～' . APP_JOURNEYS_LIMIT_MAX . '，預設 ' . APP_JOURNEYS_LIMIT_DEFAULT . '）', 'routes' => '逗號分隔的路由代碼（可以有公車段，最多 ' . APP_JOURNEY_ROUTES . ' 條），要給時段或 first、last：只列這幾條路由的班次',
                       'trunk' => 'coach（只列國道客運當長途幹線的，一條路線一種）／none（不找）；省略時原來的方案照列，多找一種有好處的', 'trunk_route' => '指定國道客運的 RouteUID（data.Trunks 裡的），要和 trunk=coach 一起給'],
                      txapiUrl('app_trip', 'trips', ['from' => 'THSR-1040', 'to_text' => '日月潭', 'week' => 6, 'search_time' => '09:00'])],

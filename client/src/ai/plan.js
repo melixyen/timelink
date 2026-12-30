@@ -41,6 +41,7 @@ import { areaScope, cityScopes, distance, findStation, isAmbiguous, nameOf, near
 import { OD_RADIUS_DEFAULT } from '@/utils/busOd'
 import { nextSlot } from '@/utils/nextSlot'
 import { leaveDay, parseDay, SERVICE_DAY_HOUR, serviceNow } from '@/utils/serviceDay'
+import { extraQuery, NO_COACH, NO_EXPRESS, NO_HSR } from '@/utils/extra'
 import { COACH, endQuery, geoCode, isRailEnd, trunkAfter } from '@/utils/tripEnd'
 
 const MAX_CHOICES = 6
@@ -156,8 +157,10 @@ export function railValues(p, from, to, env) {
     day: kept,
   }
   if (!fresh && cur.day && !kept && !p.date) leaveDay(Object.assign(v, { day: cur.day }), env.now)
-  if (p.no_express !== undefined) v.extra = p.no_express ? v.extra | 1 : v.extra & ~1
-  if (p.no_hsr !== undefined) v.extra = p.no_hsr ? v.extra | 2 : v.extra & ~2
+  for (const [no, bit] of [[p.no_express, NO_EXPRESS], [p.no_hsr, NO_HSR], [p.only === 'coach' ? false : p.no_coach, NO_COACH]]) {
+    if (no !== undefined) v.extra = no ? v.extra | bit : v.extra & ~bit
+  }
+  if (v.extra & NO_COACH && v.trunk) v.trunk = ''
 
   let time = p.time
   // 新的查詢沒說時刻：今天用現在；指定了別的日子用早上八點
@@ -193,7 +196,7 @@ const clockOf = (v) => {
   return { ...v, day: '', ...(v.day === 'first' ? { time: FIRST_TIME, by: 'dep' } : { time: LAST_TIME, by: 'arr', week: (v.week + 1) % 7 }) }
 }
 /** 要開的那一頁的表單值 */
-const valuesFor = (path, v) => (path === '/' ? v : clockOf(v))
+const valuesFor = (path, v) => (path === '/' ? v : clockOf({ ...v, extra: v.extra & ~NO_COACH }))
 
 /** 表單值 → 時刻檢索的網址（和 SearchView 的 formQuery 同一形狀，打開就會查詢） */
 export function railQuery(v) {
@@ -203,15 +206,13 @@ export function railQuery(v) {
   else if (v.day) q.day = v.day
   else q.time = v.time
   if (v.by === 'arr' && !v.day) q.by = 'arr'
-  if (v.extra & 1) q.noe = '1'
-  if (v.extra & 2) q.noh = '1'
-  return q
+  return Object.assign(q, JSON.parse(JSON.stringify(extraQuery(v.extra))))
 }
 
 /** 首頁的表單才有的欄位（stores/tripSearch.js）：起訖不是車站時的名稱、選用的交通工具、站牌範圍、最多轉乘、國道客運幹線 */
 const HOME_ONLY = { fromText: '', toText: '', use: '', r: OD_RADIUS_DEFAULT, max: '', trunk: '' }
 /** 首頁的網址（和 composables/tripPage.js 同一形狀）：起訖可以是站牌、座標或文字，空的不寫 */
-const homeQuery = (v) => Object.fromEntries(Object.entries({ ...railQuery(v), ...endQuery(v) }).filter(([, x]) => x))
+const homeQuery = (v) => Object.fromEntries(Object.entries({ ...railQuery(v), ...extraQuery(v.extra, true), ...endQuery(v) }).filter(([, x]) => x))
 
 // ---------------------------------------------------------------- 起訖查詢（trip_plan）
 
@@ -238,12 +239,18 @@ const endOfForm = (form, side, as = side) => ({ [END[as].end]: { code: form[side
 
 /** 表單查過的條件 → 指令的參數：用戶只說要改的時沿用 */
 const termsOfForm = ({ form, now }) => ({
-  date: dateOf(form.week, form.day ? serviceNow(now) : now), time: form.day || form.time, by: form.by, no_hsr: !!(form.extra & 2), no_express: !!(form.extra & 1),
-  // 旅程才有的：只選一種交通工具、站牌範圍、最多轉乘、國道客運幹線
-  use: form.use || '', trunk: form.trunk || '', r: form.r, max_transfers: form.max ? Number(form.max) : undefined,
+  date: dateOf(form.week, form.day ? serviceNow(now) : now), time: form.day || form.time, by: form.by, no_hsr: !!(form.extra & NO_HSR), no_express: !!(form.extra & NO_EXPRESS),
+  // 旅程才有的：只選一種交通工具、站牌範圍、最多轉乘、國道客運幹線、不搭國道客運
+  no_coach: !!(form.extra & NO_COACH), use: form.use || '', trunk: form.trunk || '', r: form.r, max_transfers: form.max ? Number(form.max) : undefined,
 })
-/** 用戶改了交通工具：表單原來選的不留 */
-const merge = (old, p) => ({ ...(p.only ? omit(old, ['use', 'trunk', 'only']) : p.no_hsr && old.only === 'hsr' ? omit(old, ['only']) : old), ...p })
+/** 用戶改了交通工具：表單原來選的不留。「不搭高鐵」「不搭國道客運」和原來指名搭它的互相取代 */
+const dropped = (old, p) => [
+  ...(p.only ? ['use', 'trunk', 'only'] : []),
+  ...(p.only === 'coach' ? ['no_coach'] : []),
+  ...(p.no_coach ? ['trunk'] : []),
+  ...((p.no_hsr && old.only === 'hsr') || (p.no_coach && old.only === 'coach') ? ['only'] : []),
+]
+const merge = (old, p) => ({ ...omit(old, dropped(old, p)), ...p })
 
 /**
  * 用戶說的起訖裡，哪幾端是上一次查詢的（old＝{ from, to } 名稱）。對調時（「那回程呢」）swap 是 true。
@@ -270,7 +277,7 @@ export function askedRow(p, zh) {
   const terms = [
     p.date, time && `${time}${p.by === 'arr' ? ' 前抵達' : ''}`, { rail: '只搭鐵路', bus: '只搭公車', hsr: '搭高鐵', coach: '長途搭國道客運' }[p.only],
     { fastest: '最早到', shortest: '車程最短', transfers: '轉乘最少', cheapest: '最便宜' }[p.prefer],
-    p.no_hsr && '不搭高鐵', p.no_express && '不搭對號車', p.max_transfers !== undefined && `最多轉 ${p.max_transfers} 次`,
+    p.no_hsr && '不搭高鐵', p.no_express && '不搭對號車', p.no_coach && '不搭國道客運', p.max_transfers !== undefined && `最多轉 ${p.max_transfers} 次`,
   ].filter(Boolean)
   return `查詢條件：${askedZh(p, 'from', zh)} → ${askedZh(p, 'to', zh)}${terms.length ? `，${terms.join('，')}` : ''}`
 }
@@ -353,7 +360,7 @@ async function editPage(given, env) {
   const all = () => ({ ...SIDES.reduce((o, k) => ({ ...o, ...(has(p, k) ? null : endOfForm(env.form, k)) }), {}), ...merge(omit(termsOfForm(env), moved ? ['trunk'] : []), p) })
   // 那一頁沒有的條件（地標要找車站和公車、只搭高鐵；軌道運輸沒有公車和轉乘次數）：列小卡
   const landmark = !!(p.from_place || p.place)
-  if (asks && !research && (landmark || p.only === 'hsr' || (!env.home && (p.only === 'bus' || p.only === 'coach' || p.max_transfers !== undefined)))) return planCards(all(), env)
+  if (asks && !research && (landmark || p.only === 'hsr' || (!env.home && (p.only === 'bus' || p.only === 'coach' || p.no_coach || p.max_transfers !== undefined)))) return planCards(all(), env)
   const home = env.home || landmark
   const ends = {}
   for (const k of SIDES) if (has(p, k)) ends[k] = await tripEnd(p, k, env, { exact: !home || research || !asks })
@@ -580,8 +587,8 @@ async function askTrip(step, env) {
   const at = mine || isHere(saidOf(p, 'to')) ? here(env) : null
   const from = await tripEnd(p, 'from', env)
   const to = await tripEnd(p, 'to', env)
-  // 指名高鐵時不帶「不搭高鐵」；「不搭對號車」只限制台鐵，公車照樣列（研究模式 openRange 也一樣）
-  const terms = { date: p.date, time: p.time, by: p.by, no_hsr: p.no_hsr && p.only !== 'hsr', no_express: p.no_express }
+  // 指名高鐵、國道客運時不帶「不搭」它；「不搭對號車」只限制台鐵，公車照樣列（研究模式 openRange 也一樣）
+  const terms = { date: p.date, time: p.time, by: p.by, no_hsr: p.no_hsr && p.only !== 'hsr', no_express: p.no_express, no_coach: p.no_coach && p.only !== 'coach' }
   const railOnly = p.only === 'rail' || p.only === 'hsr'
   // 地標不在車站旁邊，只搭火車也要接公車：查的時候都選，再挑有搭火車的
   const landmark = (x) => !!x.text && !x.byName
@@ -592,7 +599,7 @@ async function askTrip(step, env) {
     use: p.only === 'bus' ? 'bus' : railOnly ? (onward ? '' : 'rail') : p.use || '',
     r: p.r || HOME_ONLY.r,
     max: p.max_transfers === undefined ? '' : String(p.max_transfers),
-    trunk: p.only === 'coach' ? COACH : (!p.only && p.trunk) || '',
+    trunk: p.only === 'coach' ? COACH : (!p.only && !p.no_coach && p.trunk) || '',
   }
   const ends = { from, to }
   const ask = (more) => {

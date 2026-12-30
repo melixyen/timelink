@@ -44,6 +44,9 @@ foreach (['first=1&last=1', 'last=1&by=arr', 'first=1&start=05:00', 'last=yes'] 
     same("first、last 寫錯時 trips 和 journeys 都不收：{$x}", [$param('appTripsDayParam()', $x), $param('appJourneyMode(null)', $x)], [40020, 40020]);
 }
 same('trips 的 first、last 不能和 search_time 一起給', $param('appTripsDayParam()', 'last=1&search_time=09:00'), 40020);
+same('extra：旅程收 4（不搭國道客運），鐵路的查詢不收', [$param("appTripsParams()['no_coach']", 'from=TRA-1000&to=TRA-3300&search_time=09:00&extra=6'), $param("appTripsParams()['extra']", 'from=TRA-1000&to=TRA-3300&search_time=09:00&extra=6'),
+     $param('appParamExtra()', 'extra=4'), $param('appParamExtra(true)', 'extra=8')], [true, 2, 40020, 40020]);
+same('extra 含 4 不能和 trunk=coach 一起給', $param('appTripsParams()', 'from=TRA-1000&to=TRA-3300&search_time=09:00&extra=4&trunk=coach'), 40020);
 same('first、last 寫對時', [$param('appTripsDayParam()', 'first=1'), $param('appTripsDayParam()', 'last=1'), $param('appTripsDayParam()', 'search_time=09:00')], ['first', 'last', null]);
 
 /* 路由字串：公車段 */

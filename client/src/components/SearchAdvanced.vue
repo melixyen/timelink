@@ -1,17 +1,18 @@
 <script setup>
 /**
- * 查詢表單的進階條件（軌道運輸與首頁的旅程共用）：查詢模式、排列順序、不搭的列車；插槽放那一頁自己的條件
+ * 查詢表單的進階條件（軌道運輸與首頁的旅程共用）：查詢模式、排列順序、不搭的車；插槽放那一頁自己的條件
  */
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import V3Icon from '@/components/V3Icon.vue'
 import { sortOptions } from '@/stores/search'
+import { extraOn, extraOptions } from '@/utils/extra'
 import { leaveDay } from '@/utils/serviceDay'
 
 const props = defineProps({
   search: { type: Object, required: true },
-  /** 有沒有用到鐵路：沒有時不列「不搭的列車」 */
-  rail: { type: Boolean, default: true },
+  /** 選用的交通工具 { rail, bus }：決定「不搭的車」列哪幾項；軌道運輸頁不給 */
+  uses: { type: Object, default: null },
   /** 收合時摘要後面多寫的幾項 */
   more: { type: Array, default: () => [] },
 })
@@ -25,24 +26,13 @@ function toResearch() {
   form.mode = 'research'
 }
 
-const isNoExpress = computed({
-  get: () => (form.extra & 1) === 1,
-  set: (v) => {
-    form.extra = v ? form.extra | 1 : form.extra & ~1
-  },
-})
-const isNoHighSpeed = computed({
-  get: () => (form.extra & 2) === 2,
-  set: (v) => {
-    form.extra = v ? form.extra | 2 : form.extra & ~2
-  },
-})
+const options = computed(() => extraOptions(props.uses))
 
 /** 進階條件：預設收合，收合時一行摘要（旅客模式・不限車種） */
 const advOpen = ref(false)
 const advSummary = computed(() => {
-  const extras = [isNoExpress.value && t('search.extra.noExpress'), isNoHighSpeed.value && t('search.extra.noHighSpeed')].filter(Boolean)
-  return [t(isTraveler.value ? 'search.mode.traveler' : 'search.mode.research'), props.rail && (extras.length ? extras.join('、') : t('v3.form.anyTrain')), ...props.more].filter(Boolean).join('・')
+  const extras = extraOn(form.extra, props.uses).map((x) => t(x.key))
+  return [t(isTraveler.value ? 'search.mode.traveler' : 'search.mode.research'), extras.length ? extras.join('、') : (!props.uses || props.uses.rail) && t('v3.form.anyTrain'), ...props.more].filter(Boolean).join('・')
 })
 const sortList = computed(() => sortOptions())
 </script>
@@ -72,19 +62,12 @@ const sortList = computed(() => sortOptions())
           <option v-for="o in sortList" :key="o.value" :value="o.value">{{ o.label }}</option>
         </select>
       </template>
-      <template v-if="rail">
-        <div class="v3-adv__k">{{ t('search.extra') }}</div>
-        <label class="v3-sw">
-          <input v-model="isNoExpress" type="checkbox" />
-          <span class="v3-sw__track" aria-hidden="true"></span>
-          {{ t('search.extra.noExpress') }}
-        </label>
-        <label class="v3-sw">
-          <input v-model="isNoHighSpeed" type="checkbox" />
-          <span class="v3-sw__track" aria-hidden="true"></span>
-          {{ t('search.extra.noHighSpeed') }}
-        </label>
-      </template>
+      <div class="v3-adv__k">{{ t(uses?.bus ? 'search.extra.any' : 'search.extra') }}</div>
+      <label v-for="x in options" :key="x.bit" class="v3-sw">
+        <input type="checkbox" :checked="!!(form.extra & x.bit)" @change="form.extra ^= x.bit" />
+        <span class="v3-sw__track" aria-hidden="true"></span>
+        {{ t(x.key) }}
+      </label>
       <slot />
     </div>
   </div>

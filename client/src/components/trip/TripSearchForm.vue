@@ -1,7 +1,7 @@
 <script setup>
 /**
  * 首頁的查詢表單：選用交通工具 → 起點、終點 → 日子與時刻（SearchBoard）→ 進階條件（SearchAdvanced）→「尋找」。
- * 日子、時刻、模式、排序、不搭的列車和軌道運輸的表單是同樣的元件；選站的方法與條件跟著選用的交通工具出現
+ * 日子、時刻、模式、排序、不搭的車和軌道運輸的表單是同樣的元件；選站的方法與條件跟著選用的交通工具出現
  */
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -46,7 +46,7 @@ function usedEnd(side) {
     <TransportToggle v-if="items.length > 1" v-model="uses" :items="items" />
     <EndPair :form="form" :uses="uses" :ways="['stations', 'map', 'here']" :used="usedEnd" fuzzy :missing="!!search.error && !search.canSearch" />
     <SearchBoard :search="search" short />
-    <SearchAdvanced :search="search" :rail="uses.rail" :more="more">
+    <SearchAdvanced :search="search" :uses="uses" :more="more">
       <TripOptions v-model:r="form.r" v-model:max="form.max" :bus="uses.bus" />
     </SearchAdvanced>
     <button type="submit" class="v3-go" :disabled="search.loading">

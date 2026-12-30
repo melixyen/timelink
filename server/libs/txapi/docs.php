@@ -533,11 +533,11 @@ GET https://{$host}/txapi/app_trip/trips?from=THSR-1040&to=BUS-TPE-2219&use=bus&
 | `from_text`、`to_text` | 沒有代碼時用文字找：同名的車站、站牌一起比，起點和終點一起挑（在同一個生活圈的優先，再看遠近、有沒有車站、站牌多不多；分數在 `APP_PLACE_*`）。夜市、老街這類景點沒有同名的站牌時用簡稱找（「士林夜市」→「士林」），別的生活圈有一個有名得多的就選那個。有代碼時是顯示用的名稱 |
 | `from_scope`、`to_scope` | 文字的地點在哪個縣市（代碼同 `public_bus_stop` 的 scope，逗號分隔）。不確定時接每個縣市的可能性 0～1（`KHH:0.8,TNN:0.2`；沒寫是 1）：可能性高的優先，不會排除別的縣市。說的縣市沒有、找到的又離另一端很遠時，當成找不到（`Missing`） |
 | `use` | `rail`、`bus`，逗號分隔；沒給是全部。公車還沒開放時只找鐵路；只要公車、或起訖是站牌、站位的回 503（50321） |
-| `week` 或 `date`；`search_time`，或 `start`、`end`；`by`、`sort`、`extra`、`limit`、`max_transfers` | 同 `journeys` |
+| `week` 或 `date`；`search_time`，或 `start`、`end`；`by`、`sort`、`extra`、`limit`、`max_transfers` | 同 `journeys`；`extra` 多一個 4（不搭國道客運），範圍 0～7 |
 | `first=1`、`last=1` | 首班（那個營運日最早到得了的）、末班（最晚出發、當天還到得了的）。規則同 `journeys`：`week`／`date` 是那個營運日（04:00～27:59，沒給是現在這個營運日），不能和 `search_time`、`start`、`end`、`by` 或另一個一起給。說明見下 |
 | `r` | 車站、座標附近多少公尺內的站牌都算。沒給是 {$busRadiusDef}，主要車站照各站自己的設定（`transfer/data/transfer_settings.json` 的 `BusStops`，例如臺北 500、新城 650）；座標附近都沒有時用最近的站牌（10 公里內，`APP_NEAREST_MAX_METERS`），過去那一段算進整趟 |
 | `routes` | 只查這幾條路由（逗號分隔，可以有公車段；頭尾要和 `from`、`to` 相同），要和 `start`、`end`，或 `first`、`last` 一起給 |
-| `trunk` | 長途的國道客運幹線：沒給時照原來的找，另外多找一種有好處的；`coach` 只列國道客運當幹線的，一條路線一種（最多 `APP_COACH_ROUTES` 條）；`none` 不找 |
+| `trunk` | 長途的國道客運幹線：沒給時照原來的找，另外多找一種有好處的；`coach` 只列國道客運當幹線的，一條路線一種（最多 `APP_COACH_ROUTES` 條）；`none` 不找，其他找法還是可能搭到國道客運，完全不搭用 `extra=4`（不能和 `coach` 一起給） |
 | `trunk_route` | 指定用哪一條國道客運當幹線（RouteUID，`data.Trunks` 裡的），要和 `trunk=coach` 一起給 |
 
 - `data.From`、`data.To` 是實際用的起訖（`StationUID` 是上面的代碼，好幾個站位時是第一個；公車站牌另有 `City`，站牌所在的縣市，和代碼裡主管的縣市可能不同；座標另有 `StopMeters`，離最近的站牌幾公尺，沒有時是 null）。沒有方案時 `Reason` 是 `noPlan`、`nearDest`（起訖太近）或 `placeNotFound`（`Missing` 是哪一端）；`Incomplete` 是查不成的資料
@@ -648,7 +648,8 @@ TRA-0950.TRA.local.TRA-1000.TRA.express.TRA-3300                                
 | 1 | 不搭臺鐵對號 | 臺鐵莒光、自強（推拉式、EMU3000）、普悠瑪、太魯閣 |
 | 2 | 不搭高鐵 | 高鐵 |
 
-`extra=0`（預設）不排除；`1` 臺鐵只搭區間車與區間快；`2` 不搭高鐵；`3` 兩者都不搭。捷運、輕軌一律可搭。慢車與快車的分法在
+`extra=0`（預設）不排除；`1` 臺鐵只搭區間車與區間快；`2` 不搭高鐵；`3` 兩者都不搭。捷運、輕軌一律可搭。`app_trip/trips` 另外有 4＝不搭國道客運（可以相加，0～7）：
+不找國道客運幹線，其他段也不搭標成國道客運的路線（`BusRouteType` 13）；市區公車與一般公路客運照列，走高速公路的也是；回應的 `meta.NoCoach` 是 true。慢車與快車的分法在
 `libs/txapi/transfer/data/transfer_seed.json` 的 `ClassChange`（臺鐵依車種代碼；高鐵、機捷依停靠站，起訖之間每站都停的是慢車）；快慢車換車站、區間車接力站在補充資料 `transfer_route_supplements.json` 的 `Meta`。
 
 ### AI 助理 `app_ai`

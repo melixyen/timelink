@@ -697,6 +697,8 @@ description: 本站 軌道轉乘的資料與演算法——轉乘群組 Transfer
 - 沒有直達的（或那時候沒有車）才找相鄰生活圈上下車的（Melix 2026-12-29，`APP_COACH_ADJACENT`）
 - 上下車看沿途每一站。客運站清單 `FreewayHubs`（`transfer_regions.json`，Melix 2026-12-29 決定列清單）只在差不多快時優先，依 2026-12-20 的離線資料列了 20 處，資料更新後用 `coach_test.php --hubs` 看要不要補
 - 這個方向沒有班表的子路線不當幹線（`appCoachRunning`），也不拿來接駁：接駁公車可以當成等幾分鐘就有，一天沒幾班的長途客運不行。2026-12-20 的資料有 111 個樣式沒有班表，多半是同一條路線的其他走法，整條沒有的只有 1871、1873 和 1828 往彰化
+- 不搭國道客運（`extra` 含 4，Melix 2026-12-30）：不找這一段；生活圈裡的也不用標成國道客運的路線（`route_type` 13，只有公路客運的資料有），市區公車、一般公路客運照列，走高速公路的也是。
+  從一開始就不用（`appBusOdPlan`、`appBusOdReach` 的 `$noCoach`，`tripnet.php` 的 `appTripNetCoaches`），不是查完再濾：查完再濾會有不少題變成沒有方案，別的走法早就被國道客運擠掉了
 - 可以選的幹線只列整趟比最快的慢 `APP_COACH_SLOWER_PERCENT`％ 以內的
 - 要不要多列一種，是和「最後真的會列的」方案比（先 `appTripsDrop`）；原來的方案有一段沒有票價時，光查得到的那幾段就比客運貴，也算客運便宜
 - 畫面：回應有 `Trunks`（或已經切過去）時，首頁結果上面出現「長途」切換（`client/src/components/trip/TrunkSwitch.vue`）：全部走法、國道客運（`trunk=coach`），再選一條就帶 `trunk_route`；網址是 `tk`。換了起訖回到全部走法

@@ -52,7 +52,7 @@ const area = (v) => {
 /** trip_plan 和 ask_location 共用：目的地、什麼時候、用戶明說的條件 */
 const TRIP = {
   to: text, to_system: text, place: text, to_area: area, date, time, by: oneOf('dep', 'arr'), only: oneOf('rail', 'bus', 'hsr', 'coach', 'all'),
-  prefer: PREFER, no_hsr: bool, no_express: bool, max_transfers: changes,
+  prefer: PREFER, no_hsr: bool, no_express: bool, no_coach: bool, max_transfers: changes,
 }
 
 /** method → 參數的檢查函式；required：至少要有其中一個；some：至少要有一個參數，不限哪一個 */

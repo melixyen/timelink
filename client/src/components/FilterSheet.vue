@@ -1,8 +1,8 @@
 <script setup>
 /**
- * 手機結果頁的「篩選」（從下方滑出）：不搭的列車（不搭對號列車、不搭高鐵）；研究模式多「選擇路由」。
- * 首頁的旅程沒用鐵路時不列不搭的列車，多站牌範圍與最多轉乘（TripOptions）。
- * 不搭的列車改了要重新查詢，所以按「套用」才查（同查詢表單：調整好再按，不自動查詢）
+ * 手機結果頁的「篩選」（從下方滑出）：不搭的車（utils/extra.js，照選用的交通工具列）；研究模式多「選擇路由」。
+ * 首頁的旅程多站牌範圍與最多轉乘（TripOptions）。
+ * 不搭的車改了要重新查詢，所以按「套用」才查（同查詢表單：調整好再按，不自動查詢）
  */
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -10,6 +10,7 @@ import V3Sheet from '@/components/V3Sheet.vue'
 import V3Icon from '@/components/V3Icon.vue'
 import TripOptions from '@/components/trip/TripOptions.vue'
 import { useSearch } from '@/composables/useSearchPage'
+import { extraOptions } from '@/utils/extra'
 
 const props = defineProps({ modelValue: { type: Boolean, default: false } })
 const emit = defineEmits(['update:modelValue', 'apply', 'pick'])
@@ -30,15 +31,7 @@ watch(
   },
   { immediate: true },
 )
-const bit = (b) =>
-  computed({
-    get: () => (extra.value & b) === b,
-    set: (v) => {
-      extra.value = v ? extra.value | b : extra.value & ~b
-    },
-  })
-const noExpress = bit(1)
-const noHigh = bit(2)
+const options = computed(() => extraOptions(uses.value))
 const changed = computed(() => extra.value !== search.form.extra || (!!uses.value && (trip.r !== search.form.r || trip.max !== search.form.max)))
 
 function apply() {
@@ -57,19 +50,12 @@ function pick() {
 <template>
   <V3Sheet v-model="open" from="bottom" :title="t('v3.band.filter')">
     <div class="v3-filter">
-      <template v-if="!uses || uses.rail">
-        <div class="v3-filter__k">{{ t('search.extra') }}</div>
-        <label class="v3-sw">
-          <input v-model="noExpress" type="checkbox" />
-          <span class="v3-sw__track" aria-hidden="true"></span>
-          {{ t('search.extra.noExpress') }}
-        </label>
-        <label class="v3-sw">
-          <input v-model="noHigh" type="checkbox" />
-          <span class="v3-sw__track" aria-hidden="true"></span>
-          {{ t('search.extra.noHighSpeed') }}
-        </label>
-      </template>
+      <div class="v3-filter__k">{{ t(uses?.bus ? 'search.extra.any' : 'search.extra') }}</div>
+      <label v-for="x in options" :key="x.bit" class="v3-sw">
+        <input type="checkbox" :checked="!!(extra & x.bit)" @change="extra ^= x.bit" />
+        <span class="v3-sw__track" aria-hidden="true"></span>
+        {{ t(x.key) }}
+      </label>
       <TripOptions v-if="uses" v-model:r="trip.r" v-model:max="trip.max" :bus="uses.bus" />
       <button v-if="!search.isTraveler" type="button" class="v3-filter__pick" @click="pick">
         <V3Icon name="line" :size="18" />

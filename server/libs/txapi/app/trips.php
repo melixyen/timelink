@@ -16,6 +16,7 @@
  *   一端是站牌或座標   鐵路和公車放在一起找（appTripsSweep → tripnet.php），加上公車直達或轉乘一次的（appTripsBus），兩種各至少留一種
  *   只選公車       appTripsBus：先找指定的站牌，沒有路線或沒有車才放寬到 APP_BUS_OD_WIDEN_METERS 公尺內的站牌
  *   國道客運幹線   兩端生活圈不同又不相鄰、有選公車時，另外從國道客運反推（coach.php）。原來的方案都照列，只多加一種有好處的；trunk=coach 只列這一類，一條路線一種
+ *   不搭國道客運   extra 含 4（Melix 2026-12-30）：不找國道客運幹線，其他找法也不用標成國道客運的路線（BusRouteType 13）。市區公車、一般公路客運照列，走高速公路的也是
  *   只選鐵路       兩端都是車站是 journeys；其他是 appTripsMixed：找附近的車站，前後接步行（plan.php 的流程）
  * 首班、末班（first=1、last=1，appTripsDay）：同一套找法，比的是時刻，各種走法各列一班
  * 公車的時刻都是照班表或班距推估的（busruns.php）。方案的 Kind：rail 只有鐵路、mixed 鐵路接公車或步行、bus 只有公車
@@ -75,7 +76,7 @@ function appTripsNone($reason = 'noPlan')
 }
 
 /**
- * 讀參數：['from', 'to'（appTripsEndParam）, 'rail', 'bus', 'week', 'date', 'by', 'day'（first｜last｜null）, 'search'（一個時刻；首末班是營運日的頭尾）｜'start'＋'end', 'sort', 'extra', 'limit', 'max_transfers', 'r'（沒給是 null：照預設，主要車站各有自己的範圍）, 'routes']。
+ * 讀參數：['from', 'to'（appTripsEndParam）, 'rail', 'bus', 'week', 'date', 'by', 'day'（first｜last｜null）, 'search'（一個時刻；首末班是營運日的頭尾）｜'start'＋'end', 'sort', 'extra'（不搭的列車）, 'no_coach'（不搭國道客運）, 'limit', 'max_transfers', 'r'（沒給是 null：照預設，主要車站各有自己的範圍）, 'routes']。
  * start、end 是相對於 week 那天 0 時的分鐘
  */
 function appTripsParams()
@@ -110,13 +111,17 @@ function appTripsParams()
     if ($coach !== null && ($trunk !== 'coach' || !preg_match('/^[A-Za-z0-9_-]{1,40}$/', $coach))) {
         appFail(40020, ['param' => 'trunk_route', 'detail' => '國道客運的 RouteUID，要和 trunk=coach 一起給']);
     }
+    $extra = appParamExtra(true);
+    if ($trunk === 'coach' && $extra & APP_EXTRA_NO_COACH) {
+        appFail(40020, ['param' => 'trunk', 'detail' => 'extra 含 4（不搭國道客運）時不能給 trunk=coach']);
+    }
     return [
         'trunk' => $trunk, 'trunk_route' => $coach,
         'from' => appTripsEndParam('from'), 'to' => appTripsEndParam('to'),
         'rail' => in_array('rail', $use, true), 'bus' => in_array('bus', $use, true),
         'week' => $week, 'date' => $date, 'by' => $by, 'day' => $day, 'search' => $search, 'start' => $start, 'end' => $end,
         'sort' => appParamChoice('sort', ['arrival', 'transfers', 'duration', 'fare'], $by === 'arr' ? 'late' : 'arrival'),
-        'extra' => appParamExtra(),
+        'extra' => $extra & APP_EXTRA_MAX, 'no_coach' => ($extra & APP_EXTRA_NO_COACH) !== 0,
         'limit' => appParamInt('limit', APP_JOURNEYS_LIMIT_DEFAULT, 1, APP_JOURNEYS_LIMIT_MAX),
         'max_transfers' => appParam('max_transfers') !== null ? appParamInt('max_transfers', null, 0, APP_MAX_TRANSFERS_MAX) : null,
         'r' => appParam('r') !== null ? appParamInt('r', null, 1, APP_BUS_NEARBY_RADIUS_MAX) : null,
@@ -289,7 +294,8 @@ function appTripsCompute(array $q, array $env)
     $out = appTripsNone('');
     $meta = ['week' => $q['week'], 'weekday' => FINDER_WEEKDAYS[$q['week']], 'service_week' => $q['week'], 'date' => $q['date'], 'by' => $q['by']]
           + (($q['day'] ?? null) !== null ? [$q['day'] => true] : []) + (($q['day'] ?? null) !== null ? [] : ($window ? ['start' => appHM((($q['start'] % 1440) + 1440) % 1440), 'end' => appHM((($q['end'] % 1440) + 1440) % 1440)] : ['search_time' => appHM($q['search'] % 1440)]))
-          + ['sort' => $q['sort'], 'use' => array_keys(array_filter(['rail' => $q['rail'], 'bus' => $q['bus']])), 'r' => $q['r'] ?? (int) APP_BUS_NEARBY_RADIUS_DEFAULT] + appExtraInfo($q['extra']);
+          + ['sort' => $q['sort'], 'use' => array_keys(array_filter(['rail' => $q['rail'], 'bus' => $q['bus']])), 'r' => $q['r'] ?? (int) APP_BUS_NEARBY_RADIUS_DEFAULT]
+          + ['extra' => $q['extra'] | (empty($q['no_coach']) ? 0 : APP_EXTRA_NO_COACH)] + appExtraInfo($q['extra']) + ['NoCoach' => !empty($q['no_coach'])];
     foreach (['from' => &$from, 'to' => &$to] as $k => &$end) {
         if ($end === null) {
             if (count($failed)) {
@@ -471,6 +477,7 @@ function appTripsEnv(array $env, array $from, array $to, array $q, array $at)
 {
     $env['bus'] = $env['bus'] && $q['bus'];
     $until = $env['until'];
+    $noCoach = !empty($q['no_coach']);
     $ends = [];
     $endpoint = function (array $e) use ($from, $to, &$ends) {
         $k = implode(',', $e);
@@ -485,11 +492,11 @@ function appTripsEnv(array $env, array $from, array $to, array $q, array $at)
         }
         return $ends[$k];
     };
-    $env['busPlan'] = function (array $a, array $b) use ($endpoint, $until) {
-        return appBusOdPlan($endpoint($a), $endpoint($b), APP_PLAN_JOURNEYS, $until)['Journeys'];
+    $env['busPlan'] = function (array $a, array $b) use ($endpoint, $until, $noCoach) {
+        return appBusOdPlan($endpoint($a), $endpoint($b), APP_PLAN_JOURNEYS, $until, false, null, $noCoach)['Journeys'];
     };
-    $env['busReach'] = function (array $a, $out) use ($endpoint) {
-        return appBusOdReach($endpoint($a), $out);
+    $env['busReach'] = function (array $a, $out) use ($endpoint, $noCoach) {
+        return appBusOdReach($endpoint($a), $out, $noCoach);
     };
     $runs = $env['busRuns'];
     $memo = [];
@@ -793,8 +800,8 @@ function appTripsBus(array $from, array $to, array $at, array $q, array $env)
 /** 兩端的站牌（appBusOdEndpoint）之間，符合時刻條件的公車搭法，依時間排（appTripsBusWays） */
 function appTripsBusFind(array $ends, array $at, array $q, array $env)
 {
-    $list = appPlanTry('bus', $env, function () use ($ends, $at, $env) {
-        return appBusOdPlan($ends[0], $ends[1], isset($at['day']) ? APP_PLAN_DAY_JOURNEYS : APP_PLAN_JOURNEYS, $env['until'], true)['Journeys'];
+    $list = appPlanTry('bus', $env, function () use ($ends, $at, $q, $env) {
+        return appBusOdPlan($ends[0], $ends[1], isset($at['day']) ? APP_PLAN_DAY_JOURNEYS : APP_PLAN_JOURNEYS, $env['until'], true, null, !empty($q['no_coach']))['Journeys'];
     }) ?? [];
     $ways = [];
     foreach (appTripsBusKnown($list, $env) as $i => $j) {
@@ -1140,12 +1147,23 @@ function appTripsFixed($code, array $from, array $to, array $at, array $q, array
         if ($p['kind'] === 'bus' ? !$q['bus'] : ($p['kind'] === 'rail' && !$q['rail'])) {
             appFail(40023, ['detail' => '路由裡有沒有選用的交通工具'], ['route' => $code]);
         }
-        $conf = $p['kind'] === 'rail' ? appRouteExtraConflicts($p['route'], $q['extra']) : [];
+        $conf = $p['kind'] === 'rail' ? appRouteExtraConflicts($p['route'], $q['extra']) : ($p['kind'] === 'bus' && !empty($q['no_coach']) && appTripsHasCoach($p['journey']) ? ['路由裡有國道客運，但 extra 含 4（不搭國道客運）'] : []);
         if ($conf) {
             appFail(40023, ['detail' => implode('；', $conf)], ['route' => $code]);
         }
     }
     return appTripsFixedRuns($parts, $from, $to, $at, $q, $env);
+}
+
+/** 方案裡有沒有搭國道客運（資料標成 BusRouteType 13 的路線） */
+function appTripsHasCoach(array $j)
+{
+    foreach ($j['Legs'] as $l) {
+        if (isset($l['RouteUID']) && (int) (appBusDb()->row('SELECT route_type FROM route WHERE route_uid = ?', [$l['RouteUID']])['route_type'] ?? 0) === APP_BUS_TYPE_FREEWAY) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /** 一條路由（appTripsFixedParts）在時段裡的每一班，最多 $q['limit'] 班 */

@@ -88,7 +88,7 @@ const matches = (want, got) => {
 
 /** 旅程的表單值 → 查詢參數，和 stores/tripSearch.js 的 look 送出去的一樣 */
 function tripParams(v, scope) {
-  const q = { use: v.use || 'rail,bus', week: v.week, ...(v.day ? { [v.day]: 1 } : { search_time: v.time, by: v.by }), extra: v.use === 'bus' ? 0 : v.extra, limit: 10 }
+  const q = { use: v.use || 'rail,bus', week: v.week, ...(v.day ? { [v.day]: 1 } : { search_time: v.time, by: v.by }), extra: v.use === 'bus' ? v.extra & 4 : v.extra, limit: 10 }
   for (const k of ['from', 'to']) {
     if (v[k]) q[k] = v[k]
     if (!isRailEnd(v[k]) && v[`${k}Text`]) q[`${k}_text`] = v[`${k}Text`]

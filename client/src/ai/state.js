@@ -56,6 +56,7 @@ export function buildState({ page, lang, browserLang, form, searched, chosen, jo
       rail_mode: research ? '研究模式' : undefined,
       rail_no_express: form.extra & 1 ? '是' : undefined,
       rail_no_hsr: form.extra & 2 ? '是' : undefined,
+      rail_no_coach: form.extra & 4 ? '是' : undefined,
       rail_coach: form.trunk ? '是' : undefined,
     })
   }

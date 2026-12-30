@@ -12,6 +12,7 @@ import SortChips from '@/components/SortChips.vue'
 import V3Icon from '@/components/V3Icon.vue'
 import { useSearchPage } from '@/composables/useSearchPage'
 import { useSearchText } from '@/composables/useSearchText'
+import { extraOn } from '@/utils/extra'
 
 defineProps({ fav: { type: Boolean, default: false } })
 const emit = defineEmits(['edit', 'filter', 'back', 'fav'])
@@ -23,11 +24,8 @@ const { line, count } = useSearchText()
 const od = computed(() => ({ from: page.endName(search.form, 'from'), to: page.endName(search.form, 'to') }))
 const by = computed(() => (search.meta?.by === 'arr' ? 'arr' : 'dep'))
 
-/** 篩選的數字：不搭的列車勾了幾項＋指定路由 */
-const filterCount = computed(() => {
-  const e = search.form.extra
-  return (e & 1 ? 1 : 0) + (e & 2 ? 1 : 0) + (!search.isTraveler && search.pickedRoutes.length ? 1 : 0)
-})
+/** 篩選的數字：不搭的車勾了幾項＋指定路由 */
+const filterCount = computed(() => extraOn(search.form.extra, search.uses).length + (!search.isTraveler && search.pickedRoutes.length ? 1 : 0))
 
 const bandEl = ref(null)
 const compact = ref(false)

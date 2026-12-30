@@ -57,6 +57,7 @@ const APP_MEMBER_TOKEN_PREFIX = 'tlm_';
 const APP_EXTRA_NO_EXPRESS = 1;   // 不搭臺鐵對號快車（莒光、自強以上）
 const APP_EXTRA_NO_HSR = 2;       // 不搭高鐵
 const APP_EXTRA_MAX = 3;
+const APP_EXTRA_NO_COACH = 4;     // 不搭國道客運（BusRouteType 13）；只有旅程 app_trip/trips 收，鐵路的查詢用不到
 
 /** public_ 回應的快取秒數（離線資料一天更新一次左右；ETag 讓過期後的重新驗證不必重傳） */
 // APP_PUBLIC_MAX_AGE（public_ 回應的 Cache-Control 秒數）：設定項目（libs/config.json）
@@ -389,12 +390,13 @@ function appParamList($name)
     return array_values(array_unique(array_filter(array_map('trim', explode(',', strtoupper($v))), 'strlen')));
 }
 
-/** extra：排除的列車等級位元（0～3，預設 0＝不排除）。bit 1＝不搭臺鐵對號快車（莒光、自強以上），bit 2＝不搭高鐵 */
-function appParamExtra()
+/** extra：排除的列車等級位元（0～3，預設 0＝不排除）。bit 1＝不搭臺鐵對號快車（莒光、自強以上），bit 2＝不搭高鐵。$coach：也收 bit 4＝不搭國道客運（0～7） */
+function appParamExtra($coach = false)
 {
     $v = appParam('extra', '0');
-    if (!preg_match('/^[0-9]$/', $v) || (int) $v > APP_EXTRA_MAX) {
-        appFail(40020, ['param' => 'extra', 'detail' => '要是 0～3：0＝不排除，1＝不搭臺鐵對號快車（莒光、自強以上），2＝不搭高鐵，3＝兩者都不搭']);
+    if (!preg_match('/^[0-9]$/', $v) || (int) $v > APP_EXTRA_MAX + ($coach ? APP_EXTRA_NO_COACH : 0)) {
+        appFail(40020, ['param' => 'extra', 'detail' => $coach ? '要是 0～7：1＝不搭臺鐵對號快車（莒光、自強以上）、2＝不搭高鐵、4＝不搭國道客運，要排除幾種就相加，0＝不排除'
+                                                                : '要是 0～3：0＝不排除，1＝不搭臺鐵對號快車（莒光、自強以上），2＝不搭高鐵，3＝兩者都不搭']);
     }
     return (int) $v;
 }

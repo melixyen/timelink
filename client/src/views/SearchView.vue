@@ -10,7 +10,7 @@
  *   mid 1024–1599：左邊查詢表單（黏住）＋中間單欄卡片；右上兩個直立頁籤滑出路由圖表／路徑面板（查出結果時預設打開）
  *   wide ≥1600：左邊查詢表單＋中間單欄卡片＋右邊常駐的路由圖表
  *   桌機的藍框跟著捲動走：捲到哪一張，圖表就框哪一欄並橫向置中；點一欄平滑捲到那張卡片
- * 網址：查詢條件同第二版（m a b w time by startTime endTime r noe noh；首頁列首班、末班時是 day，不寫 time、by）；card、train 是畫面狀態，不觸發重新查詢
+ * 網址：查詢條件同第二版（m a b w time by startTime endTime r noe noh，首頁多 noc；首頁列首班、末班時是 day，不寫 time、by）；card、train 是畫面狀態，不觸發重新查詢
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
@@ -36,6 +36,7 @@ import { usePublicStationStore } from '@/stores/publicStation'
 import { usePublicLineStore } from '@/stores/publicLine'
 import { journeyKeys, weekNames } from '@/stores/search'
 import { busLegColor, isBusLeg } from '@/utils/busLeg'
+import { extraOn, extraQuery, readExtra } from '@/utils/extra'
 import { serviceDays, textOn } from '@/utils/format'
 import { shiftFromDay } from '@/utils/serviceDay'
 import { useLayout, useReducedMotion } from '@/utils/media'
@@ -86,9 +87,8 @@ function formQuery() {
     startTime: traveler ? undefined : form.start,
     endTime: traveler ? undefined : form.end,
     r: !traveler && search.pickedRoutes.length ? search.pickedRoutes.join(',') : undefined,
-    // 不搭的列車（extra 位元）：noe＝不搭對號列車、noh＝不搭高鐵，有勾才寫 =1，沒勾省略
-    noe: form.extra & 1 ? '1' : undefined,
-    noh: form.extra & 2 ? '1' : undefined,
+    // 不搭的車（extra 位元）：noe＝不搭對號列車、noh＝不搭高鐵、noc＝不搭國道客運（只有旅程），有勾才寫 =1，沒勾省略
+    ...extraQuery(form.extra, page.path === '/'),
     ...page.query(form),
   }
 }
@@ -303,7 +303,7 @@ const baseNote = computed(() => {
 
 /** 視窗上方的條件摘要：讓使用者知道重新查詢會沿用哪些條件 */
 const pickerCond = computed(() => {
-  const extras = [form.extra & 1 && t('search.extra.noExpress'), form.extra & 2 && t('search.extra.noHighSpeed')]
+  const extras = extraOn(form.extra, page.uses?.(form)).map((x) => t(x.key))
   return t('picker.cond', {
     from: page.endName(form, 'from'),
     to: page.endName(form, 'to'),
@@ -311,7 +311,7 @@ const pickerCond = computed(() => {
     start: form.start,
     end: form.end,
     by: form.by === 'dep' ? t('search.result.byDep') : t('search.result.byArr'),
-    extra: extras.filter(Boolean).join('、') || t('picker.noExtra'),
+    extra: extras.join('、') || t('picker.noExtra'),
   })
 })
 
@@ -537,8 +537,8 @@ async function applyQuery() {
   const start = q.startTime ? String(q.startTime) : ''
   const end = q.endTime ? String(q.endTime) : ''
   const routes = mode === 'research' && q.r ? String(q.r).split(',').filter(Boolean) : []
-  // 不搭的列車：noe=1 不搭對號列車、noh=1 不搭高鐵；網址沒帶就是都搭（不沿用表單上次的勾選，同一個網址查出同樣結果）
-  const extra = (q.noe === '1' ? 1 : 0) | (q.noh === '1' ? 2 : 0)
+  // 不搭的車：noe=1 不搭對號列車、noh=1 不搭高鐵、noc=1 不搭國道客運；網址沒帶就是都搭（不沿用表單上次的勾選，同一個網址查出同樣結果）
+  const extra = readExtra(q, page.path === '/')
 
   // 條件有變才重設表單；條件相同時沿用既有結果，不重複查詢
   const same =

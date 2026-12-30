@@ -6,6 +6,7 @@
  *   use      rail｜bus：只用其中一種交通工具時才寫
  *   rad、mt  站牌範圍（公尺）、最多轉乘，不是預設值時才寫
  *   tk       切換到國道客運幹線時才寫：coach（每一條都看）或那一條的 RouteUID
+ *   noc      1：不搭國道客運（這時沒有 tk）
  *   day      first｜last：列 w 那個營運日（04:00 起算）的首班、末班，不寫 time、by。表單上沒有選的地方，由 AI 助理打開
  */
 import TripMapPicker from '@/components/trip/TripMapPicker.vue'
@@ -50,7 +51,7 @@ export const tripPage = {
     }
     const r = Number(str(q.rad))
     const use = parseUse(str(q.use))
-    return { ...out, day: str(q.m) === 'research' ? '' : parseDay(str(q.day)), use: useText(use), trunk: use.bus ? parseTrunk(str(q.tk)) : '', r: r >= 1 && r <= 1000 ? Math.round(r) : OD_RADIUS_DEFAULT, max: /^\d$/.test(str(q.mt)) ? str(q.mt) : '' }
+    return { ...out, day: str(q.m) === 'research' ? '' : parseDay(str(q.day)), use: useText(use), trunk: use.bus && q.noc !== '1' ? parseTrunk(str(q.tk)) : '', r: r >= 1 && r <= 1000 ? Math.round(r) : OD_RADIUS_DEFAULT, max: /^\d$/.test(str(q.mt)) ? str(q.mt) : '' }
   },
   saveItem: (f) => ({ from: f.from || '', to: f.to || '', fromText: isRailEnd(f.from) ? '' : f.fromText || '', toText: isRailEnd(f.to) ? '' : f.toText || '' }),
   endName,

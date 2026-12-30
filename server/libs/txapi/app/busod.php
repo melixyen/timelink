@@ -424,17 +424,18 @@ function appBusOdLegs(array $E, $from, $until = null, $route = null)
     return $legs;
 }
 
-/** 端點附近的公車不轉車開得到（$from＝true）或開得過來（false）的站牌座標：[[緯度, 經度], …] */
-function appBusOdReach(array $E, $from)
+/** 端點附近的公車不轉車開得到（$from＝true）或開得過來（false）的站牌座標：[[緯度, 經度], …]。$noCoach：不搭國道客運 */
+function appBusOdReach(array $E, $from, $noCoach = false)
 {
     list($a, $b, $no) = $from ? ['a', 'b', [-1, 1]] : ['b', 'a', [1, -1]];
     list($la, $lb) = [appBusLimitSql($a), appBusLimitSql($b)];
+    $skip = $noCoach ? " AND NOT EXISTS (SELECT 1 FROM subroute s JOIN route r ON r.route_uid = s.route_uid WHERE s.subroute_uid = $a.subroute_uid AND r.route_type = " . APP_BUS_TYPE_FREEWAY . ')' : '';
     return array_map(function ($r) {
         return [$r['lat'] / 1e5, $r['lon'] / 1e5];
     }, appBusDb()->allIn("SELECT DISTINCT t.lat, t.lon
         FROM seq a JOIN seq b ON b.subroute_uid = a.subroute_uid AND b.direction = a.direction AND b.variant = a.variant AND b.seq > a.seq
         JOIN stop t ON t.stop_uid = $b.stop_uid
-        WHERE $a.stop_uid IN ({in}) AND t.lat IS NOT NULL AND $la <> $no[0] AND $lb <> $no[1]", array_keys($E['stops'])));
+        WHERE $a.stop_uid IN ({in}) AND t.lat IS NOT NULL AND $la <> $no[0] AND $lb <> $no[1]$skip", array_keys($E['stops'])));
 }
 
 /** 子路線 → 路線列（含子路線名稱）：sub|dir|var => 列 */
@@ -507,10 +508,10 @@ function appBusOdService(array $subDirs)
 /**
  * 主計算（也給回歸測試用）：$O、$D 是 appBusOdEndpoint 的結果；$until：算到這個時刻還沒好就丟 AppTimeout（appTick）；
  * $subs：直達的每一條子路線各列一筆，不只列估計時間最短的（要對班次時用：最短的那條可能一天只有幾班）；
- * $route：只要這條路線（RouteUID）的直達，不找轉乘（已經知道搭哪一條時用，快很多）
+ * $route：只要這條路線（RouteUID）的直達，不找轉乘（已經知道搭哪一條時用，快很多）；$noCoach：不搭國道客運
  * 回 ['Origin', 'Destination', 'Journeys', 'Total', 'Straight', 'SuggestRail', 'Notes', 'Stats']
  */
-function appBusOdPlan(array $O, array $D, $limit, $until = null, $subs = false, $route = null)
+function appBusOdPlan(array $O, array $D, $limit, $until = null, $subs = false, $route = null, $noCoach = false)
 {
     $t0 = microtime(true);
     $legsF = $O['stops'] ? appBusOdLegs($O, true, $until, $route) : [];
@@ -523,6 +524,10 @@ function appBusOdPlan(array $O, array $D, $limit, $until = null, $subs = false, 
     $routeOf = function ($L) use ($info) {
         return $info[$L['sub'] . '|' . $L['dir'] . '|' . $L['var']] ?? null;
     };
+    if ($noCoach) {
+        $city = function ($L) use ($routeOf) { return (int) ($routeOf($L)['route_type'] ?? 0) !== APP_BUS_TYPE_FREEWAY; };
+        list($legsF, $legsT) = [array_filter($legsF, $city), array_filter($legsT, $city)];
+    }
     $walkMin = function ($m) {
         return $m / APP_BUS_OD_WALK_MPM;
     };

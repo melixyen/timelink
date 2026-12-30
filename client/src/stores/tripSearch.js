@@ -20,6 +20,7 @@ import { usePublicStationStore } from '@/stores/publicStation'
 import { hasTransport } from '@/stores/transports'
 import { setupSearch } from '@/stores/search'
 import { OD_RADIUS_DEFAULT, odCodes } from '@/utils/busOd'
+import { extraFor, NO_COACH } from '@/utils/extra'
 import { COACH, isRailEnd, parseEnd, parseUse, tripCodes, trunkAfter, useText } from '@/utils/tripEnd'
 
 /** 這次打開網頁後按「目前位置」得到的座標代碼：只有它寫「目前位置」，重新打開、最近查詢裡的已經不是了 */
@@ -43,8 +44,8 @@ export function usesOf(form) {
 }
 
 const railOnly = (form) => !form.day && !usesOf(form).bus && isRailEnd(form.from) && isRailEnd(form.to) && form.max === ''
-/** 切換到國道客運幹線了沒有；沒選公車時沒有這回事 */
-const trunkOf = (form) => (usesOf(form).bus && form.trunk) || ''
+/** 切換到國道客運幹線了沒有；沒選公車、不搭國道客運時沒有這回事 */
+const trunkOf = (form) => (usesOf(form).bus && !(form.extra & NO_COACH) && form.trunk) || ''
 
 /** 記著幾次助理查到的結果 */
 const KEEP = 8
@@ -55,8 +56,9 @@ export const useTripSearchStore = defineStore('tripSearch', () => {
   const kept = new Map()
   /** 送出查詢。options 給 waitTurn（助理按停止時不再等） */
   async function fetchTrips(params, form, options) {
-    if (railOnly(form)) return api.journeys(params)
-    const res = await waitTurn(() => api.trips({ ...params, extra: usesOf(form).rail ? params.extra : 0 }), options)
+    const query = { ...params, extra: extraFor(params.extra, usesOf(form)) }
+    if (railOnly(form)) return api.journeys(query)
+    const res = await waitTurn(() => api.trips(query), options)
     for (const e of [res?.data?.From, res?.data?.To]) if (e?.City) useBusStore().noteCity(e.StationUID, e.City)
     return res
   }
@@ -84,7 +86,7 @@ export const useTripSearchStore = defineStore('tripSearch', () => {
     /** 兩端都是車站時有完整的鐵路路由清單；含公車的路由沒有清單，補上查出來的（listResults） */
     async routes(form) {
       const rail = usesOf(form).rail && isRailEnd(form.from) && isRailEnd(form.to)
-      return rail ? (await api.routes({ from: form.from, to: form.to, extra: form.extra, limit: config.routeListLimit })).data?.routes || [] : []
+      return rail ? (await api.routes({ from: form.from, to: form.to, extra: extraFor(form.extra, { rail: true }), limit: config.routeListLimit })).data?.routes || [] : []
     },
     listResults: true,
     noEnd: 'trip.error.noEnd',
@@ -100,7 +102,7 @@ export const useTripSearchStore = defineStore('tripSearch', () => {
     kept.set(key, res)
     while (kept.size > KEEP) kept.delete(kept.keys().next().value)
   }
-  /** 用表單上的條件再查之前：換了起訖、沒選公車了，原來切換到的國道客運幹線不一定適用 */
+  /** 用表單上的條件再查之前：換了起訖、沒選公車或不搭國道客運了，原來切換到的國道客運幹線不一定適用 */
   function settleTrunk() {
     store.form.trunk = trunkAfter(trunkOf(store.form), store.asked.value, store.form)
   }
@@ -108,6 +110,7 @@ export const useTripSearchStore = defineStore('tripSearch', () => {
   function setTrunk(value) {
     const { form, asked } = store
     form.trunk = value && trunkAfter(value, asked.value, form) !== value ? COACH : value
+    if (value) form.extra &= ~NO_COACH
   }
   function reset() {
     store.reset()

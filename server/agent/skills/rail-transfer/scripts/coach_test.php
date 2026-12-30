@@ -297,6 +297,17 @@ foreach ($pairs as list($a, $b, $what)) {
         }
     }
 }
+// 不搭國道客運：一段都沒有，也沒有幹線可以切；市區公車、一般公路客運不受影響
+$kind = $db->all('SELECT s.subroute_uid AS sub, r.route_type AS type, r.scope FROM subroute s JOIN route r ON r.route_uid = s.route_uid');
+$type = array_column($kind, 'type', 'sub');
+$no = appTripNetCoaches($net);
+$wrong = array_filter(array_keys($net->keys), function ($pt) use ($net, $no, $type) { return isset($no[$pt]) !== ((int) $type[strstr($net->keys[$pt], '|', true)] === APP_BUS_TYPE_FREEWAY); });
+ok('不搭國道客運：只有標成國道客運的路線算', $no && !$wrong, array_slice($wrong, 0, 5));
+ok('市區公車沒有標成國道客運的', !array_filter($kind, function ($r) { return $r['scope'] !== 'THB' && (int) $r['type'] === APP_BUS_TYPE_FREEWAY; }));
+foreach (array_slice($pairs, 0, 8) as $i => list($a, $b, $name)) {
+    $r = $find($a, $b, ['no_coach' => true] + ($i % 4 === 3 ? ['rail' => false] : []));
+    ok("{$name} 不搭國道客運：一段都沒有", !array_filter($r['journeys'], 'appTripsHasCoach') && empty($r['Trunks']), array_column($r['journeys'], 'route'));
+}
 // 沒查成不能說成沒有車：一個方案都沒有時丟出來（回 503），已經有方案就照列、記下來（Incomplete 有 bus）
 if ($pairs) {
     list($a, $b) = end($pairs);

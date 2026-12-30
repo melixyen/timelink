@@ -4,7 +4,7 @@
  *
  * expect（只比對有寫的；有好幾種都算對時寫成陣列，符合其中一種就好）：
  *   path、query   最後的 hash 路由；query 的值可以是字串、陣列（其中一個）、RegExp、null（不能有）
- *   trip          聊天室列出小卡（不換頁），值是小卡打開的旅程網址裡的參數（a、b、ta、tb、w、time、by、noh、noe、use、mt、tk）；{} 只要求有小卡
+ *   trip          聊天室列出小卡（不換頁），值是小卡打開的旅程網址裡的參數（a、b、ta、tb、w、time、by、noh、noe、noc、use、mt、tk）；{} 只要求有小卡
  *   near          起點、終點找到的是哪裡：{ from: [緯度, 經度], to }，相差 3 公里內（同名的地方有沒有選對）
  *   form          只填表單時的表單值
  *   sort          切到哪個快速排序；locale、pref、choices（至少幾個選項）、error（錯誤代碼）
@@ -298,6 +298,8 @@ export const QUESTIONS = [
   { id: 't19', q: '改成只搭公車', ctx: TRIP, expect: { path: HOME, query: { a: TPE, b: TXG, w: TOMORROW, time: '09:00', use: 'bus' } } },
   { id: 't21', q: '明天早上九點台北到台中，我想搭國道客運', expect: { plan: { only: 'coach', time: '09:00' }, trip: { w: TOMORROW, time: '09:00', tk: 'coach' }, cards: { bus: 3 } } },
   { id: 't22', q: '改搭統聯好了', ctx: TRIP, expect: { path: HOME, query: { a: TPE, b: TXG, w: TOMORROW, time: '09:00', tk: 'coach', use: null }, reply: /各家|所有|每一?[家條]|不能|沒辦法|無法/ } },
+  { id: 't23', q: '明天早上九點台北到台中，不要坐國道客運', expect: { trip: { a: AT_TPE, b: AT_TXG, w: TOMORROW, time: '09:00', noc: '1', tk: null, use: null } } },
+  { id: 't24', q: '不要搭客運，市區公車可以', ctx: TRIP, expect: { path: HOME, query: { a: TPE, b: TXG, w: TOMORROW, time: '09:00', noc: '1', use: null } } },
   { id: 't20', q: '那有公車可以到嗎？', ctx: LAST, expect: { busOnly: true, trip: { a: TPE, b: TXG, w: TOMORROW, time: '09:00' } } },
   { id: 't12', q: '幫我把表單填好，明天早上九點台北到佛光山，先不要查', expect: { path: HOME, query: { a: null }, form: { from: TPE, toText: /佛光山/, time: '09:00' }, cards: { rail: 0, bus: 0 } } },
   // 同名的地方：看另一端、說的車種、哪裡比較有名

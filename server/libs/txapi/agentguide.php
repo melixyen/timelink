@@ -212,6 +212,7 @@ GET {$b}/app_train/stops?train=TRA-109&date={$tomorrow}     （train 用上一�
 | 「台北車站到日月潭怎麼去」（有一端不是車站） | `app_trip/trips?from=TRA-1000&to_text=日月潭&to_scope=NAN&date=…&search_time=09:00` |
 | 「坐公車去」「只搭客運」 | 加 `use=bus`；「不要公車、客運」且兩端都是車站時用 `journeys` |
 | 「我想搭國道客運」（跨好幾個縣市，例如台北到台中、高雄） | 加 `trunk=coach`：只列國道客運當長途那一段的走法，每條路線一種，兩頭自動接捷運、火車、公車 |
+| 「不要搭國道客運」 | `app_trip/trips` 加 `extra=4`（可以和 1、2 相加，例如高鐵、國道客運都不搭是 `extra=6`）；市區公車、一般公路客運照列 |
 | 「改搭 1610」（指定哪一條客運） | `trunk=coach&trunk_route=<RouteUID>`，RouteUID 從上一個回應的 `data.Trunks` 挑，不在裡面的先用 `public_bus_route/search` 找 |
 | 「去九份的末班車」「首班車」（兩端都是車站、只問火車捷運時用 `journeys`） | `app_trip/trips?from=TRA-1000&to_text=九份&to_scope=NWT&date=…&last=1`（首班 `first=1`），見下面「首班、末班」 |
 | 「307 開到哪裡、停哪些站」 | `public_bus_route/search?q=307&scope=TPE` → `public_bus_route/detail?route=<RouteUID>` |
@@ -238,7 +239,7 @@ GET {$b}/app_train/stops?train=TRA-109&date={$tomorrow}     （train 用上一�
 - 公車的時刻照班表或班距推估（`DepartureSource`、`ArrivalSource` 是 `estimate`）：說「約幾點」。`Uncertain` 有 `bus` 的更不準，那條公車沒有班次資料，用多等 {$busWait} 分鐘估計
 - `Fare.Total` 是 null＝有一段查不到票價，**說「票價不明」，不要當成免費**，也不要自己補數字；查得到的各段在 `Fare.Segments`。客運有好幾種票時用最低的全票
 - `Trunk.Mode` 是 `coach` 的方案，長途那一段是國道客運；`data.Trunks` 是這一趟可以選的國道客運（`RouteUID`、`RouteName`、上下車站、`EstMinutes` 整趟大約幾分鐘，不含等車）。
-  沒給 `trunk` 時也會多列一種有好處的客運（比較便宜、比較早到，或那時候沒有火車）；`trunk=none` 不列
+  沒給 `trunk` 時也會多列一種有好處的客運（比較便宜、比較早到，或那時候沒有火車）；`trunk=none` 不列當長途那一段的，完全不搭國道客運用 `extra=4`
 - 步行段的 `Far` 是 true：太遠走不到、又沒有公車接，分鐘數是開車的估計，請使用者搭計程車
 - 0 筆時看 `Reason`：`placeNotFound` 找不到地點（`Missing` 是哪一端）、`nearDest` 起訖太近、`noPlan` 到不了。`Incomplete` 不是空的，代表有資料沒查成，不要說「沒有車」
 
