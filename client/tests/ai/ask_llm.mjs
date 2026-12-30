@@ -88,7 +88,7 @@ const matches = (want, got) => {
 
 /** 旅程的表單值 → 查詢參數，和 stores/tripSearch.js 的 look 送出去的一樣 */
 function tripParams(v, scope) {
-  const q = { use: v.use || 'rail,bus', week: v.week, search_time: v.time, by: v.by, extra: v.use === 'bus' ? 0 : v.extra, limit: 10 }
+  const q = { use: v.use || 'rail,bus', week: v.week, ...(v.day ? { [v.day]: 1 } : { search_time: v.time, by: v.by }), extra: v.use === 'bus' ? 0 : v.extra, limit: 10 }
   for (const k of ['from', 'to']) {
     if (v[k]) q[k] = v[k]
     if (!isRailEnd(v[k]) && v[`${k}Text`]) q[`${k}_text`] = v[`${k}Text`]
@@ -107,7 +107,7 @@ function envOf(ctx = {}, trips = { n: 0 }) {
   const home = ctx.page === 'home'
   const form = { mode: 'traveler', from: 'TRA-1000', to: 'TRA-0960', week: slot.week, time: slot.time, start: '07:00', end: '09:00', by: 'dep', sort: 'arrival', extra: 0 }
   // 首頁的旅程才有的欄位（stores/tripSearch.js）
-  if (home) Object.assign(form, { fromText: '', toText: '', use: '', r: OD_RADIUS_DEFAULT, max: '', trunk: '' })
+  if (home) Object.assign(form, { fromText: '', toText: '', use: '', r: OD_RADIUS_DEFAULT, max: '', trunk: '', day: '' })
   for (const [k, v] of Object.entries(ctx.form || {})) form[k] = code(v)
   return {
     now, form, home, searched: !!ctx.searched, fromChosen: !!ctx.form?.from, hasBus: true, maxRange: 180,

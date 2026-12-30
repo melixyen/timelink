@@ -3,6 +3,7 @@
  * 站名、頁名一律給中文（指令表的站名也是中文），和介面語言無關。
  */
 import { formatPosition, nameOf, SYSTEMS } from '@/ai/resolve'
+import { serviceNow } from '@/utils/serviceDay'
 import { parseEnd } from '@/utils/tripEnd'
 
 /** 頁面的名稱，和畫面上導航的字相同；參考文件（prompt/site.md、commands.md）寫的也是這些 */
@@ -48,10 +49,10 @@ export function buildState({ page, lang, browserLang, form, searched, chosen, jo
     Object.assign(s, {
       rail_from: ((searched || chosen.from) && endZh(form, 'from', stationZh)) || undefined,
       rail_to: ((searched || chosen.to) && endZh(form, 'to', stationZh)) || undefined,
-      rail_date: dateOf(form.week, now),
-      rail_time: research ? form.start : form.time,
+      rail_date: dateOf(form.week, form.day ? serviceNow(now) : now),
+      rail_time: { first: '首班車', last: '末班車' }[form.day] || (research ? form.start : form.time),
       rail_end: research ? form.end : undefined,
-      rail_by: form.by === 'arr' ? '以抵達時刻為準' : undefined,
+      rail_by: form.by === 'arr' && !form.day ? '以抵達時刻為準' : undefined,
       rail_mode: research ? '研究模式' : undefined,
       rail_no_express: form.extra & 1 ? '是' : undefined,
       rail_no_hsr: form.extra & 2 ? '是' : undefined,

@@ -74,7 +74,6 @@ const lineLabel = (code) => lookup.value.buses.get(code) || lineStore.lineMap.ge
 const lineName = (code) => (lineStore.lineMap.has(code) ? lineStore.lineName(code) : '')
 
 
-const latestFirst = computed(() => !!search.meta?.search_time && search.meta?.by === 'arr')
 
 const diagram = ref(null)
 defineExpose({ centerActive: (smooth) => diagram.value?.centerActive(smooth) })
@@ -115,7 +114,7 @@ defineExpose({ centerActive: (smooth) => diagram.value?.centerActive(smooth) })
           :journeys="search.visibleJourneys"
           :day-base="dayBase"
           :active="active"
-          :latest-first="latestFirst"
+          :latest-first="search.latestFirst"
           @select="emit('select', $event)"
         />
       </div>

@@ -996,6 +996,10 @@
 .v3-dseg.is-arr::before {
   transform: translateX(100%);
 }
+/* 列首班、末班時兩邊都沒選 */
+.v3-dseg.is-none::before {
+  opacity: 0;
+}
 .v3-dseg button {
   position: relative;
   appearance: none;

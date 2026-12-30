@@ -10,7 +10,7 @@
  *   mid 1024–1599：左邊查詢表單（黏住）＋中間單欄卡片；右上兩個直立頁籤滑出路由圖表／路徑面板（查出結果時預設打開）
  *   wide ≥1600：左邊查詢表單＋中間單欄卡片＋右邊常駐的路由圖表
  *   桌機的藍框跟著捲動走：捲到哪一張，圖表就框哪一欄並橫向置中；點一欄平滑捲到那張卡片
- * 網址：查詢條件同第二版（m a b w time by startTime endTime r noe noh）；card、train 是畫面狀態，不觸發重新查詢
+ * 網址：查詢條件同第二版（m a b w time by startTime endTime r noe noh；首頁列首班、末班時是 day，不寫 time、by）；card、train 是畫面狀態，不觸發重新查詢
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
@@ -37,6 +37,7 @@ import { usePublicLineStore } from '@/stores/publicLine'
 import { journeyKeys, weekNames } from '@/stores/search'
 import { busLegColor, isBusLeg } from '@/utils/busLeg'
 import { serviceDays, textOn } from '@/utils/format'
+import { shiftFromDay } from '@/utils/serviceDay'
 import { useLayout, useReducedMotion } from '@/utils/media'
 import { useSearchText } from '@/composables/useSearchText'
 import { popupOnTop } from '@/composables/useBackClose'
@@ -79,8 +80,9 @@ function formQuery() {
     a: form.from || undefined,
     b: form.to || undefined,
     w: String(form.week),
-    time: traveler ? form.time : undefined,
-    by: form.by !== 'dep' ? form.by : undefined,
+    time: traveler && !form.day ? form.time : undefined,
+    by: form.by !== 'dep' && !form.day ? form.by : undefined,
+    day: form.day || undefined,
     startTime: traveler ? undefined : form.start,
     endTime: traveler ? undefined : form.end,
     r: !traveler && search.pickedRoutes.length ? search.pickedRoutes.join(',') : undefined,
@@ -257,8 +259,19 @@ function shiftHM(hm, delta) {
   const pad = (n) => String(n).padStart(2, '0')
   return { hm: `${pad(Math.floor(v / 60))}:${pad(v % 60)}`, days: Math.floor(raw / 1440) }
 }
+/** 列首班、末班時換時間：首班只能往後、末班只能往前，從列出來的那一班算起，回到照時刻查 */
+const shiftOnly = computed(() => (!isTraveler.value ? '' : { first: 'after', last: 'before' }[form.day] || ''))
+/** 還沒列出方案時沒有起算的時刻 */
+const shiftBlocked = computed(() => blocked.value || (!!shiftOnly.value && !(search.day === form.day && search.journeys.length)))
 function shiftTime(delta) {
   if (search.loading) return
+  if (shiftOnly.value) {
+    const next = shiftFromDay(form, search.journeys[0], delta)
+    if (!next) return
+    Object.assign(form, next, { day: '' })
+    doSearch()
+    return
+  }
   let days
   if (isTraveler.value) {
     ;({ hm: form.time, days } = shiftHM(form.time, delta))
@@ -277,6 +290,8 @@ function shiftTime(delta) {
  */
 const baseNote = computed(() => {
   const m = search.meta
+  // 首班、末班只找得到沒有班次資料的公車：時刻是假設的
+  if (m?.no_schedule) return t(`trip.day.assumed.${search.day}`)
   if (!m?.base || !m.base_time) return ''
   const other = m.base_week !== undefined && m.base_week !== null && Number(m.base_week) !== Number(m.week ?? form.week)
   return t(m.base === 'last' ? 'search.result.baseLast' : 'search.result.baseFirst', {
@@ -303,7 +318,6 @@ const pickerCond = computed(() => {
 
 /** 查詢結果的時刻所在營運日比查詢那一天差幾天（各時刻再依 *Minute 判斷是否跨到前一天、隔天） */
 const dayBase = computed(() => serviceDays(search.meta))
-const latestFirst = computed(() => !!search.meta?.search_time && search.meta?.by === 'arr')
 const resultRoutes = computed(() => search.routeGroups.map((g) => g.key))
 /** 列車時刻表要帶的星期：方案所屬營運日 */
 function weekOf(journey) {
@@ -534,7 +548,7 @@ async function applyQuery() {
     Object.keys(ends).every((k) => form[k] === ends[k]) &&
     form.week === week &&
     form.by === by &&
-    (mode === 'traveler' ? form.time === time : form.start === start && form.end === end) &&
+    (mode === 'traveler' ? form.day || form.time === time : form.start === start && form.end === end) &&
     search.pickedRoutes.join(',') === routes.join(',')
   // 網址沒帶起訖站（改回 #/、點 logo、點選單的「軌道運輸」）：回到搜尋首頁，清掉結果，表單上填好的條件留著
   if (!ends) {
@@ -614,12 +628,12 @@ const byKey = computed(() => (search.meta?.by === 'arr' ? 'arr' : 'dep'))
             @pick="pickerOpen = true"
           >
             <template #below-tabs>
-              <TimeShift :disabled="blocked" @shift="shiftTime" />
+              <TimeShift :disabled="shiftBlocked" :only="shiftOnly" @shift="shiftTime" />
               <component :is="page.resultSwitch" v-if="page.resultSwitch" :disabled="blocked" @change="doSearch(false, true)" />
             </template>
           </ResultViews>
           <template v-else-if="search.searched && !search.loading">
-            <TimeShift :disabled="blocked" @shift="shiftTime" />
+            <TimeShift :disabled="shiftBlocked" :only="shiftOnly" @shift="shiftTime" />
             <component :is="page.resultSwitch" v-if="page.resultSwitch" :disabled="blocked" @change="doSearch(false, true)" />
           </template>
           <train-spinner v-if="search.loading" block :text="t('search.loading')" />
@@ -644,7 +658,7 @@ const byKey = computed(() => (search.meta?.by === 'arr' ? 'arr' : 'dep'))
           :journeys="search.visibleJourneys"
           :index="cardParam"
           :day-base="dayBase"
-          :latest-first="latestFirst"
+          :latest-first="search.latestFirst"
           :subtitle="deckSubtitle"
           @update:index="setDeckIndex"
           @close="closeDeck"
@@ -678,7 +692,7 @@ const byKey = computed(() => (search.meta?.by === 'arr' ? 'arr' : 'dep'))
               <span v-if="!search.loading" class="v3-desk__count">{{ t('search.result.count', { count: resultCount }) }}</span>
               <p class="v3-desk__cond">{{ condLine }}</p>
             </div>
-            <TimeShift class="v3-desk__shift" :disabled="blocked" @shift="shiftTime" />
+            <TimeShift class="v3-desk__shift" :disabled="shiftBlocked" :only="shiftOnly" @shift="shiftTime" />
           </div>
           <p v-if="baseNote" class="v3-note is-warn">{{ baseNote }}</p>
           <div v-if="!isTraveler && search.pickedRoutes.length" class="v3-picked">
@@ -710,7 +724,7 @@ const byKey = computed(() => (search.meta?.by === 'arr' ? 'arr' : 'dep'))
               :index="i"
               :selected="i === current"
               :day-base="dayBase"
-              :latest-first="latestFirst"
+              :latest-first="search.latestFirst"
               @open-stops="openStops({ leg: $event, journey })"
             />
             </TransitionGroup>

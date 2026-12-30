@@ -5,7 +5,7 @@
  * env：
  *   now            現在時刻（Date）
  *   text           用戶的原句
- *   form           畫面上那個查詢的表單（stores/search.js 的 form；首頁的旅程多了 fromText、toText、use、r、max、trunk）
+ *   form           畫面上那個查詢的表單（stores/search.js 的 form；首頁的旅程多了 fromText、toText、use、r、max、trunk，day 有值時列首班、末班）
  *   home           那個查詢是首頁的旅程（接著改條件就留在首頁），否則是軌道運輸
  *   searched       那個查詢有沒有結果
  *   planned        剛列出小卡的那次 trip_plan 的條件（plan 的 asked），之後沒有再在網頁上查別的；沒有就是 null
@@ -28,6 +28,7 @@
  *   ask      { key: 'locate', step }：要用戶按「取得所在位置」，step 是拿到位置後要做的指令；{ key: 'whichRoute', name }：問是哪一條
  *   options  給用戶點的回答（文字），點了就當成他說的話送出
  *   note     要告訴用戶的說明 { key: 'guess', place, station }：找不到那個地標，用的是 LLM 說的車站
+ *   assumed  first｜last：首班、末班只找得到沒有班次資料的公車，時刻是假設的，要說明
  *   cards    方案卡片：查到的 journeys 挑幾個（open 是首頁旅程的網址，打開就是同一個查詢、同一個方案），near 是離用戶最近的站；partial：這次有些資料沒查到，方案可能不完整；
  *            asked 是這次查的條件，下一句「改成下午三點」接著改（env.planned）
  *   found    已經查好的 { values（表單值）, res（回應）, here（用戶的位置） }：旅程打開同一個查詢時不必再查一次
@@ -39,15 +40,15 @@ import { dateOf, endZh } from '@/ai/state'
 import { areaScope, cityScopes, distance, findStation, isAmbiguous, nameOf, nearestStation, norm, positionInText, routeNameVariants, saidIn, sameName, stopNameVariants, systemInText } from '@/ai/resolve'
 import { OD_RADIUS_DEFAULT } from '@/utils/busOd'
 import { nextSlot } from '@/utils/nextSlot'
+import { leaveDay, parseDay, SERVICE_DAY_HOUR, serviceNow } from '@/utils/serviceDay'
 import { COACH, endQuery, geoCode, isRailEnd, trunkAfter } from '@/utils/tripEnd'
 
 const MAX_CHOICES = 6
 /** 最多幾張方案卡片；其他的在旅程頁都看得到 */
 const MAX_CARDS = 6
-/** 首班車：營運日從 04:00 起；末班車：隔天 03:55 以前抵達的最後一班（後端會往前找到末班車） */
+/** 軌道運輸那一頁沒有首班、末班：首班車用營運日的頭 04:00 起，末班車用隔天 03:55 以前抵達的最後一班（後端會往前找到末班車） */
 const FIRST_TIME = '04:00'
 const LAST_TIME = '03:55'
-const SERVICE_DAY_HOUR = 4
 const QUICK = { default: '', fastest: 'Fastest', shortest: 'ShortestTime', transfers: 'FewestTransfers', cheapest: 'Cheapest' }
 const SORT = { fastest: 'arrival', shortest: 'duration', transfers: 'transfers', cheapest: 'fare' }
 
@@ -130,13 +131,15 @@ function isNew(from, to, { form, searched }) {
   return !!(from && to) && !(samePair && searched)
 }
 
-/** 指令參數（時刻、日期、排除條件）＋目前表單 → 新的表單值 */
+/** 指令參數（時刻、日期、排除條件）＋目前表單 → 新的表單值。首班、末班是 day（首頁的查法），week 是那個營運日；要開軌道運輸時再用 clockOf 換成時刻 */
 export function railValues(p, from, to, env) {
   const cur = env.form
   const fresh = isNew(from, to, env)
   const slot = nextSlot(env.now)
   const today = env.now.getDay()
 
+  // 原來列的是首班、末班，只改別的條件時照舊；說了時刻、出發或抵達、一段時間就不是了
+  const kept = !fresh && !p.time && !p.by && p.mode !== 'research' ? cur.day || '' : ''
   const v = {
     // 首頁才有的欄位（HOME_ONLY）
     ...(env.home && !fresh && { fromText: from ? '' : cur.fromText, toText: to ? '' : cur.toText, use: cur.use, r: cur.r, max: cur.max, trunk: cur.trunk || '' }),
@@ -150,7 +153,9 @@ export function railValues(p, from, to, env) {
     start: cur.start,
     end: cur.end,
     sort: cur.sort,
+    day: kept,
   }
+  if (!fresh && cur.day && !kept && !p.date) leaveDay(Object.assign(v, { day: cur.day }), env.now)
   if (p.no_express !== undefined) v.extra = p.no_express ? v.extra | 1 : v.extra & ~1
   if (p.no_hsr !== undefined) v.extra = p.no_hsr ? v.extra | 2 : v.extra & ~2
 
@@ -160,19 +165,13 @@ export function railValues(p, from, to, env) {
   if (time === 'now') {
     time = slot.time
     v.week = slot.week
-  } else if (time === 'first') {
+  } else if (parseDay(time)) {
     // 沒說哪一天、今天的首班車已經開走：指的是明天的
-    if (!p.date && fresh && env.now.getHours() >= SERVICE_DAY_HOUR + 2) v.week = (today + 1) % 7
-    time = FIRST_TIME
-    v.by = 'dep'
-    v.mode = 'traveler'
-  } else if (time === 'last') {
-    // 那一天的末班車＝隔天 03:55 前抵達的最後一班；半夜問「今天的末班車」時還在前一天的營運日
-    const midnight = !p.date && env.now.getHours() < SERVICE_DAY_HOUR
-    if (!midnight) v.week = (v.week + 1) % 7
-    time = LAST_TIME
-    v.by = 'arr'
-    v.mode = 'traveler'
+    if (time === 'first' && !p.date && fresh && env.now.getHours() >= SERVICE_DAY_HOUR + 2) v.week = (today + 1) % 7
+    // 半夜問「今天的末班車」時還在前一天的營運日
+    if (time === 'last' && !p.date && v.week === today) v.week = serviceNow(env.now).getDay()
+    Object.assign(v, { day: time, by: 'dep', mode: 'traveler' })
+    time = ''
   }
 
   if (v.mode === 'research') {
@@ -188,13 +187,22 @@ export function railValues(p, from, to, env) {
   return v
 }
 
+/** 首班、末班 → 軌道運輸那一頁的時刻 */
+const clockOf = (v) => {
+  if (!v.day) return v
+  return { ...v, day: '', ...(v.day === 'first' ? { time: FIRST_TIME, by: 'dep' } : { time: LAST_TIME, by: 'arr', week: (v.week + 1) % 7 }) }
+}
+/** 要開的那一頁的表單值 */
+const valuesFor = (path, v) => (path === '/' ? v : clockOf(v))
+
 /** 表單值 → 時刻檢索的網址（和 SearchView 的 formQuery 同一形狀，打開就會查詢） */
 export function railQuery(v) {
   const research = v.mode === 'research'
   const q = { a: v.from, b: v.to, w: String(v.week) }
   if (research) Object.assign(q, { m: 'research', startTime: v.start, endTime: v.end })
+  else if (v.day) q.day = v.day
   else q.time = v.time
-  if (v.by === 'arr') q.by = 'arr'
+  if (v.by === 'arr' && !v.day) q.by = 'arr'
   if (v.extra & 1) q.noe = '1'
   if (v.extra & 2) q.noh = '1'
   return q
@@ -230,7 +238,7 @@ const endOfForm = (form, side, as = side) => ({ [END[as].end]: { code: form[side
 
 /** 表單查過的條件 → 指令的參數：用戶只說要改的時沿用 */
 const termsOfForm = ({ form, now }) => ({
-  date: dateOf(form.week, now), time: form.time, by: form.by, no_hsr: !!(form.extra & 2), no_express: !!(form.extra & 1),
+  date: dateOf(form.week, form.day ? serviceNow(now) : now), time: form.day || form.time, by: form.by, no_hsr: !!(form.extra & 2), no_express: !!(form.extra & 1),
   // 旅程才有的：只選一種交通工具、站牌範圍、最多轉乘、國道客運幹線
   use: form.use || '', trunk: form.trunk || '', r: form.r, max_transfers: form.max ? Number(form.max) : undefined,
 })
@@ -335,7 +343,6 @@ async function asPlaces(p, env) {
 
 /** 搭乘工具、最多轉乘 → 旅程表單的欄位；沒說的不動 */
 const usesOf = (p) => ({ ...(p.only && { use: { bus: 'bus', coach: '', all: '' }[p.only] ?? 'rail', trunk: p.only === 'coach' ? COACH : '' }), ...(p.max_transfers !== undefined && { max: String(p.max_transfers) }) })
-const whenOf = (p) => (p.time === 'first' || p.time === 'last' ? p.time : '')
 
 /** 畫面上有查詢結果，接著改：直接改那一頁（旅程或軌道運輸）。p 只有要改的，沒說的沿用表單 */
 async function editPage(given, env) {
@@ -364,7 +371,7 @@ async function editPage(given, env) {
   if (v.trunk && !p.only) v.trunk = trunkAfter(v.trunk, env.form, v)
   const path = home ? '/' : '/search'
   if (v.from === v.to && (v.fromText || '') === (v.toText || '')) {
-    return { effects: [{ type: 'railForm', values: v }, { type: 'route', path, query: {} }], error: { key: 'sameStation', name: saidOf(p, 'to') || saidOf(p, 'from') } }
+    return { effects: [{ type: 'railForm', values: valuesFor(path, v) }, { type: 'route', path, query: {} }], error: { key: 'sameStation', name: saidOf(p, 'to') || saidOf(p, 'from') } }
   }
   return asks ? openPage(path, v, p) : filled(path, v, p)
 }
@@ -372,12 +379,12 @@ async function editPage(given, env) {
 /** 打開旅程或軌道運輸並查詢 */
 function openPage(path, v, p, more = {}) {
   const research = v.mode === 'research'
-  const effects = [{ type: 'route', path, query: path === '/' ? homeQuery(v) : railQuery(v) }]
+  const effects = [{ type: 'route', path, query: path === '/' ? homeQuery(v) : railQuery(clockOf(v)) }]
   if (p.prefer && research) effects.unshift({ type: 'railForm', values: { sort: v.sort } })
   else if (p.prefer) effects.push({ type: 'railSort', value: QUICK[p.prefer] })
-  return { effects, did: { key: 'railSearch', values: v, when: whenOf(p) }, ...more }
+  return { effects, did: { key: 'railSearch', values: v }, ...more }
 }
-const filled = (path, v, p) => ({ effects: [{ type: 'railForm', values: v }, { type: 'route', path, query: {} }, { type: 'highlight', target: 'railForm' }], did: { key: 'railFill', values: v, when: whenOf(p) } })
+const filled = (path, v, p) => ({ effects: [{ type: 'railForm', values: valuesFor(path, v) }, { type: 'route', path, query: {} }, { type: 'highlight', target: 'railForm' }], did: { key: 'railFill', values: v } })
 
 /** 只填表單、等用戶按「尋找」：起訖都說了開旅程；只說了一部分就填在畫面上的那個表單，沒說的那一端不動 */
 async function fillForm(given, env) {
@@ -659,12 +666,13 @@ async function planCards(p, env) {
     near: mine ? await nearOf(shown, at, env) : null,
     // 只列公車時沒有用到車站，不必說明
     note: shown.some((x) => splitTrip(x.j).rail) ? note : null,
+    assumed: res.meta?.no_schedule ? values.day : '',
     partial: (res.data.Incomplete || []).length > 0,
     asked: note ? p : { ...dropEnd(dropEnd(p, 'from'), 'to'), ...settled('from'), ...settled('to') },
     // 旅程頁可以直接用這次查到的，不必再查一次
     found: { values, res, here: at },
-    // mine：從用戶的位置出發（卡片寫「離你約…」）；last：查末班車（查的是隔天凌晨抵達）；place：起點、終點的名稱，車站是 null。點卡片開旅程：條件和這次查的一樣，打開那一個方案
-    cards: shown.map(({ j, i }) => ({ ...j, mine, last: p.time === 'last', by: values.by, place: { from: isRailEnd(values.from) ? null : from.text, to: isRailEnd(values.to) ? null : to.text }, open: { path: '/', query: { ...query, card: String(i + 1) } } })),
+    // mine：從用戶的位置出發（卡片寫「離你約…」）；by：arr＝第一個是最晚出發的（以抵達為準、末班）；place：起點、終點的名稱，車站是 null。點卡片開旅程：條件和這次查的一樣，打開那一個方案
+    cards: shown.map(({ j, i }) => ({ ...j, mine, by: values.day === 'last' ? 'arr' : values.by, place: { from: isRailEnd(values.from) ? null : from.text, to: isRailEnd(values.to) ? null : to.text }, open: { path: '/', query: { ...query, card: String(i + 1) } } })),
   }
 }
 

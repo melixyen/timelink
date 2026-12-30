@@ -6,6 +6,7 @@
  *   use      rail｜bus：只用其中一種交通工具時才寫
  *   rad、mt  站牌範圍（公尺）、最多轉乘，不是預設值時才寫
  *   tk       切換到國道客運幹線時才寫：coach（每一條都看）或那一條的 RouteUID
+ *   day      first｜last：列 w 那個營運日（04:00 起算）的首班、末班，不寫 time、by。表單上沒有選的地方，由 AI 助理打開
  */
 import TripMapPicker from '@/components/trip/TripMapPicker.vue'
 import TripSearchForm from '@/components/trip/TripSearchForm.vue'
@@ -14,6 +15,7 @@ import { createSaved } from '@/composables/useSavedRoutes'
 import { endName, useTripSearchStore, usesOf } from '@/stores/tripSearch'
 import { OD_RADIUS_DEFAULT } from '@/utils/busOd'
 import { hasMap } from '@/maps'
+import { parseDay } from '@/utils/serviceDay'
 import { endQuery, isRailEnd, parseEnd, parseTrunk, parseUse, useText } from '@/utils/tripEnd'
 
 const saved = createSaved('timelink.favTrips', 'timelink.recentTrips', { favs: 'timelink.favRoutes', recents: 'timelink.recentRoutes' })
@@ -48,7 +50,7 @@ export const tripPage = {
     }
     const r = Number(str(q.rad))
     const use = parseUse(str(q.use))
-    return { ...out, use: useText(use), trunk: use.bus ? parseTrunk(str(q.tk)) : '', r: r >= 1 && r <= 1000 ? Math.round(r) : OD_RADIUS_DEFAULT, max: /^\d$/.test(str(q.mt)) ? str(q.mt) : '' }
+    return { ...out, day: str(q.m) === 'research' ? '' : parseDay(str(q.day)), use: useText(use), trunk: use.bus ? parseTrunk(str(q.tk)) : '', r: r >= 1 && r <= 1000 ? Math.round(r) : OD_RADIUS_DEFAULT, max: /^\d$/.test(str(q.mt)) ? str(q.mt) : '' }
   },
   saveItem: (f) => ({ from: f.from || '', to: f.to || '', fromText: isRailEnd(f.from) ? '' : f.fromText || '', toText: isRailEnd(f.to) ? '' : f.toText || '' }),
   endName,

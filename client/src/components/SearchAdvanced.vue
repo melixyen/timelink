@@ -6,6 +6,7 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import V3Icon from '@/components/V3Icon.vue'
 import { sortOptions } from '@/stores/search'
+import { leaveDay } from '@/utils/serviceDay'
 
 const props = defineProps({
   search: { type: Object, required: true },
@@ -17,6 +18,12 @@ const props = defineProps({
 const { t } = useI18n()
 const form = props.search.form
 const isTraveler = computed(() => props.search.isTraveler)
+
+/** 研究模式看的是時段，沒有首班、末班 */
+function toResearch() {
+  leaveDay(form)
+  form.mode = 'research'
+}
 
 const isNoExpress = computed({
   get: () => (form.extra & 1) === 1,
@@ -54,7 +61,7 @@ const sortList = computed(() => sortOptions())
         <button type="button" role="radio" :class="{ 'is-on': isTraveler }" :aria-checked="isTraveler ? 'true' : 'false'" @click="form.mode = 'traveler'">
           {{ t('search.mode.traveler') }}
         </button>
-        <button type="button" role="radio" :class="{ 'is-on': !isTraveler }" :aria-checked="!isTraveler ? 'true' : 'false'" @click="form.mode = 'research'">
+        <button type="button" role="radio" :class="{ 'is-on': !isTraveler }" :aria-checked="!isTraveler ? 'true' : 'false'" @click="toResearch">
           {{ t('search.mode.research') }}
         </button>
       </div>

@@ -81,6 +81,7 @@ export function setupSearch({
   /**
    * mode：traveler（旅客模式，預設）只給一個時刻 time，後端 search_time 列出各種走法最接近的那幾班
    * （by=dep 最早到達、by=arr 最晚出發；最早到達／最少轉乘／最短行車時間的第一名都在結果裡，切換排序不必重新查詢）；
+   * day 有值時（只有首頁）不看 time、by，列 week 那個營運日的首班（first）或末班（last）；
    * research（研究模式）給 start～end 時段，列出時段內所有班次
    */
   const form = reactive({
@@ -94,6 +95,7 @@ export function setupSearch({
     start: config.defaultStartTime,
     end: config.defaultEndTime,
     by: 'dep',
+    day: '',
     sort: 'arrival',
     extra: 0,
     limit: config.defaultResultLimit,
@@ -110,6 +112,15 @@ export function setupSearch({
   /** data 是用哪些條件查出來的（送出當時的 form）；之後改了表單也不變 */
   const asked = ref(null)
   const loading = ref(false)
+  /** 結果（還沒查完時看表單）列的是首班、末班：first｜last；照時刻查的是空字串 */
+  const day = computed(() => {
+    if (!meta.value) return isTraveler.value ? form.day : ''
+    return meta.value.first ? 'first' : meta.value.last ? 'last' : ''
+  })
+  /** 旅客模式的結果：每一班都是某種走法或條件的代表 */
+  const isPicked = computed(() => !!(meta.value?.search_time || meta.value?.first || meta.value?.last))
+  /** 以抵達時刻為準、列末班時，Fastest 是「最晚出發」 */
+  const latestFirst = computed(() => isPicked.value && meta.value.by === 'arr')
   /** 第幾次查詢。查到一半又查別的、或清掉結果（reset）時加一，先前那次晚到的結果就不用 */
   let runSeq = 0
   const error = ref('')
@@ -140,8 +151,8 @@ export function setupSearch({
    * 用全部方案計算（不受路由勾選影響），與後端一致。
    */
   const slowOver = computed(() => {
-    // 旅客模式（search_time）：每一班都是某種走法或條件的代表，後端不把慢的往後排，前端也不排
-    if (meta.value?.search_time) return Infinity
+    // 旅客模式：每一班都是某種走法或條件的代表，後端不把慢的往後排，前端也不排
+    if (isPicked.value) return Infinity
     let short = null
     journeys.value.forEach((j) => {
       if (typeof j.TravelMinutes !== 'number') return
@@ -349,7 +360,7 @@ export function setupSearch({
   }
 
   /** 旅客模式：表單 → 查詢參數 */
-  const travelerParams = (f) => ({ ...ends(f), week: f.week, search_time: f.time, by: f.by, extra: f.extra, limit: f.limit })
+  const travelerParams = (f) => ({ ...ends(f), week: f.week, ...(f.day ? { [f.day]: 1 } : { search_time: f.time, by: f.by }), extra: f.extra, limit: f.limit })
 
   /** 回傳方案；失敗是 null；查到一半被新的查詢或 reset 取代是 false（呼叫的地方不要再動畫面與網址） */
   async function run() {
@@ -423,6 +434,8 @@ export function setupSearch({
     tags,
     meta,
     data,
+    day,
+    latestFirst,
     asked,
     loading,
     error,

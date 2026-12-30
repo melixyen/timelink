@@ -294,11 +294,9 @@ export const useAssistantStore = defineStore('assistant', () => {
     const has = (type) => effects.find((e) => e.type === type)
     if (did?.key === 'railSearch' || did?.key === 'railFill') {
       const v = did.values
-      const time = did.when ? t(`ai.when.${did.when}`) : v.mode === 'research' ? `${v.start}–${v.end}` : v.time
-      // 末班車查的是隔天凌晨抵達，顯示的星期是用戶說的那一天
-      const week = did.when === 'last' ? (Number(v.week) + 6) % 7 : v.week
-      const by = did.when || v.mode === 'research' ? '' : ` ${t(v.by === 'arr' ? 'ai.by.arr' : 'ai.by.dep')}`
-      return { key: did.key === 'railSearch' ? 'ai.did.search' : 'ai.did.fill', detail: `${['from', 'to'].map((k) => endName(v, k)).filter(Boolean).join(' → ')}・${t(`week.${week}`)} ${time}${by}` }
+      const time = v.day ? t(`ai.when.${v.day}`) : v.mode === 'research' ? `${v.start}–${v.end}` : v.time
+      const by = v.day || v.mode === 'research' ? '' : ` ${t(v.by === 'arr' ? 'ai.by.arr' : 'ai.by.dep')}`
+      return { key: did.key === 'railSearch' ? 'ai.did.search' : 'ai.did.fill', detail: `${['from', 'to'].map((k) => endName(v, k)).filter(Boolean).join(' → ')}・${t(`week.${v.week}`)} ${time}${by}` }
     }
     if (has('locale')) return { key: 'ai.did.locale' }
     if (has('pref')) return { key: 'ai.did.pref' }
@@ -350,6 +348,7 @@ export const useAssistantStore = defineStore('assistant', () => {
         out.cards = await cardsOf(plan.cards)
         out.asked = plan.asked
         if (plan.near?.Meters) out.notes.push(t(`ai.plan.near.${plan.near.Kind}`, { name: nameOfNear(plan.near), dist: distanceText(plan.near.Meters) }))
+        if (plan.assumed) out.notes.push(t(`trip.day.assumed.${plan.assumed}`))
         if (plan.partial) out.notes.push(t('ai.plan.partial'))
       }
       if (plan.choices) out.choices = plan.choices.map(choiceOf)

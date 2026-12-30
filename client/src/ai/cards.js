@@ -29,11 +29,8 @@ function wayText(line, direct, changes) {
 const clock = (minute, est) => (est ? t('ai.plan.about', { time: hm(minute) }) : hm(minute))
 const board = (ride) => clock(ride.DepartureMinute, ride.DepartureSource !== 'timetable')
 
-/** 跨過半夜 12 點，或那天已經沒車、列到隔天（前一天）的。分鐘從查詢那一天 0 時起算；末班車查的是隔天凌晨抵達，只看有沒有跨過半夜 */
-function crossDay(c) {
-  const [a, b] = [c.DepartureMinute, c.ArrivalMinute].map((m) => Math.floor(m / 1440))
-  return a !== b || (!c.last && a !== 0)
-}
+/** 跨過半夜 12 點，或那天已經沒車、列到隔天（前一天）的。分鐘從查詢那一天（首班、末班是那個營運日）0 時起算 */
+const crossDay = (c) => [c.DepartureMinute, c.ArrivalMinute].some((m) => Math.floor(m / 1440) !== 0)
 
 const stationName = (stop) => usePublicStationStore().stationName(stop.StationUID)
 const routesText = (link) => link.routes.map((r) => busName(r)).join(' → ')

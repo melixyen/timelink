@@ -6,7 +6,8 @@
  *   max      最多轉乘幾次（''＝不限）
  *   trunk    長途的國道客運幹線：''（照一般的找）、'coach'（只看國道客運當幹線的）、RouteUID（只看那一條），在結果上切換（components/trip/TrunkSwitch.vue）
  * AI 助理的方案卡片用 look 照同樣的條件查，查到的用 remember 記著：點卡片打開首頁時不必再查一次，列出來的方案也一樣
- * 查詢用 app_trip/trips；只選鐵路、兩端都是車站時和軌道運輸是同一個查詢，直接用 app_trip/journeys
+ * 查詢用 app_trip/trips；只選鐵路、兩端都是車站時和軌道運輸是同一個查詢，直接用 app_trip/journeys。
+ * 首班、末班（day）一律用 trips：每種走法各列自己最早、最晚的一班；journeys 是整天的班次照早晚列下去，第一筆以外的不是首末班
  */
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
@@ -41,7 +42,7 @@ export function usesOf(form) {
   return use
 }
 
-const railOnly = (form) => !usesOf(form).bus && isRailEnd(form.from) && isRailEnd(form.to) && form.max === ''
+const railOnly = (form) => !form.day && !usesOf(form).bus && isRailEnd(form.from) && isRailEnd(form.to) && form.max === ''
 /** 切換到國道客運幹線了沒有；沒選公車時沒有這回事 */
 const trunkOf = (form) => (usesOf(form).bus && form.trunk) || ''
 

@@ -71,17 +71,54 @@ test('sse：reply 轉成 200、error 轉成 502、斷線當失敗、不是串流
 
 test('時刻：沒說用現在；只說別的日子用 08:00；抵達、排除條件、首末班車', () => {
   const v = (p, o) => {
-    const { from: _f, to: _t, week, time, by, extra } = railValues(p, 'A', 'B', env(o))
-    return [week, time, by, extra]
+    const { from: _f, to: _t, week, time, by, extra, day } = railValues(p, 'A', 'B', env(o))
+    return day ? [week, day, by, extra] : [week, time, by, extra]
   }
   assert.deepEqual(v({}), [3, '10:05', 'dep', 0])
   assert.deepEqual(v({ date: '2026-12-24', time: '09:00' }), [4, '09:00', 'dep', 0])
   assert.deepEqual(v({ date: '2026-12-25' }), [5, '08:00', 'dep', 0])
   assert.deepEqual(v({ time: '18:00', by: 'arr', no_express: true, no_hsr: true }), [3, '18:00', 'arr', 3])
-  // 首班車、末班車落在用戶說的那一個營運日；凌晨一點問今天的末班車：還在前一天的營運日
-  assert.deepEqual(v({ time: 'last' }), [4, '03:55', 'arr', 0])
-  assert.deepEqual(v({ date: '2026-12-26', time: 'first' }), [6, '04:00', 'dep', 0])
-  assert.deepEqual(v({ time: 'last' }, { now: new Date(2026, 11, 24, 1, 0) }), [4, '03:55', 'arr', 0])
+  // 首班車、末班車：星期是用戶說的那一個營運日；凌晨一點問今天的末班車：還在前一天的營運日；首班車已經開走：明天的
+  assert.deepEqual(v({ time: 'last' }), [3, 'last', 'dep', 0])
+  assert.deepEqual(v({ date: '2026-12-26', time: 'first' }), [6, 'first', 'dep', 0])
+  assert.deepEqual([v({ time: 'first' }), v({ time: 'first' }, { now: new Date(2026, 11, 24, 1, 0) })], [[4, 'first', 'dep', 0], [4, 'first', 'dep', 0]])
+  assert.deepEqual(v({ time: 'last' }, { now: new Date(2026, 11, 24, 1, 0) }), [3, 'last', 'dep', 0])
+})
+
+test('首班、末班：小卡和它打開的首頁是同一個查詢；接著改別的條件時留著，說了時刻就不是了', async () => {
+  const [r, sent] = await ask('trip_plan', { from: '台北', place: '九份', time: 'last', no_hsr: true }, { journeys: [byRail()] })
+  assert.deepEqual([sent[0].day, sent[0].week], ['last', 3])
+  assert.deepEqual(r.cards[0].open.query, { a: 'TRA-1000', tb: '九份', w: '3', day: 'last', noh: '1', card: '1' })
+  assert.equal(r.cards[0].by, 'arr')
+  assert.match(askedRow(r.asked, () => '台北'), /，末班車，不搭高鐵$/)
+  // 小卡接著改
+  const more = async (p, planned) => (await ask('trip_plan', p, { journeys: [byRail()] }, { planned }))[1][0]
+  const next = await more({ date: '2026-12-25' }, r.asked)
+  assert.deepEqual([next.day, next.week], ['last', 5])
+  assert.equal((await more({ time: '15:00' }, r.asked)).day, undefined)
+  // 首頁接著改：交通工具、日子、起訖對調留著；時刻、幾點前到、一段時間不留
+  const go = async (p, form, o) => planHref((await planStep(step('trip_plan', p), env(homeOf({ day: 'last', ...form }, o)))).effects)
+  assert.equal(await go({ only: 'bus' }), '/?a=TRA-1000&b=TRA-3300&w=5&day=last&use=bus')
+  assert.equal(await go({ date: '2026-12-26' }), '/?a=TRA-1000&b=TRA-3300&w=6&day=last')
+  assert.equal(await go({ from: '台中', to: '台北' }), '/?a=TRA-3300&b=TRA-1000&w=5&day=last')
+  assert.equal(await go({ time: 'first' }), '/?a=TRA-1000&b=TRA-3300&w=5&day=first')
+  assert.equal(await go({ time: '15:00' }), '/?a=TRA-1000&b=TRA-3300&w=5&time=15%3A00')
+  assert.equal(await go({ by: 'arr' }), '/?a=TRA-1000&b=TRA-3300&w=5&time=09%3A00&by=arr')
+  assert.equal(await go({ mode: 'research', time: '08:00', end: '10:00' }), '/?a=TRA-1000&b=TRA-3300&w=5&m=research&startTime=08%3A00&endTime=10%3A00')
+  // 半夜一點看著前一天的末班車：改別的還是那一天；改看時刻是今天
+  const night = { now: new Date(2026, 11, 24, 1, 0) }
+  assert.equal(await go({ no_hsr: true }, { week: 3 }, night), '/?a=TRA-1000&b=TRA-3300&w=3&day=last&noh=1')
+  assert.equal(await go({ time: 'last' }, { week: 3 }, night), '/?a=TRA-1000&b=TRA-3300&w=3&day=last')
+  assert.equal(await go({ time: '08:00' }, { week: 3 }, night), '/?a=TRA-1000&b=TRA-3300&w=4&time=08%3A00')
+  // 軌道運輸沒有首班、末班：照舊換成時刻，表單也不會留著 day
+  const rail = await planStep(step('trip_plan', { time: 'last' }), env({ searched: true }))
+  assert.deepEqual([planHref(rail.effects), rail.did.values.week], ['/search?a=TRA-1000&b=TRA-7000&w=4&time=03%3A55&by=arr', 3])
+  const { day, week, time, by } = (await planStep(step('trip_plan', { to: '台中', time: 'first', submit: false }), env())).effects[0].values
+  assert.deepEqual([day, week, time, by], ['', 3, '04:00', 'dep'])
+  // 只找得到沒有班次資料的公車：要說明時刻是假設的
+  const trips = async () => ({ data: { journeys: [byBus()], Reason: '', Incomplete: [] }, meta: { last: true, no_schedule: true } })
+  assert.equal((await planStep(step('trip_plan', { from: '台北', to: '台中', time: 'last' }), env({ trips }))).assumed, 'last')
+  assert.equal(r.assumed, '')
 })
 
 test('時刻：研究模式的時段上限、跨午夜', () => {
@@ -179,6 +216,9 @@ test('畫面狀態：沒查過不送預設站，查過才送條件與結果', ()
   assert.equal(s.rail_date, '2026-12-23')
   assert.equal(s.rail_from, 'TRA-1000')
   assert.equal(dateOf(2, NOW), '2026-12-29')
+  // 列首班、末班：不寫時刻；半夜一點看的是前一天的營運日
+  const late = buildState({ ...base, page: 'home', form: { ...FORM, day: 'last' }, now: new Date(2026, 11, 24, 1, 0), searched: true })
+  assert.deepEqual([late.rail_date, late.rail_time, late.rail_by], ['2026-12-23', '末班車', undefined])
   const j = { DepartureTime: '09:00', ArrivalTime: '10:00', TravelMinutes: 60, TransferCount: 0, Fare: { Total: 100 }, Tags: ['Cheapest'], Legs: [{ Type: 'ride', From: { StationName: { Zh_tw: '臺北' } }, To: { StationName: { Zh_tw: '臺中' } }, System: 'TRA', TrainNo: '111' }] }
   assert.equal(resultRows([j])[0], '1. 09:00→10:00，60 分，轉乘 0 次，$100（最便宜），台北─台鐵 111 次→台中')
   // 首頁的旅程：結果也送，公車段寫路線；起訖不是車站時用它的名稱
@@ -347,7 +387,7 @@ const trip = (Legs, o = {}) => ({ Legs, DepartureMinute: 605, ArrivalMinute: 725
 const byRail = (o) => trip([train()], o)
 const byBus = (o) => trip([walk(26), busRide(), walk(80)], o)
 /** 執行指令；data 是旅程的回應。回傳 [結果, 每次查詢的 { values（和表單預設不同的）, scope }] */
-const HOME_VALUES = { fromText: '', toText: '', use: '', r: 300, max: '', trunk: '' }
+const HOME_VALUES = { fromText: '', toText: '', use: '', r: 300, max: '', trunk: '', day: '' }
 async function ask(method, params, data, o = {}) {
   const sent = []
   const trips = async (values, scope) => {
