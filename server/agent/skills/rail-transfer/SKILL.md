@@ -667,7 +667,7 @@ description: 本站 軌道轉乘的資料與演算法——轉乘群組 Transfer
 - 時間上限 `APP_NET_SECONDS`，時間或記憶體不夠時略過這一段，前面查到的鐵路、公車直達照列
 - 找路由和對時刻的資料用完就放掉，再算票價和時刻；多留一份就可能超過主機的記憶體上限。改了這一段要用 `php -d memory_limit=128M` 跑長途（例如大甲→壽豐）看最高用量
 - 載入時刻資料（`transferRouterData`、`transferStationDep`）要一筆一筆讀（`$db->run()`），不要用 `$db->all()` 先把全部的列放進記憶體；發車時刻 `[秒, 群組, 車種, 到站秒]` 由各營運路線共用同一份，不要另外複製
-- 以抵達為準、查末班車時，RAPTOR 會展開捷運整天的發車時刻：清單內容一樣的共用同一份（`transferPatternDepartures`），找完一輪、用量超過上限一半就放掉（`appMemoryRoom`），接著找路線才有空間。改了這裡要另外量長途的末班車（例如仁武→陽明教養院）
+- 以抵達為準、查末班車時，RAPTOR 會展開捷運整天的發車時刻：清單內容一樣的共用同一份（`transferPatternDepartures`），找完一輪、用量超過上限的 `APP_MEMORY_ROOM_PERCENT`% 就放掉（`appMemoryRoom`），接著找路線才有空間；這個值訂得比長途查詢的基本用量低，會每一輪都清掉、下一輪又全部重讀（深夜出發的長途會明顯變慢）。改了這裡要另外量長途的末班車（例如仁武→陽明教養院）
 - 量記憶體時要從空的路線快取（`cache/app_routes`）開始，這時用得最多；並確認 `memory_limit` 真的有套用（程式裡再設過就會蓋掉命令列的）
 
 ### 旅程：首班、末班（`first=1`、`last=1`，`appTripsDay`、`appTripNetDay`，2026-12-30）

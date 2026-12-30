@@ -873,9 +873,9 @@ function appRaptorBan(array &$d, $week, $mask)
 /**
  * RAPTOR 補充（使用者規則 2026-11）：排除位元 $mask 下，出發時刻（$start）之後最早到達、或抵達時刻（$end）之前最晚出發的一班，轉成方案格式。
  * 出發時刻模式給 $bound（原本的演算法已有的最早到達秒數）時只找同時（同一分鐘）或更早到的；抵達時刻模式的 $bound 是已有的最晚出發，只找不早於它出發的；沒有就回 null。
- * 出發時刻模式往後算到的方案，再用固定路由倒回檢查（appRaptorFixedLater：同一條路由逐段改搭最晚趕得上的班次）。找不到回 null
+ * 出發時刻模式往後算到的方案，再用固定路由倒回檢查（appRaptorFixedLater：同一條路由逐段改搭最晚趕得上的班次）。找不到回 null，$miss 設成 true（找到了但在時段結束之後才出發的不算）
  */
-function appJourneyRaptor(array &$d, $from, $to, $week, $back, $start, $end, $mask, $bound = null, $horizon = null)
+function appJourneyRaptor(array &$d, $from, $to, $week, $back, $start, $end, $mask, $bound = null, $horizon = null, &$miss = null)
 {
     // 下界（到迄站、從起站）用完整路網算，對排除班次的模式仍然成立；排除的班次在搜尋時直接略過（tripBan），不複製路網資料
     transferLowerBounds($d, $to);
@@ -888,6 +888,7 @@ function appJourneyRaptor(array &$d, $from, $to, $week, $back, $start, $end, $ma
         $d['tripBan'] = $saved;
     }
     if ($j === null) {
+        $miss = true;
         return null;
     }
     // 出發時刻模式往後算到的最快一班：固定它的路由，從最後一段往前逐段改搭最晚還趕得上的班次（同時到達、晚一點出發）
@@ -1236,9 +1237,21 @@ function appJourneyRaptorSupplement(array &$d, array &$all, $from, $to, $week, $
     };
     // RAPTOR 只跑使用者目前的模式一次（沒排除＝全部最快、排除高鐵＝不含高鐵最快、排除對號＝不含對號最快、都排除＝都不含最快）
     // 最多轉乘次數（max_transfers）在找路時套用；RAPTOR 不經過路由，找到的班次轉乘超過上限時不用
-    $raptorFit = function ($mx) use (&$d, $from, $to, $week, $back, $rStart, $rEnd, $horizon, $boundOf, $maxTransfers, $until) {
+    // 沒有上界、整個時刻表都找不到的條件：排除更多的一定也找不到，不必再跑
+    $none = [];
+    $raptorFit = function ($mx) use (&$d, $from, $to, $week, $back, $rStart, $rEnd, $horizon, $boundOf, $maxTransfers, $until, &$none) {
         appTick($until);
-        $j = appJourneyRaptor($d, $from, $to, $week, $back, $rStart, $rEnd, $mx, $boundOf($mx), $horizon);
+        foreach ($none as $nm) {
+            if (($nm & $mx) === $nm) {
+                return null;
+            }
+        }
+        $bound = $boundOf($mx);
+        $miss = false;
+        $j = appJourneyRaptor($d, $from, $to, $week, $back, $rStart, $rEnd, $mx, $bound, $horizon, $miss);
+        if ($miss && $bound === null) {
+            $none[] = $mx;
+        }
         return $j !== null && $maxTransfers !== null && $j['TransferCount'] > $maxTransfers ? null : $j;
     };
     $raptor = [$extra => $raptorFit($extra)];

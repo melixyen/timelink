@@ -144,8 +144,11 @@ function appMemoryTrim()
     $last = memory_get_usage();
 }
 
-/** 找完一輪班次後，實際用量超過 memory_limit 的百分之幾就放掉展開過的發車時刻（appMemoryRoom） */
-const APP_MEMORY_ROOM_PERCENT = 50;
+/**
+ * 找完一輪班次後，實際用量超過 memory_limit 的百分之幾就放掉展開過的發車時刻（appMemoryRoom）。
+ * 要高於長途查詢的基本用量（128M 時約 55%～65%），不然每一輪都清、下一輪又全部重讀；也要低於停止線 APP_PLAN_MEMORY_PERCENT
+ */
+const APP_MEMORY_ROOM_PERCENT = 70;
 
 /**
  * 找完一輪班次時用：放掉 $d（appRouterData）裡展開過的捷運發車時刻。以抵達為準、查末班車時會展開整天的，留著接下來的找路線就沒有空間；要用時會再讀。

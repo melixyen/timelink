@@ -235,8 +235,9 @@ function transferPatternDeparturesReach(array &$d, $patternKey, $j, $minReach, $
     $p = $d['patterns'][$patternKey];
     $out = [];
     $all = transferPatternDepartures($d, $patternKey, $j);
+    $rg = [];   // 同一個時刻表群組搭得到的最後一站都一樣，只算一次
     foreach ($all as $dep) {
-        $r = transferPatternReach($d, $p, $j, $dep[1]);
+        $r = $rg[$dep[1]] = $rg[$dep[1]] ?? transferPatternReach($d, $p, $j, $dep[1]);
         if ($exact ? $r === $minReach : $r >= $minReach) {
             $out[] = $dep;
         }
@@ -251,8 +252,12 @@ function transferPatternReaches(array &$d, $patternKey, array $js)
     $p = $d['patterns'][$patternKey];
     $out = [];
     foreach ($js as $j) {
+        $seen = [];   // 算過的時刻表群組
         foreach (transferPatternDepartures($d, $patternKey, $j) as $dep) {
-            $out[transferPatternReach($d, $p, $j, $dep[1])] = true;
+            if (!isset($seen[$dep[1]])) {
+                $seen[$dep[1]] = true;
+                $out[transferPatternReach($d, $p, $j, $dep[1])] = true;
+            }
         }
     }
     $out = array_keys($out);
