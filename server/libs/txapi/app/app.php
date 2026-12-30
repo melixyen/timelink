@@ -143,6 +143,22 @@ function appMemoryTrim()
     $last = memory_get_usage();
 }
 
+/** 找完一輪班次後，實際用量超過 memory_limit 的百分之幾就放掉展開過的發車時刻（appMemoryRoom） */
+const APP_MEMORY_ROOM_PERCENT = 50;
+
+/**
+ * 找完一輪班次時用：放掉 $d（appRouterData）裡展開過的捷運發車時刻。以抵達為準、查末班車時會展開整天的，留著接下來的找路線就沒有空間；要用時會再讀。
+ * 用量還少時留著，下一輪比較快
+ */
+function appMemoryRoom(array &$d)
+{
+    $limit = appMemoryLimit();
+    if ($limit > 0 && memory_get_usage() > $limit * APP_MEMORY_ROOM_PERCENT / 100) {
+        $d['depCache'] = $d['stationDep'] = [];
+        gc_mem_caches();
+    }
+}
+
 /** 主機的 memory_limit（位元組）；不限制（-1）或讀不出來時回 0 */
 function appMemoryLimit()
 {

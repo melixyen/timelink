@@ -234,13 +234,15 @@ function transferPatternDeparturesReach(array &$d, $patternKey, $j, $minReach, $
     }
     $p = $d['patterns'][$patternKey];
     $out = [];
-    foreach (transferPatternDepartures($d, $patternKey, $j) as $dep) {
+    $all = transferPatternDepartures($d, $patternKey, $j);
+    foreach ($all as $dep) {
         $r = transferPatternReach($d, $p, $j, $dep[1]);
         if ($exact ? $r === $minReach : $r >= $minReach) {
             $out[] = $dep;
         }
     }
-    return $d['depCache'][$ck] = $out;
+    // 每一班都搭得到的（大多是這樣）和 transferPatternDepartures 共用同一份，省記憶體
+    return $d['depCache'][$ck] = count($out) === count($all) ? $all : $out;
 }
 
 /** 營運路線上這些車站（索引）的發車能搭到的最後一站（索引，不重複，由小到大） */
@@ -285,6 +287,7 @@ function transferPatternDepartures(array &$d, $patternKey, $j)
     $loop = $p['st'][0] === $p['st'][count($p['st']) - 1];
     $out = [];
     $groups = 0;
+    $only = [];
     foreach ($d['stationDep'][$u] as $gid => $list) {
         // 這個時刻表群組是不是這條營運路線的車：終點在本營運路線上就要在 j 站之後；終點在同路線其他營運路線上就不是；否則看方向
         $g = $d['groupInfo'][$gid];
@@ -302,6 +305,7 @@ function transferPatternDepartures(array &$d, $patternKey, $j)
             continue;
         }
         $groups++;
+        $only = $list;
         foreach ($list as $dep) {
             // 車種只在時刻表有標（機場捷運普通車 1、直達車 2）時比對；其他系統 S2S 的 TrainType 與時刻表無關
             if ($p['tt'] > 0 && $dep[2] !== '' && $dep[2] !== (string) $p['tt']) {
@@ -312,6 +316,8 @@ function transferPatternDepartures(array &$d, $patternKey, $j)
     }
     if ($groups > 1) {
         usort($out, function ($a, $b) { return $a[0] <=> $b[0]; });
+    } elseif (count($out) === count($only)) {
+        $out = $only;   // 只有一個群組、每一班都算：和 stationDep 共用同一份，省記憶體
     }
     return $d['depCache'][$ck] = $out;
 }

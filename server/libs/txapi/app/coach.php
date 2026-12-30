@@ -534,7 +534,8 @@ function appCoachTrunks($net, array $links, array $rank)
 }
 
 /**
- * 接到旅程（appTripsCompute）：原來的方案 $list 已經查好，另外找國道客運幹線 → 同 appCoachPlans。找不到、時間或記憶體不夠時是空的，不影響原來的方案。
+ * 接到旅程（appTripsCompute）：原來的方案 $list 已經查好，另外找國道客運幹線 → 同 appCoachPlans，找不到是空的。
+ * 沒查成時（逾時、記憶體不夠、資料正在重建）：已經有方案就照列，記在 $env['failed']，回應的 Incomplete 會有 bus；一個方案都沒有時和整個查詢沒查成一樣處理，不當成沒有車。
  * $q['trunk']：'coach' 每一條幹線都列（切換用）、'none' 不找、''（沒給）照 APP_COACH_LIST 只列一種，而且要有好處（appCoachWorth）；$q['trunk_route'] 指定幹線
  */
 function appCoachTrips(array $from, array $to, array $at, array $q, array $env, array $list)
@@ -560,6 +561,12 @@ function appCoachTrips(array $from, array $to, array $at, array $q, array $env, 
         }
     } catch (Throwable $e) {
         error_log('[app_trip/trips] 國道客運幹線：' . $e->getMessage());
+        // 沒有指定國道客運的首末班（dayStop）後面還有別的找法，先不停
+        if (($e instanceof AppTimeout || $e instanceof AppMemoryLow) && !$list && ($all || !isset($env['dayStop']))) {
+            throw $e;
+        }
+        isset($env['dayStop']) && $env['dayStop'][] = 'coach';
+        $env['failed'][] = ['bus', $e];
         return ['plans' => [], 'trunks' => []];
     }
     if (!$all && $r['plans']) {

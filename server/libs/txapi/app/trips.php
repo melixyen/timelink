@@ -387,10 +387,21 @@ function appTripsFind(array $from, array $to, array $at, array $q, array $env, $
         } else {
             // 有一端是站牌或座標：全部的交通工具一起找。公車直達（或轉乘一次）的幾種搭法另外列
             $list = $both ? array_merge(appTripsBus($from, $to, $at, $q, $env), appTripsSweep($from, $to, $at, $q, $env)) : [];
-            // 只搭鐵路，或一起找也到不了（最近的車站、站牌都走不到，要搭計程車）
-            $list = $list ?: appTripsMixed($from, $to, $at, $q, $env);
+            // 只搭鐵路，或一起找也到不了（最近的車站、站牌都走不到，要搭計程車）。查首末班時鐵路、公車都選的，沒有國道客運的話由 appTripsDay 最後才找
+            $wait = $both && isset($at['day']);
+            $list = $list || $wait ? $list : appTripsMixed($from, $to, $at, $q, $env);
         }
         $coach = appCoachTrips($from, $to, $at, $q, $env, $list);
+        if (!empty($wait) && !$list && $coach['plans']) {
+            // 有國道客運時，要搭計程車的也一起比、一起列；沒查成就只列客運
+            try {
+                $list = appTripsMixed($from, $to, $at, $q, $env);
+                $coach = $list ? appCoachTrips($from, $to, $at, $q, $env, $list) : $coach;
+            } catch (AppTimeout | AppMemoryLow $e) {
+                error_log('[app_trip/trips] 首末班找附近的車站：' . $e->getMessage());
+                $env['dayStop'][] = 'mixed';
+            }
+        }
     }
     return [$list, $coach, $meta];
 }
@@ -430,6 +441,10 @@ function appTripsDay(array $from, array $to, array $at, array $q, array $env, $s
                 $r = [array_values(array_filter($guess[0], $bus)), ['plans' => array_values(array_filter($guess[1]['plans'], $bus))] + $guess[1], $guess[2]];
                 $more['no_schedule'] = true;
             }
+        }
+        // 還是都沒有：最近的車站、站牌都走不到，要搭計程車的。整天的班次要展開很多，最後才找
+        if (!$r[0] && !$r[1]['plans'] && $q['rail'] && $q['bus'] && !$q['routes'] && ($q['trunk'] ?? '') !== 'coach' && !($from['station'] && $to['station'])) {
+            $r[0] = array_values(array_filter(appTripsMixed($from, $to, ['day' => $q['day']] + $at, $q, $known), 'appTripsInDay'));
         }
     }
     return [$r, $more];

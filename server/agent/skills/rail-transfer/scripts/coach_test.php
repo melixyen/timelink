@@ -297,6 +297,35 @@ foreach ($pairs as list($a, $b, $what)) {
         }
     }
 }
+// 沒查成不能說成沒有車：一個方案都沒有時丟出來（回 503），已經有方案就照列、記下來（Incomplete 有 bus）
+if ($pairs) {
+    list($a, $b) = end($pairs);
+    $q0 = ['from' => $a, 'to' => $b, 'rail' => true, 'bus' => true, 'week' => 2, 'date' => null, 'by' => 'dep', 'search' => 540, 'start' => null, 'end' => null,
+           'sort' => 'arrival', 'extra' => 0, 'limit' => 5, 'max_transfers' => null, 'r' => null, 'routes' => [], 'trunk' => '', 'trunk_route' => null];
+    // $e：查國道客運時丟的例外；null＝時間已經到了
+    $try = function ($trunk, $list, $e, array $more = []) use ($q0) {
+        $env = $more + ['until' => $e === null ? 0 : INF, 'failed' => new ArrayObject()] + appPlanEnv();
+        list($from, $to) = appTripsEnds($q0, $env);
+        $env['day'] = new class($e) extends DateTimeImmutable {
+            public static $e;
+            public function __construct($e) { parent::__construct('2026-12-29'); self::$e = $e; }
+            public function format($f): string { if (self::$e) { throw self::$e; } return parent::format($f); }
+        };
+        try {
+            $r = appCoachTrips($from, $to, ['minute' => 540, 'by' => 'dep'], ['trunk' => $trunk] + $q0, $env, $list);
+        } catch (Throwable $x) {
+            return get_class($x);
+        }
+        return [$r['plans'], array_column($env['failed']->getArrayCopy(), 0), count($env['dayStop'] ?? [])];
+    };
+    $old = [['DepartureMinute' => 540, 'ArrivalMinute' => 700, 'TravelMinutes' => 160, 'Legs' => []]];
+    $same = function ($name, $got, $want) { ok($name, $got === $want, $got); };
+    $same('只列國道客運時逾時：不當成沒有車', $try('coach', [], null), 'AppTimeout');
+    $same('原來沒有方案時逾時：不當成沒有車', $try('', [], null), 'AppTimeout');
+    $same('原來有方案時逾時：照列並記下來', $try('', $old, null), [[], ['bus'], 0]);
+    $same('資料查不成：記下來，由 appTripsCompute 判斷', $try('coach', [], new RuntimeException('壞了')), [[], ['bus'], 0]);
+    $same('首末班還有別的找法：記下來、先不停', $try('', [], null, ['dayStop' => new ArrayObject()]), [[], ['bus'], 1]);
+}
 // 同一個、相鄰的生活圈不用這一套
 foreach (array_slice(array_keys($R['adj']), 0, 4) as $g) {
     $h = array_key_first($R['adj'][$g]);

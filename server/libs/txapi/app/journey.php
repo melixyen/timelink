@@ -1671,6 +1671,7 @@ function appJourneysCompute(array $q)
         // search_time 的 RAPTOR 不受時段限制（deadline 校驗）：出發時刻模式比第一班車更早到的、抵達時刻模式比已找到的更晚出發的組合一律要找到
         list($praptor, $diversity) = $raptorOn ? appJourneyRaptorSupplement($d, $pall, $from, $to, $pw, $back, $ps, $pe, $extra, !empty($q['pickAt']), $ropt['max_transfers'] ?? null, $until) : [[], []];
         $raptorSec += microtime(true) - $tr0;
+        appMemoryRoom($d);
         unset($d);
         if (count($pieces) > 1) {
             $mark = function ($j) use ($pw, $off) {
