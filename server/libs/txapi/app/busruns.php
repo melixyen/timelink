@@ -287,25 +287,25 @@ function appBusRunStarts(array $x, $dir, $var, $week, $ymd)
 /**
  * 某一天，這條子路線在第 $seq 站的發車時刻：[[起, 迄（, true：照班距排的）], …]（那天 0 時起的分鐘；一班車起迄相同，只有首末班的是一段時間），[]＝那天沒開，null＝沒有資料可以判斷。
  * 有班表或班距的只看那個，依服務日（含停駛日）判斷：首末班常常是整條路線的，多出來的那一頭是別的方向的班次。
- * 國定假日同 appBusServiceOn，只看特殊日期有沒有寫
+ * 例假日同 appBusServiceOn
  */
 function appBusOdRuns($sub, $dir, $var, $seq, DateTimeInterface $date)
 {
     static $days = [];
     $ymd = $date->format('Y-m-d');
-    $key = $sub . '|' . $dir . '|' . $var . '|' . $seq . '|' . $ymd;
+    $week = holidayDayType($date->format('w'));
+    $key = $sub . '|' . $dir . '|' . $var . '|' . $seq . '|' . $ymd . '|' . $week;
     if (array_key_exists($key, $days)) {
         return $days[$key];
     }
     $x = appBusRunSubs([$sub])[$sub];
-    $week = (int) $date->format('w');
     $k = $dir . '|' . $var;
     $lag = $x['lag'][$k][$seq] ?? 0;
     $starts = appBusRunStarts($x, $dir, $var, $week, $ymd) ?? appBusRunTurn($x, $dir, $var, $week, $ymd);
     if ($starts === null) {
         // 沒寫假日的首末班：不知道假日開不開，當成和平日一樣
         list($plain, $holiday) = $x['span'][$k] ?? [null, null];
-        $span = ($week === 0 || $week === 6 ? $holiday : null) ?? $plain;
+        $span = (in_array($week, [0, 6, HOLIDAY_WEEK], true) ? $holiday : null) ?? $plain;
         return $days[$key] = $span === null ? null : [[$span[0] + $lag, $span[1] + $lag]];
     }
     return $days[$key] = array_map(function ($r) use ($x, $seq, $lag) {
@@ -314,13 +314,13 @@ function appBusOdRuns($sub, $dir, $var, $seq, DateTimeInterface $date)
     }, $starts);
 }
 
-/** 一個樣式星期 $week 哪幾個小時從起站發車：第 0～29 位元＝那天的第幾時（24 以後是隔天凌晨）。找路由時跳過沒車的路線用，寧可多算：不看特殊日期的停駛，特殊日期加開的每天都算；不知道幾點有車的全部是 1 */
+/** 一個樣式星期 $week（7＝例假日）哪幾個小時從起站發車：第 0～29 位元＝那天的第幾時（24 以後是隔天凌晨）。找路由時跳過沒車的路線用，寧可多算：不看特殊日期的停駛，特殊日期加開的每天都算；不知道幾點有車的全部是 1 */
 function appBusRunHours(array $x, $dir, $var, $week)
 {
     foreach ($x['svc'] as $id => $svc) {
         $add = in_array(1, array_map('intval', array_column((array) json_decode((string) $svc['special'], true), 'ServiceStatus')), true);
         // 沒有 ServiceDay（weekmask 是 NULL）又沒有特殊日期的，appBusRunStarts 當成每天都開：保留 NULL，不能轉成 0（一天都不開）
-        $x['svc'][$id] = ['weekmask' => $add ? 127 : $svc['weekmask'], 'special' => null] + $svc;
+        $x['svc'][$id] = ['weekmask' => $add ? 127 : $svc['weekmask'], 'holidays' => $add ? null : $svc['holidays'] ?? null, 'special' => null] + $svc;
     }
     $starts = appBusRunStarts($x, $dir, $var, $week, null) ?? appBusRunTurn($x, $dir, $var, $week, null);
     $bits = 0;
@@ -336,7 +336,7 @@ function appBusRunHours(array $x, $dir, $var, $week)
         return $bits;
     }
     list($plain, $holiday) = $x['span'][$dir . '|' . $var] ?? [null, null];
-    $span = ($week === 0 || $week === 6 ? $holiday : null) ?? $plain;
+    $span = (in_array($week, [0, 6, HOLIDAY_WEEK], true) ? $holiday : null) ?? $plain;
     if ($span === null) {
         return (1 << 30) - 1;
     }

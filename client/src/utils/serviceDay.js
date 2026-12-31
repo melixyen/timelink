@@ -9,6 +9,22 @@ export const parseDay = (text) => (['first', 'last'].includes(String(text || '')
 /** 往前推 4 小時：半夜的「今天」是前一天 */
 export const serviceNow = (now = new Date()) => new Date(now.getTime() - SERVICE_DAY_HOUR * 3600000)
 
+/** 從今天起七天內，星期是 week 的那一天（今天就是今天） */
+export function dateOfWeek(week, now = new Date()) {
+  const diff = (((Number(week) - now.getDay()) % 7) + 7) % 7
+  return { date: new Date(now.getFullYear(), now.getMonth(), now.getDate() + diff), diff }
+}
+/** 日期 → YYYY-MM-DD（照本機的日期，不換算時區） */
+export const ymdOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+/** 查 date（YYYY-MM-DD）得到的結果裡，營運日是星期 week 的那一天（前後三天內） */
+export function nearDate(date, week) {
+  const d = new Date(`${date}T00:00:00`)
+  const diff = ((((Number(week) - d.getDay() + 3) % 7) + 7) % 7) - 3
+  return ymdOf(new Date(d.getFullYear(), d.getMonth(), d.getDate() + diff))
+}
+/** 旅客模式的表單查的是哪一天（YYYY-MM-DD）：首班、末班說的是營運日 */
+export const queryDateOf = ({ week, day }, now = new Date()) => ymdOf(dateOfWeek(week, day ? serviceNow(now) : now).date)
+
 /** 改用時刻查之後是星期幾：半夜還在看前一天的首末班時，時刻說的是今天 */
 export function weekOffDay(week, now = new Date()) {
   return now.getHours() < SERVICE_DAY_HOUR && Number(week) === serviceNow(now).getDay() ? now.getDay() : Number(week)

@@ -6,12 +6,11 @@
 import { computed, reactive, shallowRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { distanceText } from '@/ai/cards'
-import { dateOfWeek } from '@/composables/useSearchText'
 import { useJourneyView } from '@/composables/useJourneyView'
 import { usePublicInfoStore } from '@/stores/publicInfo'
 import { isBusLeg } from '@/utils/busLeg'
 import { dayOffset } from '@/utils/format'
-import { serviceNow } from '@/utils/serviceDay'
+import { dateOfWeek, serviceNow } from '@/utils/serviceDay'
 import { addDays, findShared, isoDate, parseDate, shareKey } from '@/utils/shareTrip'
 
 const isPoint = (end) => String(end?.StationUID || '').startsWith('GEO-')

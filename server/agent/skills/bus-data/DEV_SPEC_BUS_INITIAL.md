@@ -385,7 +385,7 @@ const TRANSPORTS = [
 - 錯誤代碼：50321 `TRANSPORT_NOT_OPEN`（HTTP 503）。開放狀態由 `transportOpen()` 讀 `custom/libs/txapi/transports.json`（階段五寫入），核心運具一律開放；
   後臺身分照常可查，回應不快取（`Cache-Control: no-store`）。部署階段四後、階段五的開關做好前，公車對外一律回未開放
 - 搜尋：全形與半形、台與臺視為相同，空白與大小寫不計；完全相符 > 開頭相符 > 包含。站牌比對 `stop.name_key`（建檔時把中、英文名用同一個正規化函式 `busNameNorm` 處理好），查詢字串也照同一個函式處理。限制在設定 `APP_BUS_SEARCH_LIMIT_*`、`APP_BUS_NEARBY_RADIUS_*`
-- 班表 `date`：星期＋SpecialDays（停駛排除、加開加入）；國定假日旗標與 ServiceTag 不篩，原樣回傳並註明（本站沒有公車的國定假日資料）
+- 班表 `date`：星期＋SpecialDays（停駛排除、加開加入）；ServiceTag 不篩，原樣回傳並註明；國定假日旗標 2026-12-31 起依後臺「例假日」判斷
 - 票價只有全票；一個價格回整數，多個（業者、票種不同）回陣列；-1、0 照回；查不到回 null 與 `FareStatus`。計費規則（Melix 定案，原文在 `bus_fare.json` 的 `rules`）：
   - 段次的緩衝區：在緩衝區上車比照下一段、在緩衝區下車比照前一段，同一個緩衝區內上下車只收一段（多段票可有多個緩衝區）。
     臺南設定的分段點當成一個緩衝區，與它相連的緩衝區站名併入

@@ -292,7 +292,7 @@ function appTripsCompute(array $q, array $env)
     $window = $q['search'] === null;
     list($from, $to) = appTripsEnds($q, $env);
     $out = appTripsNone('');
-    $meta = ['week' => $q['week'], 'weekday' => FINDER_WEEKDAYS[$q['week']], 'service_week' => $q['week'], 'date' => $q['date'], 'by' => $q['by']]
+    $meta = ['week' => $q['week'], 'weekday' => FINDER_WEEKDAYS[$q['week']], 'service_week' => $q['week'], 'date' => $q['date'], 'by' => $q['by']] + array_filter(['holiday' => holidayOn($q['date'])])
           + (($q['day'] ?? null) !== null ? [$q['day'] => true] : []) + (($q['day'] ?? null) !== null ? [] : ($window ? ['start' => appHM((($q['start'] % 1440) + 1440) % 1440), 'end' => appHM((($q['end'] % 1440) + 1440) % 1440)] : ['search_time' => appHM($q['search'] % 1440)]))
           + ['sort' => $q['sort'], 'use' => array_keys(array_filter(['rail' => $q['rail'], 'bus' => $q['bus']])), 'r' => $q['r'] ?? (int) APP_BUS_NEARBY_RADIUS_DEFAULT]
           + ['extra' => $q['extra'] | (empty($q['no_coach']) ? 0 : APP_EXTRA_NO_COACH)] + appExtraInfo($q['extra']) + ['NoCoach' => !empty($q['no_coach'])];

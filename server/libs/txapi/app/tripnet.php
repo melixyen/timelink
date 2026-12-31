@@ -18,7 +18,8 @@
  * 裡面沒有班次，只有每條路線星期幾的哪幾個小時有車
  */
 
-const APP_NET_VERSION = 6;          // 檔案格式或整理的規則改變時 +1
+const APP_NET_VERSION = 7;          // 檔案格式或整理的規則改變時 +1
+const APP_NET_DAYS = 8;             // hours 每個樣式記幾種日子：星期日到星期六、例假日
 const APP_NET_CELL = [300, 330];    // 找附近站牌用的格子：緯度、經度各幾個 1e-5 度（約 330 公尺）
 const APP_NET_CUT = 480;            // 離終點走路幾秒以內就不再轉車
 const APP_NET_NIGHT = 360;          // 末班車最晚到隔天幾分（06:00）才從起站發車
@@ -128,7 +129,7 @@ function appBusNetLags($net, $sub)
 /** 每個樣式（$keys）星期日到星期六哪幾個小時有車：[樣式×7＋星期幾 => 位元]（appBusRunHours） */
 function appBusNetHours(array $keys)
 {
-    $out = array_fill(0, count($keys) * 7, 0);
+    $out = array_fill(0, count($keys) * APP_NET_DAYS, 0);
     $by = [];
     foreach ($keys as $pt => $k) {
         $by[strstr($k, '|', true)][] = $pt;
@@ -138,8 +139,8 @@ function appBusNetHours(array $keys)
         foreach ($part as $sub => $list) {
             foreach ($list as $pt) {
                 list(, $dir, $var) = explode('|', $keys[$pt]);
-                for ($w = 0; $w < 7; $w++) {
-                    $out[$pt * 7 + $w] = appBusRunHours($all[$sub], (int) $dir, (int) $var, $w);
+                for ($w = 0; $w < APP_NET_DAYS; $w++) {
+                    $out[$pt * APP_NET_DAYS + $w] = appBusRunHours($all[$sub], (int) $dir, (int) $var, $w);
                 }
             }
         }
@@ -158,7 +159,7 @@ function appBusNetHours(array $keys)
  *   qo、qx 每個地點有哪些樣式的第幾站：樣式×1024＋第幾站
  *   lat、lon、area 地點的位置（1e-5 度）與縣市（第幾個，一個位元組）
  *   cell、co、cp 每一格有哪些地點
- *   hours 每個樣式星期日到星期六各一個整數：哪幾個小時從起站發車（appBusRunHours）
+ *   hours 每個樣式星期日到星期六、例假日（HOLIDAY_WEEK）各一個整數：哪幾個小時從起站發車（appBusRunHours）
  *   keys  每個樣式是「子路線|方向|變體|路線|1＝國道客運、2＝兩端縣市相隔很遠的國道客運、3＝sec 照班表的國道客運（不再乘比例）」
  * 檔頭的 thru：從第幾個樣式起，是到底站接著開回程的（busthru.php）：去程的後面幾站只能上車、接著回程的前面幾站只能下車，秒數和分鐘照樣從去程的起站算。
  *   方向寫成「方向+從去程的第幾站開始+去程有幾站」；上車的站不同、能坐到的地方不一樣時，分成好幾個樣式
@@ -907,8 +908,9 @@ function appTripNetFind(array &$d, $rail, $net, array $ends, array $o = [])
 function appTripNetUnknown($net, $week)
 {
     $out = [];
+    $week = holidayDayType($week);
     for ($pt = 0, $n = count($net->keys); $pt < $n; $pt++) {
-        if ($net->hours[$pt * 7 + $week] === (1 << 30) - 1) {
+        if ($net->hours[$pt * APP_NET_DAYS + $week] === (1 << 30) - 1) {
             $out[$pt] = true;
         }
     }
@@ -942,7 +944,7 @@ function appTripNetOpen($net, $pt, $week, $t, $back = false, $ahead = APP_NET_AH
     for ($n = (int) floor($a / 24) - 1, $end = (int) floor($b / 24); $n <= $end; $n++) {
         $lo = max(0, $a - $n * 24);
         $hi = min(29, $b - $n * 24);
-        if ($lo <= $hi && $net->hours[$pt * 7 + (($week + $n) % 7 + 7) % 7] >> $lo & (1 << $hi - $lo + 1) - 1) {
+        if ($lo <= $hi && $net->hours[$pt * APP_NET_DAYS + holidayDayType((($week + $n) % 7 + 7) % 7)] >> $lo & (1 << $hi - $lo + 1) - 1) {
             return true;
         }
     }
@@ -1062,7 +1064,7 @@ function appTripNetRuns($c, $pt, $n)
     $p = appTripNetPattern($c, $pt);
     $x = appBusRunSubs([$p['sub']], false, $c->net)[$p['sub']];
     $date = $c->day->modify(($n < 0 ? '' : '+') . $n . ' days');
-    $week = (int) $date->format('w');
+    $week = holidayDayType($date->format('w'));
     $ymd = $date->format('Y-m-d');
     $starts = appBusRunStarts($x, $p['dir'], $p['var'], $week, $ymd) ?? appBusRunTurn($x, $p['dir'], $p['var'], $week, $ymd);
     if ($starts !== null) {
@@ -1073,7 +1075,7 @@ function appTripNetRuns($c, $pt, $n)
         return $c->runs[$k] = $prev === $r ? $prev : $r;
     }
     list($plain, $holiday) = $p['span'];
-    $span = ($week === 0 || $week === 6 ? $holiday : null) ?? $plain;
+    $span = (in_array($week, [0, 6, HOLIDAY_WEEK], true) ? $holiday : null) ?? $plain;
     return $c->runs[$k] = $span === null ? null : ['at' => [], 'off' => null, 'span' => $span];
 }
 

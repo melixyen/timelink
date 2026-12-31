@@ -4,7 +4,8 @@
  * - 依日期篩選同後端 appBusServiceOn：SpecialDays 指定停駛優先、指定加開，否則看星期
  * - 營運日的起點：班次（含班距時段）在一天裡最大的空檔之後；空檔不到 3 小時（24 小時營運）從 00:00 起
  *   深夜跨日的班次（例如 00:30）排在最後，首末班也依這個順序
- * 國定假日（NationalHolidays）、ServiceTag 沒有日曆可判斷，篩選時不看（每班詳細內容另外列出）
+ * - 例假日（後臺設定，init 的 Holidays）：看服務日的國定假日旗標（NationalHolidays），沒有這個旗標的用星期日
+ * ServiceTag 沒有日曆可判斷，篩選時不看（每班詳細內容另外列出）
  */
 
 const TZ = 'Asia/Taipei'
@@ -43,7 +44,7 @@ function specialHit(sp, date) {
 }
 
 /** 服務日這一天有沒有行駛（同後端 appBusServiceOn） */
-export function serviceOn(svc, date) {
+export function serviceOn(svc, date, holiday = false) {
   if (!svc) return false
   let on = false
   for (const sp of svc.SpecialDays || []) {
@@ -53,6 +54,7 @@ export function serviceOn(svc, date) {
     if (st === 1) on = true
   }
   if (on) return true
+  if (holiday) return svc.NationalHolidays == null ? (svc.Weeks || []).includes(0) : !!svc.NationalHolidays
   return (svc.Weeks || []).includes(weekOf(date))
 }
 
@@ -126,9 +128,10 @@ function makeMarks(subs, routeZh) {
  * @param {object} detail public_bus_route/detail 的 data（子路線站序）
  * @param {number} dir  方向
  * @param {string} date YYYY-MM-DD
+ * @param {boolean} holiday 這一天是例假日
  * @returns {{ trips, freqs, legend, start, first, last, total, hasAny, unjudged }}
  */
-export function dayTable(tt, detail, dir, date) {
+export function dayTable(tt, detail, dir, date, holiday = false) {
   const svcs = new Map((tt?.Services || []).map((s) => [s.ServiceID, s]))
   const subsAll = (tt?.SubRoutes || []).filter((s) => s.Direction === dir)
   const hasAny = subsAll.some((s) => s.Trips.length || s.Frequencies.length)
@@ -142,15 +145,15 @@ export function dayTable(tt, detail, dir, date) {
     const base = { SubRouteUID: s.SubRouteUID, Direction: s.Direction, Variant: s.Variant, SubRouteName: s.SubRouteName, sub: stopsOf.get(k) || null }
     for (const t of s.Trips) {
       const svc = svcs.get(t.ServiceID)
-      if (!serviceOn(svc, date)) continue
-      unjudged ||= svc?.NationalHolidays != null || !!svc?.ServiceTag
+      if (!serviceOn(svc, date, holiday)) continue
+      unjudged ||= !!svc?.ServiceTag
       trips.push({ ...base, ...t, kind: 'trip' })
       usedSubs.set(s.SubRouteUID, s)
     }
     for (const f of s.Frequencies) {
       const svc = svcs.get(f.ServiceID)
-      if (!serviceOn(svc, date)) continue
-      unjudged ||= svc?.NationalHolidays != null || !!svc?.ServiceTag
+      if (!serviceOn(svc, date, holiday)) continue
+      unjudged ||= !!svc?.ServiceTag
       freqs.push({ ...base, ...f, kind: 'freq' })
       usedSubs.set(s.SubRouteUID, s)
     }

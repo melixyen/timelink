@@ -341,6 +341,17 @@ GET  https://{$host}/txapi/admin_download_to_sqlite/quality?transport=bus[&limit
 下載清單任何一項缺檔或不是合法 JSON 就回 409 與缺少的 `missing[].path`，不寫入。
 `admin_download` 的 `func=sync` 該運具全部完成時也會自動更新（資料沒變就不重建）。鐵路的狀態也見 `/txapi/finder/list`。
 
+### `/txapi/admin_holiday` — 例假日（後臺）
+
+```
+GET  https://{$host}/txapi/admin_holiday/list      全部的例假日 holidays 與快選名稱 names（讀取權限）
+POST https://{$host}/txapi/admin_holiday/save      新增 {"date":"2027-01-01","zh":"元旦","en":"New Year's Day"}；修改另帶 old_date＝原本的日期（寫入權限）
+POST https://{$host}/txapi/admin_holiday/delete    刪除 {"date":"2027-01-01"}（寫入權限）
+```
+
+AI 代理或腳本帶 `Authorization: Bearer <PAT>` 就能直接操作，參數可以用 JSON 或表單。成功時回改完之後的完整清單，下一次查詢就生效。
+那一天已經有了回 409，要刪或要改的那一天不在清單裡回 404，日期或名稱不對回 400，沒有用 POST 回 405。
+
 ### `/txapi/admin_transport` — 運具對外開放與關閉（後臺）
 
 ```
@@ -452,9 +463,9 @@ GET https://{$host}/txapi/public_bus_od/plan?from_station=TPE:2219&to_station=TP
 - 搜尋：全形與半形、台與臺視為相同；完全相符（`Match: exact`）排最前，其次是開頭相符（prefix），再來是包含（contains）。
   `limit` 1～{$busLimitMax}（預設 {$busLimitDef}）；`nearby` 的 `radius` 1～{$busRadiusMax} 公尺（預設 {$busRadiusDef}）
 - 時間：`HH:MM`（過午夜取除以 1440 的餘數），另附 `*Minute` 分鐘數。`week` 0＝星期日 … 6＝星期六（同鐵路）
-- 班表 `timetable`：`Trips`（每班的發車時間、`ServiceID`、`OffsetID`）與 `Frequencies`（班距）。帶 `date` 時依星期與 `SpecialDays`
-  （停駛排除、加開加入）篩選；帶 `week` 時只依星期。服務日原樣附在 `Services`；**國定假日旗標（`NationalHolidays`）與 `ServiceTag` 不篩選**
-  （本站沒有公車的國定假日資料），回應的 `Notes` 會註明。帶 `stop` 時每班附該站的 `StopTime`；沒有站間時間的班次只有起站時間，不推算
+- 班表 `timetable`：`Trips`（每班的發車時間、`ServiceID`、`OffsetID`）與 `Frequencies`（班距）。帶 `date` 時依星期、例假日與 `SpecialDays`
+  （停駛排除、加開加入）篩選；帶 `week` 時只依星期。例假日看國定假日旗標（`NationalHolidays`），沒有這個旗標的用星期日，回應的 `meta.holiday` 是節日名稱。
+  服務日原樣附在 `Services`；**`ServiceTag` 不篩選**，回應的 `Notes` 會註明。帶 `stop` 時每班附該站的 `StopTime`；沒有站間時間的班次只有起站時間，不推算
 - 即時：`detail` 的每個子路線附 `RealTime`（預估到站、車輛到離站的網址，經由本站 `/api/` 轉發 TDX）。臺北、新北的預估到站用 `RouteUID` 查，
   會回同一路線其他子路線的站，要用 `StopUID` 對回該子路線的站序取交集
 - 票價 `fare/pair`：只有全票。`Price` 一個價格是整數、多個（不同業者或票種）是陣列；-1＝不提供售票；查不到是 `null`，原因看 `FareStatus`。
@@ -604,7 +615,7 @@ GET https://{$host}/txapi/app_trip/plan?from=TRA-1000&to=THSR-1070&to_place=佛�
 `Start`／`Goal` 的 `Minutes` 含等車，`Bus.Minutes` 與公車的 `EstMinutes` 只有車程（依距離推估）。
 
 - **接得上才列**：起點和終點同一套規則，只是過程顛倒。公車那天沒開、那個時刻以後當天已經沒有車的不列；接駁公車要在火車開車前到站，下車後也要還有公車；轉乘的每一段都對時刻。有接得上的方案時，接不上的都不列。班表有發車時刻的照時刻，只知道班距或首末班、或完全沒有資料的多算 {$planWait} 分鐘等車。
-  看班表的服務日（含停駛日）與時刻，這個方向沒有班表的看首末班；營運日以 04:00 換日。國定假日只看資料有沒有寫。
+  看班表的服務日（含停駛日）與時刻，這個方向沒有班表的看首末班；營運日以 04:00 換日。例假日看資料寫的國定假日，沒寫的用星期日。
   地標最近的車站都接不上時，再試最多 {$planMore} 個公車開得到的車站（離另一端比較近的優先）；多試的時候算不完就照列已經算好的。還是沒有，才列只知道距離的方案（可以搭計程車）：那一頭的 `Bus` 是 null
 - **首班車、末班車**（`time=first`、`last`）：公車方案照時刻排（首班最早到的、末班最晚開的先列；給了 `prefer` 先照它），並多試附近幾個車站。只看地點附近的車站，要在很遠的車站才接得到的公車（例如左營經枋寮到墾丁）可能漏掉，可以用 `trips` 查隔天的 `search_time=03:55&by=arr` 對一次
 - **`Uncertain`**：這個方案不確定的地方，空陣列＝都照時刻表。`train` 有推估的班次時刻、`busEstimate` 有公車而且照班次資料推估（班表、班距或首末班）、`bus` 有公車但沒有任何班次資料、`distance` 車站到地標只知道距離、`place` 車站是照參數給的、沒有核對過。只有 `busEstimate` 時註明是預估參考就好，有其他的要提醒用戶實際資料可能不同
@@ -696,6 +707,7 @@ POST https://{$host}/txapi/app_ai/chat     送出一句話，以 SSE 回覆
 | `admin_download` | `status`、`sync`、`prune`、`refresh`、`mirror`（都要帶 `service=tdx`、`transport`） | 見 `/txapi/download` 說明。讀取權限即可的：`status`（後臺「離線資料」頁：檔案、資料庫、開放狀態、TDX 額度；公車另有各範圍的 DataVersion、上次檢查時間、待抓的 API 與更新紀錄，`log=` 筆數）、`mirror`（主機上已存檔的清單與檔案，給本機新環境同步離線資料）、`sync` 帶 `dry_run=1`（只列要做的事）、`prune` 不帶 `confirm` |
 | `admin_download_to_sqlite` | `status`、`build`、`rollback`、`quality`（都要帶 `transport`；`quality` 只有 `bus`） | 見上方 |
 | `admin_transport` | `status`；`enable`、`disable`（POST，帶 `transport`） | 見上方：運具對外開放與關閉 |
+| `admin_holiday` | `list`；`save`（POST date、zh、en，改日期時帶 old_date）、`delete`（POST date） | 例假日：年度節日的日期與中英文名稱（後臺「例假日」）。查詢帶 `date`（或沒帶 `week`、用現在）時，例假日用時刻表自己註明的國定假日班次，沒註明的用星期日的 |
 | `admin_transfer` | `build_groups`、`history`、`restore` | 轉乘群組產生、產生檔舊版與換回。`transfer_seed.json` 改過（雜湊與上次重建不同）、或下載／同步了新的離線資料時，第一次查詢會自動重建轉乘群組與里程（不必手動 `build_groups`） |
 | `admin_finder` | `status`；其餘同 `/txapi/finder` 的查詢 | 面板「查詢功能」（`admin_finder`）、「查詢測試」（`admin_finder_try`） |
 | `admin_traffic` | `list`、`ip`、`blocks`；`block`、`unblock`（POST） | 各 IP 的請求頻率與總量（保留 {$trafficDays} 天）、封鎖與解鎖；被封鎖的 IP 回 403（40303），已登入或帶 PAT 的請求除外 |

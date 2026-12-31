@@ -983,6 +983,10 @@
   color: #9fb6d8;
   font-size: 11px;
 }
+.v3-board__hint.is-holiday {
+  color: #ffb9b0;
+  font-weight: 700;
+}
 .v3-board__tag {
   font-size: 11px;
   font-weight: 700;
@@ -1086,6 +1090,13 @@
 }
 .v3-daychip.is-on small {
   color: var(--v3-navy);
+}
+/* 例假日：星期用紅字（同月曆） */
+.v3-daychip.is-holiday b {
+  color: #ffb9b0;
+}
+.v3-daychip.is-holiday.is-on b {
+  color: #b3160f;
 }
 .v3-daychip:focus-visible,
 .v3-dseg button:focus-visible,

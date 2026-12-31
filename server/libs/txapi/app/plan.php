@@ -237,7 +237,7 @@ function appPlanEnv()
             foreach (array_chunk($uids, 400) as $chunk) {
                 $n += array_column(appDb()->all('SELECT s.station_uid AS uid, COUNT(*) AS n FROM train_stop s JOIN train t ON t.train_key = s.train_key
                                                  WHERE s.station_uid IN (' . implode(',', array_fill(0, count($chunk), '?')) . ') AND (t.weekmask & ?) != 0
-                                                 GROUP BY s.station_uid', array_merge($chunk, [1 << $week])), 'n', 'uid');
+                                                 GROUP BY s.station_uid', array_merge($chunk, [1 << holidayDayType($week)])), 'n', 'uid');
             }
             return $n;
         },
@@ -305,6 +305,9 @@ function appPlanCompute(array $q, array $env)
     // 時刻條件那一天的日期：公車的停駛日要看日期，不能只看星期
     $base = DateTimeImmutable::createFromFormat('!Y-m-d', ($q['date'] ?? $env['now'])->format('Y-m-d'));
     $env['day'] = $base->modify('+' . (($at['week'] - (int) $base->format('w') + 7) % 7) . ' days');
+    if (!isset($q['at'])) {
+        holidayBase($env['day']->format('Y-m-d'));   // 旅程（帶 at）自己說過查哪一天：只給星期時不看例假日
+    }
     // 這次查的時刻條件：沒說日期、時刻的已經換成真的值，照 Date、Time、By 再查一次結果一樣；Day 是方案的分鐘數從哪一天 0 時起算（末班車查的是隔天凌晨抵達）
     $last = $q['time'] === 'last';
     $out['At'] = ['Date' => $env['day']->modify($last ? '-1 day' : '+0 day')->format('Y-m-d'), 'Time' => $at['timed'] ? appHM($at['minute']) : $q['time'], 'By' => $last ? $q['by'] : $at['by'], 'Day' => $env['day']->format('Y-m-d')];

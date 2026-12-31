@@ -1,0 +1,20 @@
+{
+  "Note": "後臺「例假日」頁的快選名稱：中華民國全國放假的紀念日與節日（紀念日及節日實施條例）。day 是每年固定的月日，沒有的（農曆節日、清明、補假）日期由管理者照當年的行事曆選",
+  "Names": [
+    { "zh": "元旦", "en": "New Year's Day", "day": "01-01" },
+    { "zh": "小年夜", "en": "Day before Lunar New Year's Eve" },
+    { "zh": "除夕", "en": "Lunar New Year's Eve" },
+    { "zh": "春節", "en": "Lunar New Year" },
+    { "zh": "和平紀念日", "en": "Peace Memorial Day", "day": "02-28" },
+    { "zh": "兒童節", "en": "Children's Day", "day": "04-04" },
+    { "zh": "清明節", "en": "Tomb Sweeping Day" },
+    { "zh": "勞動節", "en": "Labor Day", "day": "05-01" },
+    { "zh": "端午節", "en": "Dragon Boat Festival" },
+    { "zh": "中秋節", "en": "Mid-Autumn Festival" },
+    { "zh": "教師節", "en": "Teachers' Day", "day": "09-28" },
+    { "zh": "國慶日", "en": "National Day", "day": "10-10" },
+    { "zh": "光復節", "en": "Taiwan Retrocession Day", "day": "10-25" },
+    { "zh": "行憲紀念日", "en": "Constitution Day", "day": "12-25" },
+    { "zh": "補假", "en": "Day off in Lieu" }
+  ]
+}

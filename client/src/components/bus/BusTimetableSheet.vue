@@ -13,6 +13,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import V3Sheet from '@/components/V3Sheet.vue'
 import { busName } from '@/stores/bus'
+import { useTransportStore } from '@/stores/transports'
 import { addDays, dayMin, hm, hourRows, shownMinute, tripKey, weekOf } from '@/utils/busTimetable'
 
 const props = defineProps({
@@ -38,6 +39,7 @@ const props = defineProps({
 })
 const emit = defineEmits(['update:modelValue', 'update:date', 'update:dir', 'update:at', 'open', 'retry'])
 const { t } = useI18n()
+const transports = useTransportStore()
 
 const days = computed(() =>
   Array.from({ length: 7 }, (_, i) => {
@@ -45,9 +47,13 @@ const days = computed(() =>
     const [, m, dd] = d.split('-').map(Number)
     const wd = t(`v3.wdShort.${weekOf(d)}`)
     const top = i === 0 ? t('v3.form.today') : i === 1 ? t('v3.form.tomorrow') : t(`v3.wd.${weekOf(d)}`)
-    return { d, top, sub: `${m}/${dd}`, aria: t('v3.band.date', { m, d: dd, wd }) }
+    const holiday = transports.holidayName(d)
+    return { d, top, sub: `${m}/${dd}`, holiday, aria: [t('v3.band.date', { m, d: dd, wd }), holiday].filter(Boolean).join(' ') }
   }),
 )
+
+/** 選的那天是例假日：節日名稱 */
+const holiday = computed(() => transports.holidayName(props.date))
 
 const isToday = computed(() => props.date === props.today)
 const rows = computed(() => (props.table ? hourRows(props.table.trips, props.table.start) : []))
@@ -146,7 +152,7 @@ watch(
           type="button"
           role="radio"
           class="btt-day"
-          :class="{ 'is-on': x.d === date }"
+          :class="{ 'is-on': x.d === date, 'is-holiday': x.holiday }"
           :aria-checked="x.d === date ? 'true' : 'false'"
           :aria-label="x.aria"
           @click="emit('update:date', x.d)"
@@ -155,6 +161,7 @@ watch(
           <small>{{ x.sub }}</small>
         </button>
       </div>
+      <p v-if="holiday" class="btt-holiday">{{ t('holiday.on', { name: holiday }) }}</p>
 
       <train-spinner v-if="loading" block :text="t('common.loading')" />
       <p v-else-if="error" class="bus-msg is-error">
@@ -300,6 +307,15 @@ watch(
 .btt-day b {
   font-size: 13px;
   white-space: nowrap;
+}
+.btt-day.is-holiday b,
+.btt-holiday {
+  color: #c8201a;
+}
+.btt-holiday {
+  margin: 6px 2px 0;
+  font-size: 13px;
+  font-weight: 700;
 }
 .btt-day small {
   font: 600 11.5px/1.2 var(--v3-num);

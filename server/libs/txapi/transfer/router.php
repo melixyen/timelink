@@ -25,7 +25,7 @@ function transferHM($sec)
     return sprintf('%02d:%02d', intdiv($m, 60), $m % 60);
 }
 
-/** 載入某星期的路網時刻資料（列車 trip、捷運營運路線、轉乘） */
+/** 載入某星期（0～6；7＝例假日，見 holiday.php）的路網時刻資料（列車 trip、捷運營運路線、轉乘） */
 function transferRouterData(SqliteDao $db, $week)
 {
     $mask = 1 << $week;

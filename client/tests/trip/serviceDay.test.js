@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { leaveDay, parseDay, serviceNow, shiftFromDay } from '@/utils/serviceDay'
+import { leaveDay, nearDate, parseDay, queryDateOf, serviceNow, shiftFromDay } from '@/utils/serviceDay'
 
 // 2026-12-24 星期四
 const at = (h) => new Date(2026, 11, 24, h, 0)
@@ -8,6 +8,14 @@ const at = (h) => new Date(2026, 11, 24, h, 0)
 test('營運日：04:00 起算，半夜還是前一天', () => {
   assert.deepEqual([serviceNow(at(3)).getDay(), serviceNow(at(4)).getDay()], [3, 4])
   assert.deepEqual([parseDay('first'), parseDay('last'), parseDay('all'), parseDay()], ['first', 'last', '', ''])
+})
+
+test('表單查的是哪一天：從今天起七天內的那個星期幾；半夜列首末班時從前一天算', () => {
+  assert.equal(queryDateOf({ week: 4, day: '' }, at(10)), '2026-12-24')
+  assert.equal(queryDateOf({ week: 5, day: '' }, at(10)), '2026-12-25')
+  assert.equal(queryDateOf({ week: '3', day: '' }, at(1)), '2026-12-30')
+  assert.equal(queryDateOf({ week: 3, day: 'last' }, at(1)), '2026-12-23')
+  assert.equal(queryDateOf({ week: 0, day: '' }, new Date(2026, 11, 31, 10)), '2027-01-03')
 })
 
 test('不再列首末班：半夜看的是前一天的，換成今天；別的日子不動', () => {
@@ -25,4 +33,11 @@ test('列首末班時換時間：首班往後、末班往前，從列出來的�
   assert.deepEqual(shiftFromDay({ day: 'last', week: 6 }, top, -30), { week: 0, time: '00:30', by: 'arr' })
   assert.deepEqual(shiftFromDay({ day: 'last', week: 6 }, top, -90), { week: 6, time: '23:30', by: 'arr' })
   assert.deepEqual([shiftFromDay({ day: 'first', week: 4 }, top, -10), shiftFromDay({ day: 'last', week: 4 }, top, 10), shiftFromDay({ day: 'last', week: 4 }, undefined, -10)], [null, null, null])
+})
+
+test('結果裡另一個營運日是哪一天：前後三天內的那個星期幾', () => {
+  assert.equal(nearDate('2027-01-01', 5), '2027-01-01')
+  assert.equal(nearDate('2027-01-01', 4), '2026-12-31')
+  assert.equal(nearDate('2027-01-01', '6'), '2027-01-02')
+  assert.equal(nearDate('2027-01-01', 1), '2027-01-04')
 })

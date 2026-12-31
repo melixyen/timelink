@@ -170,7 +170,7 @@ SPDX-License-Identifier: Unicode-3.0
 - `app_trip/direct` 也列繞東部等遠路的直達車，由使用者判斷；每班帶 `Path`（路線代號與該路線內的起訖站代號）與 TDX 的 `Direction`（臺鐵 0＝順行＝順時針），可用 `direction=0|1` 篩選
 - 自帶 TDX token 用 `X-TDX-Authorization: Bearer <TDX access token>`：有帶就用使用者自己的額度，被拒絕時直接回錯誤，不改用伺服器的金鑰；票價用版控的離線資料，不走這個標頭
 - 可依主機等級調整的上限與逾時都在 `libs/config.json`，各站在 `custom/libs/config.json` 或後臺「設定管理」覆蓋
-- 離線資料只分星期幾，不分實際日期
+- 離線資料分星期幾和例假日，不分實際日期（公車指定日期的停駛、加開除外）。例假日在後臺「例假日」頁設定；查詢帶日期時，時刻表自己有寫國定假日的照它，沒寫的用星期日的班次。只帶星期幾的（研究模式）不看例假日。規則在 `libs/txapi/holiday.php`
 
 **Repo 與佈署**
 

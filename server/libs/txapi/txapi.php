@@ -21,6 +21,7 @@ require_once __DIR__ . '/querylimit.php';     // 自訂查詢 API 的同一 IP �
 require_once __DIR__ . '/docs.php';           // readme、status
 require_once __DIR__ . '/agentguide.php';     // readme/agent、/llms.txt：給 AI agent 的查詢指引
 require_once __DIR__ . '/transport.php';      // 運具對照表（TRANSPORTS）與 transport 參數
+require_once __DIR__ . '/holiday.php';        // 例假日：日期 → 用哪一種時刻表
 require_once __DIR__ . '/monitor.php';        // monitor（面板公開資料）
 require_once __DIR__ . '/download.php';       // download、admin_download
 require_once __DIR__ . '/finderdb.php';       // download → SQLite、admin_download_to_sqlite
@@ -70,6 +71,7 @@ const APP_ACTIONS = [
     'admin_download'           => 'actionAdminDownload',         // 下載同步、強制更新、清理
     'admin_download_to_sqlite' => 'actionAdminDownloadToSqlite', // finder 資料庫狀態與重建
     'admin_transport'          => 'actionAdminTransport',        // 運具開放與關閉（開放前檢查）
+    'admin_holiday'            => 'actionAdminHoliday',          // 例假日：年度節日的日期與中英文名稱
     'admin_transfer'           => 'actionAdminTransfer',         // 轉乘群組產生、產生檔舊版與換回
     'admin_finder'             => 'actionAdminFinder',           // 面板「查詢功能」「查詢測試」
     'admin_traffic'            => 'actionAdminTraffic',          // 各 IP 流量、封鎖與解鎖

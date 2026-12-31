@@ -319,7 +319,8 @@ function appPublicInfoInit()
     }
     // Ai：AI 助理有設定（網址與金鑰都有填、沒關閉）才帶；沒有這一項時前端完全不顯示聊天圓球
     $ai = aiInitInfo();
-    appSend(['transports' => $list] + ($ai ? ['Ai' => $ai] : []));
+    // Holidays：接下來一個月的例假日（日期與名稱）：選日期的地方標出來，前端篩公車班表也用
+    appSend(['transports' => $list, 'Holidays' => holidaySoon()] + ($ai ? ['Ai' => $ai] : []));
 }
 
 /** 系統的時刻資料性質 */
@@ -386,8 +387,9 @@ function appPublicInfoCalendar()
     appSend([
         'ServiceDay' => ['Start' => '04:00', 'End' => '27:59',
                          'Note' => '時刻表依營運日：04:00 起到隔天 03:59 止，午夜後寫 24 時以後（00:30 → 24:30）；火車的營運日是列車從起點發車的那一天。查詢的時間參數是標準時間，由 API 換算成對應營運日的時刻表（星期三 02:00＝星期二營運日的 26:00）；也照收 24 時以後的寫法，星期三 24:20 與星期四 00:20 同義'],
-        'Query'      => ['week' => '0～6（0＝星期日）', 'date' => 'YYYY-MM-DD，換算成星期',
-                         'Note' => '目前用定期時刻表（依星期），還沒有接指定日期的時刻表（國定假日、連假加班車）'],
+        'Query'      => ['week' => '0～6（0＝星期日）', 'date' => 'YYYY-MM-DD，換算成星期；那天是例假日時用例假日的班次',
+                         'Note' => '用定期時刻表（依星期）。帶 date（或沒帶 week、用現在）時，例假日用時刻表自己註明的國定假日班次，沒註明的用星期日的；只帶 week 時不看例假日。沒有接指定日期的時刻表（連假加班車）'],
+        'Holidays'   => holidaySoon(),
         'Data'       => ['DataUpdatedAt' => appDataUpdatedAt($db), 'TransferGroupsGeneratedAt' => $g['GeneratedAt'] ?? null,
                          'DownloadComplete' => !$missing, 'DownloadMissing' => count($missing)],
     ]);

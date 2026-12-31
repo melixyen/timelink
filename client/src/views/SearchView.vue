@@ -36,6 +36,7 @@ import V3Icon from '@/components/V3Icon.vue'
 import { usePublicStationStore } from '@/stores/publicStation'
 import { usePublicLineStore } from '@/stores/publicLine'
 import { journeyKeys, weekNames } from '@/stores/search'
+import { useTransportStore } from '@/stores/transports'
 import { busLegColor, isBusLeg } from '@/utils/busLeg'
 import { extraOn, extraQuery, readExtra } from '@/utils/extra'
 import { serviceDays, textOn } from '@/utils/format'
@@ -55,6 +56,7 @@ const stationStore = usePublicStationStore()
 const lineStore = usePublicLineStore()
 const page = useSearchPage()
 const search = page.store()
+const transports = useTransportStore()
 /** 不能再查：查詢中，或表單有一端還沒選好 */
 const blocked = computed(() => search.loading || !search.canSearch)
 const layout = useLayout()
@@ -804,6 +806,7 @@ const byKey = computed(() => (search.meta?.by === 'arr' ? 'arr' : 'dep'))
       :page="isMobile"
       :leg="railStops?.leg || null"
       :week="weekOf(railStops?.journey)"
+      :on="transports.stationDay(weekOf(railStops?.journey), search.meta).on"
     />
     <TripBusStops v-model="busOpen" :leg="busStops.leg" :view="busStops.view" />
 

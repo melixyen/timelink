@@ -432,7 +432,8 @@ function planRailSort(p, env) {
 async function planStation(p, env) {
   const s = await pickStation(p.name, p.system, env)
   const query = { s: s.StationUID }
-  if (p.date) query.w = String(weekOf(p.date))
+  // 帶 on：那天是例假日時，車站頁改列假日班表（不是例假日就不看）
+  if (p.date) Object.assign(query, { w: String(weekOf(p.date)), on: p.date })
   return { effects: [{ type: 'route', path: '/station', query }], did: { key: 'station', station: s.StationUID } }
 }
 

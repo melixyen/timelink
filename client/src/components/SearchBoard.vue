@@ -7,7 +7,8 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import FlipTime from '@/components/FlipTime.vue'
 import { nextSlot } from '@/utils/nextSlot'
-import { leaveDay, serviceNow } from '@/utils/serviceDay'
+import { leaveDay, serviceNow, ymdOf } from '@/utils/serviceDay'
+import { useTransportStore } from '@/stores/transports'
 
 const props = defineProps({
   search: { type: Object, required: true },
@@ -15,6 +16,7 @@ const props = defineProps({
   short: { type: Boolean, default: false },
 })
 const { t } = useI18n()
+const transports = useTransportStore()
 const form = props.search.form
 const isTraveler = computed(() => props.search.isTraveler)
 /** 旅客模式選中的出發或到達；列首班、末班時都沒選 */
@@ -27,17 +29,21 @@ const days = computed(() => {
   return Array.from({ length: 7 }, (_, i) => {
     const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i)
     const week = d.getDay()
+    const holiday = transports.holidayName(ymdOf(d))
     return {
+      holiday,
       i,
       week,
       today: i < 2 && week === today,
       // 系統依星期設計參數，所以每一格上排一律寫星期；今天在下排輪播日期與「今天」
       label: t(`v3.wd.${week}`),
       date: `${d.getMonth() + 1}/${d.getDate()}`,
-      full: `${i < 2 && week === today ? `${t('v3.form.today')} ` : ''}${t(`week.${week}`)} ${d.getMonth() + 1}/${d.getDate()}`,
+      full: `${i < 2 && week === today ? `${t('v3.form.today')} ` : ''}${t(`week.${week}`)} ${d.getMonth() + 1}/${d.getDate()}${holiday ? ` ${holiday}` : ''}`,
     }
   })
 })
+/** 選中的那天是例假日：節日名稱（標題旁寫出來，提醒是照假日班表） */
+const holiday = computed(() => days.value.find((d) => d.week === Number(form.week))?.holiday || '')
 const weeks = computed(() => Array.from({ length: 7 }, (_, w) => ({ w, label: t(`v3.wdShort.${w}`), full: t(`week.${w}`) })))
 
 function pickTime(v) {
@@ -64,7 +70,7 @@ function setNow() {
 <template>
   <div class="v3-board">
     <template v-if="isTraveler">
-      <div class="v3-board__k">{{ t('v3.form.day') }}<span class="v3-board__hint">{{ t('v3.form.dayHint') }}</span></div>
+      <div class="v3-board__k">{{ t('v3.form.day') }}<span v-if="holiday" class="v3-board__hint is-holiday">{{ t('holiday.on', { name: holiday }) }}</span><span v-else class="v3-board__hint">{{ t('v3.form.dayHint') }}</span></div>
       <div class="v3-chips7" role="radiogroup" :aria-label="t('v3.form.day')">
         <button
           v-for="d in days"
@@ -72,7 +78,7 @@ function setNow() {
           type="button"
           role="radio"
           class="v3-daychip"
-          :class="{ 'is-on': d.week === Number(form.week) }"
+          :class="{ 'is-on': d.week === Number(form.week), 'is-holiday': d.holiday }"
           :aria-checked="d.week === Number(form.week) ? 'true' : 'false'"
           :aria-label="d.full"
           @click="form.week = d.week"

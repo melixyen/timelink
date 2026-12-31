@@ -13,6 +13,7 @@ import { useJourneyView } from '@/composables/useJourneyView'
 import { usePublicLineStore } from '@/stores/publicLine'
 import { usePublicStationStore } from '@/stores/publicStation'
 import { useSearch } from '@/composables/useSearchPage'
+import { useTransportStore } from '@/stores/transports'
 import { distanceText } from '@/ai/cards'
 import { busName } from '@/stores/bus'
 import { odLegRoute, odServiceText } from '@/utils/busOd'
@@ -31,6 +32,7 @@ const { t, nameOf } = v
 const lineStore = usePublicLineStore()
 const stationStore = usePublicStationStore()
 const search = useSearch()
+const transports = useTransportStore()
 
 const items = computed(() => v.timelineItems(props.journey))
 const isDesktop = computed(() => props.variant === 'desktop')
@@ -96,9 +98,7 @@ function stationTo(leg, end) {
     if (src ? src !== 'timetable' : leg.DataTier !== 'real') return null
   }
   const w = props.journey?.Week ?? search.meta?.service_week ?? search.meta?.week
-  const query = { s: st.StationUID }
-  if (w !== null && w !== undefined && w !== '') query.w = String(w)
-  return { path: '/station', query }
+  return { path: '/station', query: { s: st.StationUID, ...transports.stationDay(w, search.meta) } }
 }
 
 const rows = computed(() => items.value.map((it) => (it.kind === 'ride' ? { ...it, r: ride(it) } : it)))

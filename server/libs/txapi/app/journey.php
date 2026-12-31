@@ -620,13 +620,15 @@ function appServiceSlices($week, $date, $start, $end)
             'meta' => appServiceMeta($week, $date, $aw) + array_filter(['start' => $start === null ? null : $std($start), 'end' => $end === null ? null : $std($end)])];
 }
 
-/** meta 的營運日欄位：week、weekday＝使用者給的（標準時間的那一天），service_week、service_weekday、service_date（給了 date 時）＝方案時刻所在的營運日 */
+/** meta 的營運日欄位：week、weekday＝使用者給的（標準時間的那一天），service_week、service_weekday、service_date（給了 date 時）＝方案時刻所在的營運日；
+ * holiday、service_holiday＝這兩天是例假日時的日期與名稱（時刻照例假日的班次） */
 function appServiceMeta($week, $date, $serviceWeek)
 {
     $out = ['week' => $week, 'weekday' => FINDER_WEEKDAYS[$week], 'service_week' => $serviceWeek, 'service_weekday' => FINDER_WEEKDAYS[$serviceWeek]];
     if ($date !== null) {
         $days = (($serviceWeek - $week) % 7 + 10) % 7 - 3;   // 前後幾天（-3～3）
         $out['service_date'] = (new DateTime($date, new DateTimeZone('Asia/Taipei')))->modify(($days >= 0 ? '+' : '') . $days . ' day')->format('Y-m-d');
+        $out += array_filter(['holiday' => holidayOn($date), 'service_holiday' => holidayOn($out['service_date'])]);
     }
     return $out;
 }
@@ -854,7 +856,7 @@ function appJourneyCovered(array $list, array $j, $mask)
 function appRaptorBan(array &$d, $week, $mask)
 {
     static $cache = [];
-    $k = $week . '|' . $mask;
+    $k = $d['mask'] . '|' . $mask;
     if (!isset($cache[$k])) {
         $ban = [];
         if ($mask) {

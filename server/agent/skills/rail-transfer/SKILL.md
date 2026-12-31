@@ -104,6 +104,8 @@ description: 本站 軌道轉乘的資料與演算法——轉乘群組 Transfer
 ## RAPTOR（transferRaptor；舊 func=route 的記錄與現在的核心）
 
 - 第 k 輪＝搭第 k 班車（最多 `Router.MaxTrips` 班），出發後 `Router.HorizonSeconds` 秒內到達（transfer_settings.json；例如 6 班、12 小時）
+- 例假日是第 8 種日子（`weekmask` 的 bit 7，建資料庫時標好）：星期的加減照舊用 0～6，真正篩班次時才經 `holidayDayType()` 換算（`libs/txapi/holiday.php`）。
+  新增篩班次的地方要一起經過它，不要直接 `1 << $week`
 - 列車（臺鐵、高鐵）：`train`、`train_stop` 依星期篩選，每班一條 trip；到站秒＝離站 sort_min×60 −（離站−到站）
 - 捷運、輕軌：營運路線＝`metro_travel` 的站距表（route／direction／train_type），機捷、淡海、安坑用 `metro_travel_od`
   以 `StationOfRoute` 站序、首站到各站秒數為偏移。在 j 站上車＝j 站 `metro_dep` 下一班（同路線、終點在本營運路線 j 站之後；
@@ -710,6 +712,7 @@ description: 本站 軌道轉乘的資料與演算法——轉乘群組 Transfer
 
 - `php agent/skills/rail-transfer/scripts/trips_test.php`：`app_trip/trips` 的起訖代碼、公車路由字串、合成方案與挑選、公車估計車程（方案用假的；別名站讀轉乘規則，本機要有鐵路的離線資料）。改了 `trips.php`、`route.php`、`busod.php` 就跑
 - `php agent/skills/rail-transfer/scripts/tripnet_test.php`：旅程的鐵路＋公車一起找（公車路網檔、起訖點的規則、快幾分鐘才補、保底、以抵達為準、一段時間、路由文字再查一次）。用本機的鐵路和公車離線資料，只檢查規則，不寫死班次。改了 `tripnet.php`、`busruns.php`、`trips.php` 就跑
+- `php agent/skills/rail-transfer/scripts/holiday_test.php`：例假日用的班次（資料庫和原始時刻表比、整個查詢和星期日比、前後的營運日、只給星期時不變、公車服務日）。改了 `holiday.php`、`finderdb.php` 的 `weekmask`、或篩班次的地方就跑
 - `php agent/skills/rail-transfer/scripts/route_regression.php`：跑 `agent/skills/rail-transfer/tests/route_cases.json` 的案例，全部要通過；`--case=ID` 只跑一條。
 - 案例檔不存班次時刻（使用者規則 2026-12：存時刻的話時刻表一改就失敗）。每次執行都用目前的時刻表當場判斷：
   - 最佳值對照 RAPTOR：同一份時刻表、同一個排除條件，RAPTOR 直接在班次上搜尋（不經過路由）算出時段內的最早到達（抵達時刻模式：最晚出發）與最少轉乘；journeys（與 API 同一個 appJourneysCompute，帶 variants）的代表方案、最少轉乘比它差就是路由不見或被篩掉，算失敗。比它好只提示（RAPTOR 的模型差異）。案例不用特例站碼（例如臺北-環島 TRA-1001，資料上的別名站），起訖用一般車站。

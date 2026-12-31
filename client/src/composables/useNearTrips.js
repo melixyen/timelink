@@ -7,6 +7,7 @@ import { shallowReactive, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { config } from '@/config'
 import { apiErrorText } from '@/utils/apiError'
+import { addDays } from '@/utils/busTimetable'
 import { serviceDays } from '@/utils/format'
 import { moreWindow, moveMinutes, nearRoute, nearTrips, nearWindow, windowParams } from '@/utils/nearTrip'
 import { parseShareKey, shareKey } from '@/utils/shareTrip'
@@ -47,7 +48,7 @@ export function useNearTrips({ search, dayBase }) {
   /** 查一段時間 → 班次，分鐘和畫面上的方案同一個起點。route 沿用卡片的：後端回的寫得比較細，分享連結認的是卡片那一種 */
   async function ask(journey, win) {
     const { day, ...params } = windowParams(win, search.meta?.week ?? search.asked.week)
-    const res = await search.runsOf(nearRoute(journey), { ...params, limit: LIMIT })
+    const res = await search.runsOf(nearRoute(journey), { ...params, ...(search.meta?.date ? { date: addDays(search.meta.date, day) } : {}), limit: LIMIT })
     const shift = (day + serviceDays(res.meta) - dayBase.value) * 1440
     return (res.data?.journeys || []).map((j) => ({ ...moveMinutes(j, shift), route: journey.route, Tags: [] }))
   }

@@ -34,7 +34,7 @@ function appServiceNow()
     return [(int) $now->format('w'), $now->format('Y-m-d'), $min];
 }
 
-/** week（0～6）或 date（YYYY-MM-DD）；都沒給用現在的營運日。回傳 [week, date|null] */
+/** week（0～6）或 date（YYYY-MM-DD）；都沒給用現在的營運日。回傳 [week, date|null]。有日期的查詢會看那天是不是例假日（holiday.php） */
 function appParamWeek()
 {
     $date = appParam('date');
@@ -43,6 +43,7 @@ function appParamWeek()
         if (!$d || $d->format('Y-m-d') !== $date) {
             appFail(40020, ['param' => 'date', 'detail' => '格式是 YYYY-MM-DD']);
         }
+        holidayBase($date);
         return [(int) $d->format('w'), $date];
     }
     $w = appParam('week');
@@ -50,9 +51,11 @@ function appParamWeek()
         if (!preg_match('/^[0-6]$/', $w)) {
             appFail(40020, ['param' => 'week', 'detail' => '要是 0～6（0＝星期日）']);
         }
+        holidayBase(null);
         return [(int) $w, null];
     }
     list($week, $date) = appServiceNow();
+    holidayBase($date);
     return [$week, $date];
 }
 
@@ -132,10 +135,11 @@ function appStopMinutes(array $list, $startMin)
 // ================================================================
 // 路網時刻資料與列車分類
 
-/** 某星期的路網時刻資料（每次請求每個星期載入一次） */
+/** 某星期的路網時刻資料（每次請求每種日子載入一次；查詢日是例假日時是例假日的班次，見 holidayDayType） */
 function &appRouterData($week)
 {
     $cache = &appRouterCache();
+    $week = holidayDayType($week);
     if (!isset($cache[$week])) {
         $cache[$week] = transferRouterData(appDb(), $week);
     }
@@ -189,9 +193,10 @@ function appRideClass(array &$d, array $par)
     return appClassHasSplit($p['system']) ? appTrainClassByStops(appLineStationsOf($p['system'], $p['line']), $p['st']) : APP_CLASS_LOCAL;
 }
 
-/** 班次代碼：臺鐵、高鐵是車次代碼（TRA-1132）；捷運整列車 SYS-LINE-R<雜湊>-<班>-w<星期>；捷運營運路線 SYS-LINE-P<雜湊>-<站序>-<時刻群組>-<秒>-w<星期> */
+/** 班次代碼：臺鐵、高鐵是車次代碼（TRA-1132）；捷運整列車 SYS-LINE-R<雜湊>-<班>-w<星期，7＝例假日>；捷運營運路線 SYS-LINE-P<雜湊>-<站序>-<時刻群組>-<秒>-w<星期> */
 function appTrainCode(array &$d, array $par, $week)
 {
+    $week = holidayDayType($week);
     if ($par[0] === 'trip') {
         return $d['trips'][$par[1]]['key'];
     }
@@ -212,6 +217,7 @@ function appMetroTrainTypeName($code)
 /** 搭乘段的輸出（核心 B、轉乘串接共用） */
 function appRideOut(array &$d, array $par, $arrSec, $week, $class = null)
 {
+    $week = holidayDayType($week);
     // 同一段、同一班車的輸出在一次請求裡只算一次（使用者規則 2026-11：路由與時刻分開，找過的同一段直接從記憶體取用，請求結束由 PHP 回收）：
     // 好幾條路由共用同一段搭乘（例如臺北搭同一班區間車到鶯歌）時，車次資訊、經過的路線、代表路線與里程不再重算
     static $cache = [];
@@ -755,7 +761,7 @@ function appStationDepartureRows($uid, array $f)
     $sys = substr($uid, 0, strpos($uid, '-'));
     $isTrain = in_array($sys, FINDER_TRAIN_SYSTEMS, true);
     $where = '';
-    $params = [$uid, 1 << $f['week']];
+    $params = [$uid, 1 << holidayDayType($f['week'])];
     $col = $isTrain ? 's.sort_min' : 'd.sort_min';
     if ($f['start'] !== null) {
         $where .= " AND $col >= ?";
@@ -1057,7 +1063,7 @@ function appTrainStops()
     $m = appModel();
     $code = appParamRequired('train', '班次代碼，例如 TRA-1132');
     // 捷運：SYS-LINE-R<雜湊>-<班>-w<星期> 或 SYS-LINE-P<雜湊>-<站序>-<時刻群組>-<秒>-w<星期>
-    if (preg_match('/^([A-Z]+)-([A-Za-z0-9]+)-([RP])([0-9a-f]{' . APP_RUN_HASH_LEN . '})-([0-9-]+)-w([0-6])$/', $code, $mm)) {
+    if (preg_match('/^([A-Z]+)-([A-Za-z0-9]+)-([RP])([0-9a-f]{' . APP_RUN_HASH_LEN . '})-([0-9-]+)-w([0-7])$/', $code, $mm)) {
         appTrainStopsMetro($code, $mm);
     }
     $row = $db->row('SELECT * FROM train WHERE train_key = ?', [$code])
@@ -1094,7 +1100,7 @@ function appTrainStops()
         'LineUIDs' => $lineUids,
         'Origin' => $st($info['StartingStationUID'] ?? ''), 'Destination' => $st($info['EndingStationUID'] ?? ''),
         'Weekdays' => appWeekdaysOf($row['weekmask']), 'ServiceDay' => json_decode($row['service_day'], true),
-        'RunsOnWeek' => $week === null ? null : (((int) $row['weekmask'] & (1 << $week)) !== 0),
+        'RunsOnWeek' => $week === null ? null : (((int) $row['weekmask'] & (1 << holidayDayType($week))) !== 0),
         'Note' => $info['Note'] ?? '', 'count' => $n, 'Stops' => $list,
     ], $week === null ? [] : ['week' => $week, 'weekday' => FINDER_WEEKDAYS[$week]]);
 }

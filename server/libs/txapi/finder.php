@@ -186,6 +186,7 @@ function finderWeek($required = true)
         if (!$d || $d->format('Y-m-d') !== $date) {
             sendJson(400, ['ok' => false, 'error' => 'date must be YYYY-MM-DD']);
         }
+        holidayBase($date);
         return [(int) $d->format('w'), $date];
     }
     $w = trim((string) ($_GET['week'] ?? ''));
@@ -307,7 +308,7 @@ function finderRailStationTime(SqliteDao $db, array $tables)
     $sortCol = $isTrain ? 's.sort_min' : 'd.sort_min';
     $dirCol = $isTrain ? 't.direction' : 'g.direction';
     $where = '';
-    $params = [$st['uid'], 1 << $week];
+    $params = [$st['uid'], 1 << holidayDayType($week)];
     if ($start !== null) {
         $where .= " AND $sortCol >= ?";
         $params[] = $start;
@@ -511,7 +512,7 @@ function finderRailTrainTime(SqliteDao $db, array $tables)
         }
         if ($week !== null) {
             $where .= ' AND (t.weekmask & ?) != 0';
-            $params[] = 1 << $week;
+            $params[] = 1 << holidayDayType($week);
         }
         if ($types) {
             $in = implode(',', array_fill(0, count($types), '?'));
@@ -922,7 +923,7 @@ function finderMetroTripTime(SqliteDao $db, array $tables)
     list($week, $date) = finderWeek(true);
     $start = finderTimeParam('start');
     $end = finderTimeParam('end');
-    $mask = 1 << $week;
+    $mask = 1 << holidayDayType($week);
     list($sortField, $sortDesc) = finderSortParam(['DepartureTime' => true, 'ArrivalTime' => true, 'TripMinutes' => true], 'DepartureTime');
 
     // 站間行駛時間：路線站距表與起訖矩陣

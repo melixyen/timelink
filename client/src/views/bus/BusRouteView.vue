@@ -47,6 +47,7 @@ import { useUserPreference } from '@/stores/userPreference'
 import { apiErrorText } from '@/utils/apiError'
 import { formatFare } from '@/utils/format'
 import { useBusSaved } from '@/composables/useBusSaved'
+import { useTransportStore } from '@/stores/transports'
 import '@/assets/bus.css'
 
 defineOptions({ name: 'BusRouteView' })
@@ -56,6 +57,7 @@ const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const bus = useBusStore()
+const transports = useTransportStore()
 const pref = useUserPreference()
 
 // 這頁自己的網址參數（KeepAlive 暫停時不跟著別頁的網址變）
@@ -467,7 +469,7 @@ function tick() {
 }
 const ttRoute = computed(() => tt.value?.SubRoutes || [])
 const ttEmpty = computed(() => !!tt.value && !ttRoute.value.some((s) => s.Trips.length || s.Frequencies.length))
-const ttToday = computed(() => (tt.value && curDir.value ? dayTable(tt.value, data.value, curDir.value.dir, today.value) : null))
+const ttToday = computed(() => (tt.value && curDir.value ? dayTable(tt.value, data.value, curDir.value.dir, today.value, !!transports.holidayName(today.value)) : null))
 const ttRow = computed(() => {
   if (times.value.length || !ttToday.value?.hasAny) return null
   const x = ttToday.value
@@ -569,7 +571,7 @@ const ttDate = computed(() => {
   return isDate(d) && d >= today.value && d <= addDays(today.value, 6) ? d : today.value
 })
 const ttDirs = computed(() => dirs.value.map((g) => ({ dir: g.dir, label: t('bus.toward', { name: lastName(g.main) }) })))
-const ttBase = computed(() => (tt.value && curDir.value ? dayTable(tt.value, data.value, curDir.value.dir, ttDate.value) : null))
+const ttBase = computed(() => (tt.value && curDir.value ? dayTable(tt.value, data.value, curDir.value.dir, ttDate.value, !!transports.holidayName(ttDate.value)) : null))
 // 「起站發車｜本站」：從站牌頁進來（hl），且這個方向算得出那站的時刻（後端 HasStopTimes＋站間時間有那個站序）才給切換；
 // 網址 tta=1＝本站，預設起站發車
 const ttAtOk = computed(() => !!(hl.value && tt.value && curDir.value && hasStopTimesAt(tt.value, data.value, curDir.value.dir, hl.value)))

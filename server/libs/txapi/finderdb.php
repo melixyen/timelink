@@ -22,7 +22,7 @@
 
 const FINDERDB_NAME = TRANSPORTS['rail']['db'];
 const FINDERDB_OLD_NAME = 'finder';   // 改名前的資料庫名稱（finderDbMigrateName）
-const FINDERDB_SCHEMA_VERSION = 11;   // 資料表結構或轉換規則改變時 +1，強制重建
+const FINDERDB_SCHEMA_VERSION = 12;   // 資料表結構或轉換規則改變時 +1，強制重建
 
 const FINDERDB_METRO_SYSTEMS = ['TRTC', 'NTMC', 'NTDLRT', 'NTALRT', 'KRTC', 'KLRT', 'TYMC', 'TMRT'];
 const FINDERDB_WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];   // bit 0＝星期日
@@ -208,7 +208,7 @@ function finderDbBrowseDocs()
     $t = function ($name) use ($defs) {
         return $defs[$name]['desc'] ?? '';
     };
-    $week = '行駛星期位元（bit 0＝星期日 … bit 6＝星期六；127＝每天）';
+    $week = '行駛星期位元（bit 0＝星期日 … bit 6＝星期六，bit 7＝例假日；255＝每天）';
     return [
         'station' => [
             'desc'    => $t('station'),
@@ -259,7 +259,7 @@ function finderDbBrowseDocs()
                 'system'      => '系統代碼',
                 'station_uid' => '車站 StationUID',
                 'direction'   => '行駛方向（0 去程 1 回程；不明為空字串）',
-                'weekmask'    => '營運星期位元（bit 0＝星期日 … bit 6＝星期六）',
+                'weekmask'    => '營運星期位元（bit 0＝星期日 … bit 6＝星期六，bit 7＝例假日）',
                 'stop_seq'    => '本站在營運路線中的站序',
                 'simulated'   => '0＝TDX 站別時刻表（真實）；1＝推算（source 為 shifted 或 simulated）。比對抵達時刻只用 0',
                 'source'      => '來源（優先順序由上而下）：timetable 真實站別時刻表 → shifted 由同路線同方向最近的真實時刻表車站加減站間時間平移 → simulated 首末班車起依平均班距排出',
@@ -788,7 +788,7 @@ function finderDbMinutes($t)
     return (int) $m[1] * 60 + (int) $m[2];
 }
 
-function finderDbWeekmask($sd)
+function finderDbWeekmask($sd, $holiday = 'Sunday')
 {
     $m = 0;
     foreach (FINDERDB_WEEKDAYS as $i => $w) {
@@ -796,7 +796,18 @@ function finderDbWeekmask($sd)
             $m |= 1 << $i;
         }
     }
-    return $m;
+    return $m | (empty($sd[$holiday]) ? 0 : 1 << HOLIDAY_WEEK);
+}
+
+/** 例假日看 ServiceDay 的哪一欄：這些時刻表裡有任何一筆寫國定假日行駛就看 NationalHolidays；都沒寫（臺鐵全部是 0、高鐵沒有這一欄）看 Sunday */
+function finderDbHolidayField(array $rows)
+{
+    foreach ($rows as $r) {
+        if (!empty($r['ServiceDay']['NationalHolidays'])) {
+            return 'NationalHolidays';
+        }
+    }
+    return 'Sunday';
 }
 
 /**
@@ -1049,7 +1060,7 @@ function finderDbPathLines(array $edges, $from, $to, array &$memo)
     return $memo[$k] = $out;
 }
 
-function finderDbInsertTrain(SqliteDao $db, array $tr, array $serviceDay, array $stops)
+function finderDbInsertTrain(SqliteDao $db, array $tr, array $serviceDay, array $stops, $holiday = 'Sunday')
 {
     $first = $stops[0] ?? null;
     $t0 = $first ? finderDbMinutes($first['dep'] !== '' ? $first['dep'] : $first['arr']) : null;
@@ -1057,7 +1068,7 @@ function finderDbInsertTrain(SqliteDao $db, array $tr, array $serviceDay, array 
               line_ids, weekmask, start_min, info, service_day) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
         $tr['TrainKey'], $tr['System'], (string) $tr['TrainNo'], ltrim((string) $tr['TrainNo'], '0'), (string) $tr['Direction'],
         (string) $tr['TrainTypeID'], (string) $tr['TrainTypeCode'], finderDbJson($tr['LineIDs']),
-        finderDbWeekmask($serviceDay), $t0, finderDbJson($tr), finderDbJson(finderDbServiceDay($serviceDay)),
+        finderDbWeekmask($serviceDay, $holiday), $t0, finderDbJson($tr), finderDbJson(finderDbServiceDay($serviceDay)),
     ]);
     foreach ($stops as $s) {
         $m = finderDbMinutes($s['dep'] !== '' ? $s['dep'] : $s['arr']);
@@ -1074,6 +1085,7 @@ function finderDbBuildTRA(SqliteDao $db)
     $edges = finderDbTRAEdges();
     $memo = [];
     $data = finderDbLoad('/v3/Rail/TRA/GeneralTrainTimetable')['TrainTimetables'] ?? [];
+    $holiday = finderDbHolidayField($data);
     foreach (array_keys($data) as $idx) {
         $t = $data[$idx];
         unset($data[$idx]);
@@ -1105,7 +1117,7 @@ function finderDbBuildTRA(SqliteDao $db)
             $prevID = $s['StationID'];
         }
         $tr['LineIDs'] = $lines;
-        finderDbInsertTrain($db, $tr, $t['ServiceDay'] ?? [], $stops);
+        finderDbInsertTrain($db, $tr, $t['ServiceDay'] ?? [], $stops, $holiday);
     }
 }
 
@@ -1115,8 +1127,9 @@ function finderDbBuildTHSR(SqliteDao $db)
     foreach (finderDbLoad('/v2/Rail/S2SDistance/THSR') as $l) {
         $line = $l['LineID'] ?? '';
     }
-    foreach (finderDbLoad('/v2/Rail/THSR/GeneralTimetable') as $row) {
-        $g = $row['GeneralTimetable'] ?? $row;
+    $rows = array_map(function ($row) { return $row['GeneralTimetable'] ?? $row; }, finderDbLoad('/v2/Rail/THSR/GeneralTimetable'));
+    $holiday = finderDbHolidayField($rows);
+    foreach ($rows as $g) {
         $i = $g['GeneralTrainInfo'];
         $tr = finderDbTrainTemplate();
         $tr['System'] = 'THSR';
@@ -1138,7 +1151,7 @@ function finderDbBuildTHSR(SqliteDao $db)
             $stops[] = ['seq' => $s['StopSequence'], 'uid' => finderDbUID('THSR', $s['StationID']),
                         'arr' => (string) finderDbStr($s['ArrivalTime'] ?? ''), 'dep' => (string) finderDbStr($s['DepartureTime'] ?? '')];
         }
-        finderDbInsertTrain($db, $tr, $g['ServiceDay'] ?? [], $stops);
+        finderDbInsertTrain($db, $tr, $g['ServiceDay'] ?? [], $stops, $holiday);
     }
 }
 
@@ -1998,13 +2011,16 @@ function finderDbBuildMetroSim(SqliteDao $db)
 
             // 依星期排時刻；相同的合併
             $byList = [];
-            foreach (FINDERDB_WEEKDAYS as $w => $day) {
-                if (empty($x['ServiceDay'][$day])) {
+            $own = array_filter($freqs, function ($f) use ($line, $routeID) { return $f['LineID'] === $line && ($routeID === '' || $f['RouteID'] === $routeID); });
+            // 例假日：首末班、班距有寫國定假日的照它，沒寫的用星期日
+            $holiday = [finderDbHolidayField([$x]), finderDbHolidayField($own)];
+            foreach (FINDERDB_WEEKDAYS + [HOLIDAY_WEEK => null] as $w => $day) {
+                if (empty($x['ServiceDay'][$day ?? $holiday[0]])) {
                     continue;
                 }
                 $freq = null;
-                foreach ($freqs as $f) {
-                    if ($f['LineID'] === $line && ($routeID === '' || $f['RouteID'] === $routeID) && !empty($f['ServiceDay'][$day])) {
+                foreach ($own as $f) {
+                    if (!empty($f['ServiceDay'][$day ?? $holiday[1]])) {
                         $freq = $f;
                         break;
                     }
@@ -2110,6 +2126,13 @@ function finderDbBuildMetro(SqliteDao $db)
                          'Stations' => array_map(function ($s) { return $s['StationID']; }, $r['Stations'])];
         }
         $data = finderDbLoad('/v2/Rail/Metro/StationTimeTable/' . $sys);
+        // 例假日用哪一張：同一站同一條路線有寫國定假日的就照它（高雄捷運是週六那一張），沒寫的用星期日
+        $holiday = [];
+        foreach ($data as $x) {
+            if (!empty($x['ServiceDay']['NationalHolidays'])) {
+                $holiday[$x['StationID'] . '|' . ($x['LineID'] ?? '')] = 'NationalHolidays';
+            }
+        }
         // 逐筆取出後立刻從原陣列移除，降低尖峰記憶體
         foreach (array_keys($data) as $idx) {
             $x = $data[$idx];
@@ -2134,7 +2157,7 @@ function finderDbBuildMetro(SqliteDao $db)
             $info['ServiceTag'] = $x['ServiceDay']['ServiceTag'] ?? '';
             $gid++;
             $db->run('INSERT INTO metro_group (group_id, system, station_uid, direction, weekmask, stop_seq, info, simulated, source) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)', [
-                $gid, $sys, finderDbUID($sys, $sid), (string) $info['Direction'], finderDbWeekmask($x['ServiceDay'] ?? []),
+                $gid, $sys, finderDbUID($sys, $sid), (string) $info['Direction'], finderDbWeekmask($x['ServiceDay'] ?? [], $holiday[$sid . '|' . ($x['LineID'] ?? '')] ?? 'Sunday'),
                 $found ? (string) ($found[1] + 1) : '', finderDbJson($info), 'timetable',
             ]);
             foreach ($x['Timetables'] as $t) {

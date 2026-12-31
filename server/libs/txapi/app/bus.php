@@ -187,6 +187,7 @@ function appBusDateParam()
         if (!$d || $d->format('Y-m-d') !== $date) {
             appFail(40020, ['param' => 'date', 'detail' => '格式是 YYYY-MM-DD']);
         }
+        holidayBase($date);
         return [(int) $d->format('w'), $date];
     }
     $w = appParam('week');
@@ -460,7 +461,7 @@ function appBusFareText($row)
     ];
 }
 
-/** 服務日在這天（$date）或這個星期（$week）是否營運；國定假日旗標、ServiceTag 不判斷 */
+/** 服務日在這天（$date）或這種日子（$week：0～6，7＝例假日）是否營運。例假日看國定假日旗標（NationalHolidays），沒有這個旗標的用星期日；ServiceTag 不判斷 */
 function appBusServiceOn(array $svc, $week, $date)
 {
     if ($date !== null) {
@@ -484,6 +485,12 @@ function appBusServiceOn(array $svc, $week, $date)
         if ($on) {
             return true;
         }
+    }
+    if ($week === HOLIDAY_WEEK) {
+        if (isset($svc['holidays'])) {
+            return (int) $svc['holidays'] === 1;
+        }
+        $week = 0;
     }
     return $svc['weekmask'] !== null && (((int) $svc['weekmask']) >> $week & 1) === 1;
 }
@@ -538,7 +545,7 @@ function appPublicBusRouteTimetable()
     $freqs = $db->all('SELECT * FROM freq WHERE ' . $where . ' ORDER BY start_min', $args);
     $svcs = appBusServices($db, array_merge(array_column($trips, 'service_id'), array_column($freqs, 'service_id')));
     $on = function ($sid) use ($svcs, $week, $date) {
-        return $week === null || (isset($svcs[$sid]) && appBusServiceOn($svcs[$sid], $week, $date));
+        return $week === null || (isset($svcs[$sid]) && appBusServiceOn($svcs[$sid], holidayDayType($week), $date));
     };
     // 站間偏移
     $offsets = [];
@@ -623,7 +630,7 @@ function appPublicBusRouteTimetable()
     $unjudged = false;
     foreach (array_keys($usedSvc) as $sid) {
         $services[] = appBusServiceOut($svcs[$sid]);
-        $unjudged = $unjudged || !empty($svcs[$sid]['holidays']) || $svcs[$sid]['tag'] !== null;
+        $unjudged = $unjudged || (!empty($svcs[$sid]['holidays']) && $date === null) || $svcs[$sid]['tag'] !== null;
     }
     $pat = [];
     foreach (array_keys($usedOff) as $id) {
@@ -632,10 +639,10 @@ function appPublicBusRouteTimetable()
     $notes = ['Trips 依發車時間排序（DepartureMinute 是 0～1439）。OffsetPatterns：[[站序, 相對起站的分鐘], …] 或 [站序, 到站分鐘, 離站分鐘]；沒有 OffsetID 的班次只有起站時間，不推算',
               'HasStopTimes：這個子路線（變體）至少一班有站間時間，推算得出各站時刻（最上層的 HasStopTimes＝任一子路線有）；某一站有沒有時刻還要看 OffsetPatterns 有沒有那個站序'];
     if ($week !== null && $unjudged) {
-        $notes[] = '有服務日帶國定假日旗標（NationalHolidays）或 ServiceTag：本站沒有公車的國定假日資料，篩選時未依國定假日或 ServiceTag 判斷，只依星期' . ($date !== null ? '與 SpecialDays' : '');
+        $notes[] = $date === null ? '有服務日帶國定假日旗標（NationalHolidays）或 ServiceTag：只給星期時只依星期篩選，要看例假日請帶 date' : '有服務日帶 ServiceTag：篩選時不看，只依星期、例假日與 SpecialDays';
     }
     appSend(['HasStopTimes' => $anyStopTimes, 'SubRoutes' => array_values($out), 'Services' => $services, 'OffsetPatterns' => (object) $pat, 'Notes' => $notes],
-            ['week' => $week, 'date' => $date, 'stop' => $stopUid]);
+            ['week' => $week, 'date' => $date, 'stop' => $stopUid, 'holiday' => holidayOn($date)]);
 }
 
 // ================================================================

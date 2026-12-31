@@ -66,6 +66,16 @@ test('serviceOn：停駛優先於加開，再看星期', () => {
   assert.equal(specialOn(svc, '2026-12-23').length, 0)
 })
 
+test('serviceOn：例假日看國定假日旗標，沒有旗標的用星期日，指定日期仍優先', () => {
+  const day = '2026-12-23' // 星期三
+  assert.equal(serviceOn({ Weeks: [0, 6], NationalHolidays: null }, day, true), true)
+  assert.equal(serviceOn({ Weeks: [1, 2, 3, 4, 5], NationalHolidays: null }, day, true), false)
+  assert.equal(serviceOn({ Weeks: [1, 2, 3, 4, 5], NationalHolidays: 1 }, day, true), true)
+  assert.equal(serviceOn({ Weeks: [0, 3, 6], NationalHolidays: 0 }, day, true), false)
+  assert.equal(serviceOn({ Weeks: [0, 3, 6], NationalHolidays: 0 }, day), true)
+  assert.equal(serviceOn({ Weeks: [0], SpecialDays: [{ ServiceStatus: 0, Dates: [day] }] }, day, true), false)
+})
+
 test('dayStartOf：最大空檔之後；空檔不到 3 小時從 0 起', () => {
   const day = [1440 + 30]
   for (let m = 360; m <= 1380; m += 60) day.push(m)

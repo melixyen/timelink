@@ -5,6 +5,7 @@
  *   admin_accounts  帳號管理：帳號、角色與權限、登入紀錄、所有 PAT（路由權限 admin_accounts）
  *   admin_settings  檢視所有設定（路由權限 admin_settings）
  *   admin_transport 運具開放與關閉（路由權限 admin_transport，admin/transport.php）
+ *   admin_holiday   例假日：年度節日的日期與中英文名稱（路由權限 admin_holiday，admin/holiday.php）
  * 讀取用 GET；寫入用 POST（JSON 本文或表單），用 cookie 登入時另需 X-CSRF-Token 標頭。
  */
 
@@ -13,6 +14,7 @@ require_once __DIR__ . '/traffic.php';
 require_once __DIR__ . '/settings.php';
 require_once __DIR__ . '/cache.php';
 require_once __DIR__ . '/transport.php';
+require_once __DIR__ . '/holiday.php';
 
 function adminFunc()
 {

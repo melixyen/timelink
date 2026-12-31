@@ -32,6 +32,7 @@ const props = defineProps({
   modelValue: { type: Boolean, default: false },
   leg: { type: Object, default: null },
   week: { type: [Number, String], default: null },
+  on: { type: String, default: '' }, // 這一天是例假日時的日期（YYYY-MM-DD），站名連到那天的車站時刻表
   v3: { type: Boolean, default: false },
   page: { type: Boolean, default: false },
   stationLinks: { type: Boolean, default: true },
@@ -125,6 +126,7 @@ function stationTo(r) {
   if (isMetro.value && (r.estimate || !r.inRide)) return null
   const query = { s: r.uid }
   if (props.week !== null && props.week !== undefined && props.week !== '') query.w = String(props.week)
+  if (props.on) query.on = props.on
   return { path: '/station', query }
 }
 

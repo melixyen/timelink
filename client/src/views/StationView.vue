@@ -7,6 +7,7 @@
  * w（星期，0＝星期日）省略時用現在的營運日（凌晨 04:00 前算前一天）。
  * 只有每一班都是真實時刻（站別或列車時刻表）的方向可以打開；推算的方向在路線表上灰掉。
  * 連結循環：列車時刻表的車站 → 車站路線表 → 車站時刻表 → 列車時刻表 → …
+ * 網址 w＝星期幾；on＝例假日的日期（從假日的方案點過來），看那一天的假日班表，自己選星期就拿掉
  * 資料：/txapi/app_station/timetable?station=&week=（整個營運日，不改後端），
  * 臺鐵依列車離開本站以後走的路線分組（utils/stationTimetable）
  * 轉乘站：車站屬於轉乘群組時（/txapi/public_station/detail 的 TransferGroups），路線表下面接著列出
@@ -23,6 +24,7 @@ import { usePublicLineStore } from '@/stores/publicLine'
 import { usePublicStationStore } from '@/stores/publicStation'
 import { usePublicInfoStore } from '@/stores/publicInfo'
 import { useStationTimetableStore } from '@/stores/stationTimetable'
+import { useTransportStore } from '@/stores/transports'
 import { apiErrorText } from '@/utils/apiError'
 import { nameOf, textOn } from '@/utils/format'
 import { useLayout } from '@/utils/media'
@@ -36,6 +38,7 @@ const lineStore = usePublicLineStore()
 const stationStore = usePublicStationStore()
 const infoStore = usePublicInfoStore()
 const store = useStationTimetableStore()
+const transports = useTransportStore()
 const layout = useLayout()
 const isMobile = computed(() => layout.value === 'mobile')
 
@@ -45,6 +48,10 @@ const weekParam = computed(() => {
   const n = Number(route.query.w)
   return route.query.w !== undefined && route.query.w !== '' && Number.isInteger(n) && n >= 0 && n <= 6 ? n : null
 })
+/** 網址帶的例假日（YYYY-MM-DD；不是例假日就當沒帶） */
+const onParam = computed(() => (transports.holidayName(route.query.on) ? String(route.query.on) : ''))
+/** 拿去查的日子：例假日的日期、星期幾，都沒有＝今天 */
+const dayParam = computed(() => onParam.value || weekParam.value)
 const lineParam = computed(() => String(route.query.l || ''))
 const dirParam = computed(() => (route.query.d === undefined ? '' : String(route.query.d)))
 const trainParam = computed(() => String(route.query.t || ''))
@@ -81,14 +88,14 @@ async function load() {
   }
   const my = ++seq
   error.value = ''
-  const hit = store.get(s, weekParam.value)
+  const hit = store.get(s, dayParam.value)
   if (hit) {
     result.value = hit
   } else {
     loading.value = true
   }
   try {
-    const out = await store.load(s, weekParam.value)
+    const out = await store.load(s, dayParam.value)
     if (my === seq) result.value = out
   } catch (e) {
     if (my === seq) {
@@ -99,7 +106,7 @@ async function load() {
     if (my === seq) loading.value = false
   }
 }
-watch([stationUid, weekParam], load, { immediate: true })
+watch([stationUid, dayParam], load, { immediate: true })
 
 const traIndex = ref(null)
 onMounted(() => {
@@ -142,7 +149,7 @@ watch(
 /** 轉乘站其他車站的全日發車：{ [StationUID]: { data } | { error } } */
 const xferResults = ref({})
 watch(
-  [xferMembers, weekParam],
+  [xferMembers, dayParam],
   ([members, w]) => {
     xferResults.value = {}
     members.forEach((m) => {
@@ -154,10 +161,10 @@ watch(
       store
         .load(m.uid, w)
         .then((out) => {
-          if (xferMembers.value === members && weekParam.value === w) xferResults.value = { ...xferResults.value, [m.uid]: out }
+          if (xferMembers.value === members && dayParam.value === w) xferResults.value = { ...xferResults.value, [m.uid]: out }
         })
         .catch(() => {
-          if (xferMembers.value === members && weekParam.value === w) xferResults.value = { ...xferResults.value, [m.uid]: { error: true } }
+          if (xferMembers.value === members && dayParam.value === w) xferResults.value = { ...xferResults.value, [m.uid]: { error: true } }
         })
     })
   },
@@ -192,6 +199,8 @@ const week = computed(() => {
   return Number.isInteger(w) ? w : now.value.week
 })
 const isToday = computed(() => week.value === now.value.week)
+/** 看的是例假日（網址帶的那天，或沒選星期而今天就是）：節日名稱，列的是例假日的時刻表 */
+const holiday = computed(() => onParam.value ? transports.holidayName(onParam.value) : weekParam.value === null ? nameOf(result.value?.meta?.service_holiday?.name) : '')
 
 const stationName = computed(() => {
   const st = data.value?.Station
@@ -224,6 +233,7 @@ function lineChip(uid) {
 function stationQuery(extra = {}, uid = stationUid.value) {
   const q = { s: uid }
   if (weekParam.value !== null) q.w = String(weekParam.value)
+  if (onParam.value) q.on = onParam.value
   return { ...q, ...extra }
 }
 
@@ -291,9 +301,10 @@ function switchDir(g) {
   router.replace({ path: '/station', query: stationQuery({ l: g.line, d: g.dir }) })
 }
 function setWeek(w) {
-  if (w === week.value && weekParam.value !== null) return
+  if (w === week.value && weekParam.value !== null && !onParam.value) return
   const q = { ...route.query, w: String(w) }
   delete q.t
+  delete q.on
   router.replace({ path: '/station', query: q })
 }
 
@@ -338,7 +349,7 @@ watch(
   () => {
     const g = group.value
     if (!g || !isToday.value) return
-    const key = `${stationUid.value}|${g.key}|${week.value}`
+    const key = `${stationUid.value}|${g.key}|${dayParam.value ?? week.value}`
     if (key === scrolledFor) return
     scrolledFor = key
     nextTick(() => tableEl.value?.scrollToNow(stickyOffset))
@@ -456,6 +467,8 @@ const weeks = [0, 1, 2, 3, 4, 5, 6]
       </button>
     </div>
 
+    <p v-if="holiday" class="st-holiday">{{ t('holiday.on', { name: holiday }) }}</p>
+
     <p v-if="!stationUid" class="st-msg">{{ t('sta.noStation') }}</p>
     <train-spinner v-else-if="loading || (data && !groupsReady)" block :text="t('common.loading')" />
     <train-alert v-else-if="error" type="error" simple>{{ error }}</train-alert>
@@ -520,7 +533,7 @@ const weeks = [0, 1, 2, 3, 4, 5, 6]
       </template>
     </template>
 
-    <TrainStopsModal v-model="trainOpen" v3 :page="isMobile" :leg="leg || lastLeg" :week="week" />
+    <TrainStopsModal v-model="trainOpen" v3 :page="isMobile" :leg="leg || lastLeg" :week="week" :on="onParam" />
   </div>
 </template>
 
@@ -639,6 +652,12 @@ const weeks = [0, 1, 2, 3, 4, 5, 6]
   font-weight: 700;
   cursor: pointer;
   position: relative;
+}
+.st-holiday {
+  margin: 0 0 10px;
+  color: #c8201a;
+  font-size: 13px;
+  font-weight: 700;
 }
 .st-wk__b.is-sun {
   color: #c8201a;

@@ -121,7 +121,7 @@ TDX /v2/Bus/{API}/{範圍路徑}
 - 後臺：「離線資料」頁（`#/data?transport=bus`：開放與關閉、同步、重建與換回、各範圍版本、更新紀錄）、「查詢功能」「查詢測試」的公車分頁、
   「資料庫」頁的 `bus.sqlite` 欄位說明（`busDbBrowseDocs()`）；首頁檢查清單的公車項目標「選用」
 - `meta.dataUpdatedAt` 讀 `bus.sqlite` 的 `_meta._built_at`（`appTransport('bus')` 由 `appBusGate()` 設定）
-- 班表的 `date` 篩選：星期＋SpecialDays（停駛優先排除、加開加入）；國定假日旗標（TNN）與 ServiceTag（TXG）不篩，`Notes` 會註明
+- 班表的 `date` 篩選：星期＋SpecialDays（停駛優先排除、加開加入）；例假日（後臺設定，`holiday.php`）看國定假日旗標（TNN），沒有的用星期日；ServiceTag（TXG）不篩，`Notes` 會註明
 - 即時 API 網址依 `bus_rt_rules.json` 的 `realtime` 組出（雙北預估到站用 RouteUID）；網址是本站 `/api/basic/v2/Bus/...`
 - 驗收：`TDX_BASE=<本站或本機開發伺服器> [TDX_PAT=<後臺 PAT>] node server/agent/skills/bus-data/scripts/query_check.mjs [--live]`
   （規格第 11 節的五個範例＋緩衝區、計費站、上下車限制規則；只用路線名搜尋找代碼，不寫死 UID；`--live` 實際打一次基隆 302 的預估到站）

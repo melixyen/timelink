@@ -51,6 +51,11 @@ php server/agent/skills/data-pipeline/scripts/pipeline.php mirror --transport=al
 
 查詢測試可以不經網頁伺服器，直接在命令列載入 `server/libs/` 呼叫函式（例如 `appCoreRoutes`、`appTripJourneys`）。
 
+## 用戶要增刪例假日（國定假日、補假）
+
+用後臺 PAT 直接連線操作線上的後臺，不改程式也不用部署。指令、錯誤碼與日期要以什麼為準：
+[server/agent/skills/holiday/SKILL.md](server/agent/skills/holiday/SKILL.md)。
+
 ## 查詢途中會建檔的，一律用同一套流程
 
 離線資料庫、轉乘群組、公車路網檔、整理好的小檔，都可能在查詢途中才建（第一次用到、來源變了）。這種地方一律用

@@ -6,6 +6,7 @@ import { t } from '@/i18n'
 import { config } from '@/config'
 import { buildRouteText } from '@/utils/format'
 import { nextSlot } from '@/utils/nextSlot'
+import { queryDateOf } from '@/utils/serviceDay'
 import { usePublicLineStore } from '@/stores/publicLine'
 import { usePublicStationStore } from '@/stores/publicStation'
 
@@ -359,8 +360,8 @@ export function setupSearch({
     }
   }
 
-  /** 旅客模式：表單 → 查詢參數 */
-  const travelerParams = (f) => ({ ...ends(f), week: f.week, ...(f.day ? { [f.day]: 1 } : { search_time: f.time, by: f.by }), extra: f.extra, limit: f.limit })
+  /** 旅客模式：表單 → 查詢參數。帶日期：那天是例假日時後端改用例假日的班次（研究模式只說星期幾，不帶） */
+  const travelerParams = (f) => ({ ...ends(f), week: f.week, date: queryDateOf(f), ...(f.day ? { [f.day]: 1 } : { search_time: f.time, by: f.by }), extra: f.extra, limit: f.limit })
 
   /** 回傳方案；失敗是 null；查到一半被新的查詢或 reset 取代是 false（呼叫的地方不要再動畫面與網址） */
   async function run() {
