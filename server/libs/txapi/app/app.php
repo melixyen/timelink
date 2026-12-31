@@ -129,7 +129,7 @@ function &appMemoryCleaned()
     return $last;
 }
 
-/** 放掉可以再算、再讀的暫存：展開過的發車時刻、找路線的中間結果；放完把空出來的記憶體還給系統（gc_mem_caches） */
+/** 放掉可以再算、再讀的暫存：展開過的發車時刻、每個搭乘段的班次、找路線的中間結果；放完把空出來的記憶體還給系統（gc_mem_caches） */
 function appMemoryTrim()
 {
     $all = &appRouterCache();
@@ -138,6 +138,8 @@ function appMemoryTrim()
     }
     $memo = &appNetworkPrefixMemo();
     $memo = [];
+    $legs = &appLegTrainsMemo();
+    $legs = [];
     appRailMinutesTable(true);
     gc_mem_caches();
     $last = &appMemoryCleaned();

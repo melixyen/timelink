@@ -15,10 +15,17 @@
 const APP_SERVICE_DAY_START = 240;      // 營運日 04:00～27:59（first、last 用）
 const APP_SERVICE_DAY_END = 1679;
 
+/** 算過的搭乘段（appLegTrains）：長途查詢會累積到幾十 MB，記憶體不夠時由 appMemoryTrim 放掉 */
+function &appLegTrainsMemo()
+{
+    static $cache = [];
+    return $cache;
+}
+
 /** 一個搭乘段在這一天的班次（核心 B），依發車排序，附「從第 i 班起最早到達」的索引與車輛索引 */
 function appLegTrains(array &$d, array $leg, $extra)
 {
-    static $cache = [];
+    $cache = &appLegTrainsMemo();
     $k = $d['mask'] . '|' . $leg['From'] . '|' . $leg['To'] . '|' . $leg['LineUID'] . '|' . $leg['Class'] . '|' . $extra;
     if (isset($cache[$k])) {
         return $cache[$k];
