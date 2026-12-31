@@ -7,7 +7,7 @@
  *     捲動途中碰到底只會像橡皮筋一樣多拉一點、放開彈回，並提示「放開，再往上滑一次換下一張」；
  *     從底部開始滑時卡片跟著手指走，拉超過卡片高度 35% 或快速甩動放開就換卡，不到就兩張彈回原位
  *   系統設定「減少動態效果」時，換卡不做位移動畫
- * v-model:index＝目前第幾張（SearchView 同步到網址 card 參數）；點車次 emit('open-stops', { leg, journey })
+ * v-model:index＝目前第幾張（SearchView 同步到網址 card 參數）；點車次 emit('open-stops', { leg, journey })；分享 emit('share', journey)
  */
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -24,8 +24,10 @@ const props = defineProps({
   latestFirst: { type: Boolean, default: false },
   /** 標題下的小字：起訖・日期時刻 出發 */
   subtitle: { type: String, default: '' },
+  /** (journey) => 卡片頭要寫的話 */
+  notesOf: { type: Function, default: () => [] },
 })
-const emit = defineEmits(['update:index', 'close', 'open-stops'])
+const emit = defineEmits(['update:index', 'close', 'open-stops', 'share'])
 const { t } = useI18n()
 const v = useJourneyView()
 const reduced = useReducedMotion()
@@ -221,7 +223,7 @@ watch(
     >
       <transition :name="transitionName" @before-leave="freeze">
         <article v-if="cur" :key="index" class="v3-deck__card">
-          <JourneyHead :journey="cur" :index="index" variant="mobile" :day-base="dayBase" :latest-first="latestFirst" />
+          <JourneyHead :journey="cur" :index="index" variant="mobile" :day-base="dayBase" :latest-first="latestFirst" :notes="notesOf(cur)" @share="emit('share', cur)" />
           <div
             :ref="setScrollEl"
             class="v3-deck__scroll"

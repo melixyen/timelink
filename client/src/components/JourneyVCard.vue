@@ -11,13 +11,14 @@ defineProps({
   selected: { type: Boolean, default: false },
   dayBase: { type: Number, default: 0 },
   latestFirst: { type: Boolean, default: false },
+  notes: { type: Array, default: () => [] },
 })
-defineEmits(['open-stops'])
+defineEmits(['open-stops', 'share'])
 </script>
 
 <template>
   <article class="v3-vc" :class="{ 'is-sel': selected }">
-    <JourneyHead :journey="journey" :index="index" variant="desktop" :day-base="dayBase" :latest-first="latestFirst" />
+    <JourneyHead :journey="journey" :index="index" variant="desktop" :day-base="dayBase" :latest-first="latestFirst" :notes="notes" @share="$emit('share')" />
     <JourneyTimeline class="v3-vc__tl" :journey="journey" variant="desktop" :day-base="dayBase" @open-stops="$emit('open-stops', $event)" />
   </article>
 </template>

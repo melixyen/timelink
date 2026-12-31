@@ -1,7 +1,7 @@
 <script setup>
 /**
  * 第三版設計稿用的線條圖示（24×24、跟著文字顏色 currentColor）。
- * name：walk wait train bus more station line help filter edit back close globe chev chevu chevl chevr dblu dbld dbll dblr search clock swap sliders up
+ * name：walk wait train bus more station line help filter edit back close globe chev chevu chevl chevr dblu dbld dbll dblr search clock swap sliders up share
  */
 defineProps({
   name: { type: String, required: true },
@@ -58,6 +58,7 @@ defineProps({
     </template>
     <path v-else-if="name === 'list'" stroke-width="2.4" d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" />
     <path v-else-if="name === 'filter'" stroke-width="2.6" d="M4 6h16M7 12h10M10 18h4" />
+    <path v-else-if="name === 'share'" stroke-width="2.4" d="M12 15V3M8 7l4-4 4 4M7 11H5v10h14V11h-2" />
     <path v-else-if="name === 'edit'" stroke-width="2.4" d="M4 20h4L19 9l-4-4L4 16z" />
     <path v-else-if="name === 'back' || name === 'chevl'" stroke-width="2.4" d="m15 5-7 7 7 7" />
     <path v-else-if="name === 'chevr'" stroke-width="2.4" d="m9 5 7 7-7 7" />

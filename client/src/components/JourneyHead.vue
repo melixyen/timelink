@@ -1,9 +1,11 @@
 <script setup>
 /**
  * 第三版：方案卡片的頭（編號、起訖、大字時刻、花費時間／轉乘次數／票價、標記，下面一條 4px 藍線）。
- * variant="mobile" 直排（手機第二層，固定在卡片上方）；"desktop" 一行（桌機卡片）
+ * variant="mobile" 直排（手機第二層，固定在卡片上方）；"desktop" 一行（桌機卡片）。
+ * 右上角是分享這個方案（emit share）；notes 是打開分享連結時要說明的話（日期過了、那一班查不到）
  */
 import { computed } from 'vue'
+import V3Icon from '@/components/V3Icon.vue'
 import { useJourneyView } from '@/composables/useJourneyView'
 import { isBusLeg } from '@/utils/busLeg'
 
@@ -13,7 +15,9 @@ const props = defineProps({
   variant: { type: String, default: 'mobile' },
   dayBase: { type: Number, default: 0 },
   latestFirst: { type: Boolean, default: false },
+  notes: { type: Array, default: () => [] },
 })
+const emit = defineEmits(['share'])
 
 const v = useJourneyView()
 const { t } = v
@@ -40,6 +44,7 @@ const info = computed(() => ({
       <div v-if="variant === 'mobile'" class="v3-jh__od">
         <span class="v3-jh__no bc">{{ index + 1 }}</span>
         <span>{{ info.od }}</span>
+        <button type="button" class="v3-jh__share" @click="emit('share')"><V3Icon name="share" :size="14" />{{ t('bus.qr.share') }}</button>
       </div>
       <span v-else class="v3-jh__no bc">{{ index + 1 }}</span>
       <div class="v3-jh__time bc">
@@ -55,7 +60,9 @@ const info = computed(() => ({
       <div v-if="info.tags.length" class="v3-jh__tags">
         <span v-for="it in info.tags" :key="it.tag" class="v3-tag" :class="`v3-tag--${it.tag}`">{{ it.label }}</span>
       </div>
+      <p v-for="note in notes" :key="note" class="v3-jh__note">{{ note }}</p>
     </div>
+    <button v-if="variant !== 'mobile'" type="button" class="v3-jh__share" @click="emit('share')"><V3Icon name="share" :size="14" />{{ t('bus.qr.share') }}</button>
     <div class="v3-jh__bar"></div>
   </div>
 </template>

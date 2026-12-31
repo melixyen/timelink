@@ -525,13 +525,58 @@
   flex-wrap: wrap;
   gap: 4px;
 }
+.v3-jh__share {
+  appearance: none;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  flex: none;
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid #9db8dc;
+  border-radius: 15px;
+  background: #fff;
+  color: var(--v3-blue-dk);
+}
+.v3-jh__share:hover {
+  background: #eef4fc;
+}
+.v3-jh__share:focus-visible {
+  outline: 2.5px solid var(--v3-navy);
+  outline-offset: 2px;
+}
+.v3-jh__note {
+  margin: 6px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: #7a5200;
+  background: #fff3cf;
+  border-radius: 6px;
+  padding: 4px 8px;
+}
 .v3-jh__bar {
   height: 4px;
   background: var(--v3-blue);
 }
 /* 桌機：一行 */
+.v3-jh.is-desktop {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.v3-jh.is-desktop .v3-jh__share {
+  margin: 11px 16px 0 0;
+}
+.v3-jh.is-desktop .v3-jh__bar {
+  grid-column: 1 / -1;
+}
 .v3-jh.is-desktop .v3-jh__in {
-  padding: 11px 16px 9px;
+  padding: 11px 14px 9px 16px;
   display: flex;
   align-items: center;
   gap: 8px 14px;
@@ -544,7 +589,11 @@
   font-size: 26px;
 }
 .v3-jh.is-desktop .v3-jh__tags {
-  margin: 0 0 0 auto;
+  margin: 0;
+}
+.v3-jh.is-desktop .v3-jh__note {
+  margin: 0;
+  flex-basis: 100%;
 }
 
 /* ---------------- 桌機直式卡片 ---------------- */

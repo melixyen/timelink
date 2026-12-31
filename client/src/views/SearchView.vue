@@ -10,7 +10,7 @@
  *   mid 1024–1599：左邊查詢表單（黏住）＋中間單欄卡片；右上兩個直立頁籤滑出路由圖表／路徑面板（查出結果時預設打開）
  *   wide ≥1600：左邊查詢表單＋中間單欄卡片＋右邊常駐的路由圖表
  *   桌機的藍框跟著捲動走：捲到哪一張，圖表就框哪一欄並橫向置中；點一欄平滑捲到那張卡片
- * 網址：查詢條件同第二版（m a b w time by startTime endTime r noe noh，首頁多 noc；首頁列首班、末班時是 day，不寫 time、by）；card、train 是畫面狀態，不觸發重新查詢
+ * 網址：查詢條件同第二版（m a b w time by startTime endTime r noe noh，首頁多 noc；首頁列首班、末班時是 day，不寫 time、by）；card、train 是畫面狀態，j、on 是分享連結指定的方案與日期（useShareTrip.js），不觸發重新查詢
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
@@ -31,6 +31,7 @@ import TripBusStops from '@/components/trip/TripBusStops.vue'
 import RoutePicker from '@/components/RoutePicker.vue'
 import V3Sheet from '@/components/V3Sheet.vue'
 import SavedRoutes from '@/components/SavedRoutes.vue'
+import ShareSheet from '@/components/ShareSheet.vue'
 import V3Icon from '@/components/V3Icon.vue'
 import { usePublicStationStore } from '@/stores/publicStation'
 import { usePublicLineStore } from '@/stores/publicLine'
@@ -41,6 +42,7 @@ import { serviceDays, textOn } from '@/utils/format'
 import { shiftFromDay } from '@/utils/serviceDay'
 import { useLayout, useReducedMotion } from '@/utils/media'
 import { useSearchText } from '@/composables/useSearchText'
+import { useShareTrip } from '@/composables/useShareTrip'
 import { popupOnTop } from '@/composables/useBackClose'
 import { useSearchPage } from '@/composables/useSearchPage'
 import { trainLockScroll, trainUnlockScroll } from '@/train_ui_frame/utils'
@@ -71,7 +73,7 @@ const endPicker = ref(null)
 provide('browseStations', (side, end) => endPicker.value.open(side, end))
 
 /** 畫面狀態的網址參數（不是查詢條件，變了不重新查詢） */
-const VIEW_KEYS = new Set(['card', 'train'])
+const VIEW_KEYS = new Set(['card', 'train', 'j', 'on'])
 
 /** 表單目前狀態對應的網址 query（和 syncUrl 寫入的同一形狀）：用來判斷網址變化是自己寫的還是外面改的 */
 function formQuery() {
@@ -109,13 +111,24 @@ const showResults = computed(() => search.searched || search.loading)
 let wrote = null
 
 /**
- * 網址改成這次查詢的條件。keepView：從網址進來的查詢（分享連結）保留 card、train，查完直接打開那張卡片／時刻表
+ * 網址改成這次查詢的條件。keepView：從網址進來的查詢（分享連結）保留 card、train，查完直接打開那張卡片／時刻表；
+ * 分享的方案（j）找到後改寫成 card，查詢失敗時留著，重新整理可以再找一次
  */
 function syncUrl(query, keepView = false, push = false) {
   wrote = query
-  if (keepView) for (const k of VIEW_KEYS) if (route.query[k]) query[k] = route.query[k]
+  if (keepView) {
+    for (const k of VIEW_KEYS) if (route.query[k]) query[k] = route.query[k]
+    if (query.j && !search.failure) sharedToCard(query)
+  }
   if (push) router.push({ path: page.path, query })
   else router.replace({ path: page.path, query })
+}
+
+/** 網址的 j（分享的方案）換成 card：查到的第幾張，找不到就不打開 */
+function sharedToCard(query) {
+  const i = sharing.take()
+  for (const k of ['j', 'on', 'card', 'train']) delete query[k]
+  if (i >= 0) query.card = String(i + 1)
 }
 
 /**
@@ -175,6 +188,7 @@ watch(formOpen, (v) => {
 /** 查詢（表單的「尋找」、篩選的「套用」、換時間列、結果上面的切換共用）。switched：從結果上面的切換來的，照它選的查 */
 async function doSearch(keepView = false, switched = false) {
   if (keepView !== true && switched !== true) page.settle?.()
+  sharing.clear()
   // 少了起訖站時留著表單，錯誤訊息在表單裡
   if (search.canSearch) formOpen.value = false
   // 手機從查詢表單查詢時，結果多寫一筆瀏覽紀錄，返回鍵／上一頁就能回到表單，跟打開卡片、時刻表一樣。之後在結果頁改條件、
@@ -228,6 +242,7 @@ function backToForm() {
 
 /** 以「選擇路由」視窗勾選的路由重新查詢（空陣列＝回到全部路由） */
 async function searchRoutes(codes, keepView = false) {
+  sharing.clear()
   formOpen.value = false
   const query = await ask(search.searchWithRoutes(codes))
   if (!query) return
@@ -240,12 +255,13 @@ async function searchRoutes(codes, keepView = false) {
 /** 查出結果後：選中第 1 張（分享連結帶 card 時選那張）；1280 版面預設打開右側的路由圖表 */
 function afterSearch(keepView) {
   current.value = 0
+  const toCard = keepView && !!(route.query.card || sharing.found.value)
   if (keepView) showCard()
-  if (layout.value === 'mid' && search.visibleJourneys.length && !(keepView && route.query.card)) {
+  if (layout.value === 'mid' && search.visibleJourneys.length && !toCard) {
     search.overviewTab = 'diagram'
     panelOpen.value = true
   }
-  if (!(keepView && route.query.card)) window.scrollTo({ top: 0, behavior: 'instant' })
+  if (!toCard) window.scrollTo({ top: 0, behavior: 'instant' })
 }
 
 /**
@@ -318,6 +334,7 @@ const pickerCond = computed(() => {
 
 /** 查詢結果的時刻所在營運日比查詢那一天差幾天（各時刻再依 *Minute 判斷是否跨到前一天、隔天） */
 const dayBase = computed(() => serviceDays(search.meta))
+const sharing = useShareTrip({ page, search, dayBase, isMobile })
 const resultRoutes = computed(() => search.routeGroups.map((g) => g.key))
 /** 列車時刻表要帶的星期：方案所屬營運日 */
 function weekOf(journey) {
@@ -555,7 +572,13 @@ async function applyQuery() {
     if (search.searched || search.loading || search.journeys.length) clearResults()
     return
   }
-  if (same && search.journeys.length) return showCard()
+  if (same && search.journeys.length) {
+    if (!q.j) return showCard()
+    // 同一個查詢已經在畫面上，又打開分享連結
+    const query = { ...q }
+    sharedToCard(query)
+    return router.replace({ path: page.path, query })
+  }
   form.mode = mode
   Object.assign(form, ends)
   form.by = by
@@ -586,7 +609,7 @@ watch(
     const own = wrote && queriesEqual(q, wrote)
     wrote = null
     // 和表單一樣、結果也還在畫面上才不必查：回到表單時結果清掉了，再按下一頁（或 AI 助理打開同一個查詢）要查出來
-    if (own || (showResults.value && queriesEqual(q, formQuery()))) return
+    if (own || (!q.j && showResults.value && queriesEqual(q, formQuery()))) return
     applyQuery()
   },
 )
@@ -613,6 +636,7 @@ const byKey = computed(() => (search.meta?.by === 'arr' ? 'arr' : 'dep'))
         <ResultBand :fav="isFav" @fav="toggleFav" @edit="formOpen = true" @filter="filterOpen = true" @back="backToForm" />
         <div class="v3-m-body">
           <p v-if="baseNote" class="v3-note is-warn">{{ baseNote }}</p>
+          <p v-if="sharing.lost.value" class="v3-note is-warn">{{ sharing.lost.value }}</p>
           <div v-if="!isTraveler && search.pickedRoutes.length" class="v3-picked">
             <span>{{ t('search.picked.banner', { count: search.pickedRoutes.length }) }}</span>
             <button type="button" :disabled="blocked" @click="pickerOpen = true">{{ t('search.picked.change') }}</button>
@@ -661,8 +685,10 @@ const byKey = computed(() => (search.meta?.by === 'arr' ? 'arr' : 'dep'))
           :latest-first="search.latestFirst"
           :subtitle="deckSubtitle"
           @update:index="setDeckIndex"
+          :notes-of="sharing.notesOf"
           @close="closeDeck"
           @open-stops="openStops"
+          @share="sharing.share"
         />
       </transition>
     </template>
@@ -695,6 +721,7 @@ const byKey = computed(() => (search.meta?.by === 'arr' ? 'arr' : 'dep'))
             <TimeShift class="v3-desk__shift" :disabled="shiftBlocked" :only="shiftOnly" @shift="shiftTime" />
           </div>
           <p v-if="baseNote" class="v3-note is-warn">{{ baseNote }}</p>
+          <p v-if="sharing.lost.value" class="v3-note is-warn">{{ sharing.lost.value }}</p>
           <div v-if="!isTraveler && search.pickedRoutes.length" class="v3-picked">
             <span>{{ t('search.picked.banner', { count: search.pickedRoutes.length }) }}</span>
             <button type="button" :disabled="blocked" @click="pickerOpen = true">{{ t('search.picked.change') }}</button>
@@ -725,7 +752,9 @@ const byKey = computed(() => (search.meta?.by === 'arr' ? 'arr' : 'dep'))
               :selected="i === current"
               :day-base="dayBase"
               :latest-first="search.latestFirst"
+              :notes="sharing.notesOf(journey)"
               @open-stops="openStops({ leg: $event, journey })"
+              @share="sharing.share(journey)"
             />
             </TransitionGroup>
           </div>
@@ -781,5 +810,6 @@ const byKey = computed(() => (search.meta?.by === 'arr' ? 'arr' : 'dep'))
       @clear="searchRoutes([])"
     />
     <EndPicker ref="endPicker" />
+    <ShareSheet :data="sharing.sheet" />
   </div>
 </template>

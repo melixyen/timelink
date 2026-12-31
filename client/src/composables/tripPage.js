@@ -7,6 +7,7 @@
  *   rad、mt  站牌範圍（公尺）、最多轉乘，不是預設值時才寫
  *   tk       切換到國道客運幹線時才寫：coach（每一條都看）或那一條的 RouteUID
  *   noc      1：不搭國道客運（這時沒有 tk）
+ *   j、on    分享連結指定的方案與日期（utils/shareTrip.js），打開後換成 card；軌道運輸也有
  *   day      first｜last：列 w 那個營運日（04:00 起算）的首班、末班，不寫 time、by。表單上沒有選的地方，由 AI 助理打開
  */
 import TripMapPicker from '@/components/trip/TripMapPicker.vue'
