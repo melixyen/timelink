@@ -43,6 +43,7 @@ import { shiftFromDay } from '@/utils/serviceDay'
 import { useLayout, useReducedMotion } from '@/utils/media'
 import { useSearchText } from '@/composables/useSearchText'
 import { useShareTrip } from '@/composables/useShareTrip'
+import { useNearTrips } from '@/composables/useNearTrips'
 import { popupOnTop } from '@/composables/useBackClose'
 import { useSearchPage } from '@/composables/useSearchPage'
 import { trainLockScroll, trainUnlockScroll } from '@/train_ui_frame/utils'
@@ -334,7 +335,8 @@ const pickerCond = computed(() => {
 
 /** 查詢結果的時刻所在營運日比查詢那一天差幾天（各時刻再依 *Minute 判斷是否跨到前一天、隔天） */
 const dayBase = computed(() => serviceDays(search.meta))
-const sharing = useShareTrip({ page, search, dayBase, isMobile })
+const near = useNearTrips({ search, dayBase })
+const sharing = useShareTrip({ page, search, dayBase, isMobile, near })
 const resultRoutes = computed(() => search.routeGroups.map((g) => g.key))
 /** 列車時刻表要帶的星期：方案所屬營運日 */
 function weekOf(journey) {
@@ -364,7 +366,7 @@ function legKey(leg, i) {
 const stopsTarget = computed(() => {
   const key = route.query.train
   if (!key || cardParam.value < 0) return null
-  const journey = search.visibleJourneys[cardParam.value]
+  const journey = near.shown(search.visibleJourneys[cardParam.value])
   const legs = journey?.Legs || []
   const i = legs.findIndex((leg, n) => leg.Type === 'ride' && legKey(leg, n) === String(key))
   return i >= 0 ? { leg: legs[i], journey } : null
@@ -412,7 +414,7 @@ const deckSubtitle = computed(() => `${page.endName(form, 'from')} ▶ ${page.en
 
 /* ---------- 第三層：列車時刻表 ---------- */
 function openStops({ leg, journey }) {
-  const j = search.visibleJourneys.indexOf(journey)
+  const j = search.visibleJourneys.findIndex((x) => near.shown(x) === journey)
   const n = (journey?.Legs || []).indexOf(leg)
   if (j < 0 || n < 0) return
   current.value = j
@@ -686,6 +688,7 @@ const byKey = computed(() => (search.meta?.by === 'arr' ? 'arr' : 'dep'))
           :subtitle="deckSubtitle"
           @update:index="setDeckIndex"
           :notes-of="sharing.notesOf"
+          :near="near"
           @close="closeDeck"
           @open-stops="openStops"
           @share="sharing.share"
@@ -747,14 +750,17 @@ const byKey = computed(() => (search.meta?.by === 'arr' ? 'arr' : 'dep'))
               v-for="(journey, i) in search.visibleJourneys"
               :id="`journey-${i}`"
               :key="cardKeys[i]"
-              :journey="journey"
+              :journey="near.shown(journey)"
               :index="i"
               :selected="i === current"
               :day-base="dayBase"
               :latest-first="search.latestFirst"
               :notes="sharing.notesOf(journey)"
-              @open-stops="openStops({ leg: $event, journey })"
-              @share="sharing.share(journey)"
+              :near="near.view(journey)"
+              @open-stops="openStops({ leg: $event, journey: near.shown(journey) })"
+              @share="sharing.share(near.shown(journey))"
+              @near="near.move(journey, $event)"
+              @home="near.home(journey)"
             />
             </TransitionGroup>
           </div>

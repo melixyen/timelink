@@ -16,7 +16,7 @@ import { addDays, findShared, isoDate, parseDate, shareKey } from '@/utils/share
 
 const isPoint = (end) => String(end?.StationUID || '').startsWith('GEO-')
 
-export function useShareTrip({ page, search, dayBase, isMobile }) {
+export function useShareTrip({ page, search, dayBase, isMobile, near }) {
   const route = useRoute()
   const router = useRouter()
   const v = useJourneyView()
@@ -86,7 +86,13 @@ export function useShareTrip({ page, search, dayBase, isMobile }) {
   function take() {
     const hit = search.failure ? null : findShared(search.visibleJourneys, route.query.j)
     got.value = hit && { ...hit, journey: search.visibleJourneys[hit.index] || null, on: search.isTraveler ? parseDate(route.query.on) : null }
+    // 分享的是換過的前後班次，或這次排在別班後面：同一種搭法再找一次那一班
+    if (hit && !hit.exact && hit.index >= 0) seek(got.value, String(route.query.j))
     return hit ? hit.index : -1
+  }
+  async function seek(now, key) {
+    const ok = await near.seek(now.journey, key)
+    if (got.value === now) got.value = { ...now, exact: ok, sought: true }
   }
   const found = computed(() => !!got.value?.journey)
   const clear = () => (got.value = null)
@@ -99,7 +105,7 @@ export function useShareTrip({ page, search, dayBase, isMobile }) {
     return t('share.past', { old: dateText(addDays(on, n)), now: dateText(addDays(now, n)) })
   })
   /** 那張卡片上要寫的話 */
-  const notes = computed(() => (got.value?.journey ? [got.value.exact ? '' : t('share.near', { time: got.value.time }), past.value].filter(Boolean) : []))
+  const notes = computed(() => (got.value?.journey ? [got.value.exact || !got.value.sought ? '' : t('share.near', { time: got.value.time }), past.value].filter(Boolean) : []))
   const notesOf = (journey) => (journey && got.value?.journey === journey ? notes.value : [])
   /** 走法也找不到了：寫在結果上方 */
   const lost = computed(() => (got.value && !got.value.journey && search.searched && !search.loading ? [t('share.gone'), past.value].filter(Boolean).join(' ') : ''))

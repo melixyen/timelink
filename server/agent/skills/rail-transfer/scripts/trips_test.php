@@ -322,5 +322,12 @@ same('兩個方向都沒有、方向 2（沒有對向）：不推算', [$starts(
 $exact = function (array $runs) { return appTripsExact(['Legs' => [['Type' => 'ride']]], [[360, 380]], false, ['day' => new DateTimeImmutable('2026-12-29'), 'busRuns' => function () use ($runs) { return $runs; }]); };
 same('查一段時間：班表的每一班都列，照班距排的、只有首末班的隔一段時間才列', [$exact([[360, 360]]), $exact([[360, 360, true]]), $exact([[300, 1300]])], [true, false, false]);
 
+/* 指定路由的公車段沒寫子路線：每一條都對時刻，用最早到的（往回找是最晚開的），那天沒開的跳過 */
+$sub = function ($name, array $deps, array $others = []) { return ['EstMinutes' => 10, 'Others' => $others, 'Legs' => [['Type' => 'ride', 'SubRouteUID' => $name, 'EstMinutes' => 10, 'deps' => $deps]]]; };
+$env = ['until' => null, 'day' => new DateTimeImmutable('2026-12-29'), 'busRuns' => function ($ride) { return array_map(function ($d) { return [$d, $d]; }, $ride['deps']); }];
+$at = function (array $bus, $t, $back) use ($env) { $x = appTripsCatchBus($bus, $t, $back, $env); return $x === null ? null : [$x[0]['Legs'][0]['SubRouteUID'], $x[3][0][0]]; };
+$bus = $sub('A', [], [$sub('B', [500, 540]), $sub('C', [520])]);
+same('沒寫子路線：用接得上的那一條', [$at($bus, 505, false), $at($bus, 545, true), $at($sub('A', []), 505, false)], [['C', 520], ['C', 520], null]);
+
 echo $count - $fail, " 項通過、{$fail} 項失敗\n";
 exit($fail ? 1 : 0);

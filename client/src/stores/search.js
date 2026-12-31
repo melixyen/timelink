@@ -419,6 +419,14 @@ export function setupSearch({
     }
   }
 
+  /** 畫面上這次查詢的起訖，只走 route 這一種搭法，在 win（week、start、end、by、limit）裡的班次；不動畫面上的結果 */
+  function runsOf(route, win) {
+    const f = { ...asked.value }
+    // 起訖是打字比對出來的：用後端實際找到的那一個
+    for (const [side, key] of [['from', 'From'], ['to', 'To']]) if (!f[side]) f[side] = data.value?.[key]?.StationUID || ''
+    return fetchJourneys({ ...ends(f), ...win, extra: f.extra, routes: route }, f)
+  }
+
   /** 以指定的路由重新查詢（時段、星期、起訖站、不搭的列車沿用目前條件）；空陣列＝回到一般查詢 */
   function searchWithRoutes(codes) {
     pickedRoutes.value = [...codes]
@@ -454,6 +462,7 @@ export function setupSearch({
     run,
     loadRouteOptions,
     searchWithRoutes,
+    runsOf,
     travelerParams,
   }
 }

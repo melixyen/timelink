@@ -560,6 +560,104 @@
   border-radius: 6px;
   padding: 4px 8px;
 }
+.v3-jh__note button {
+  appearance: none;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 0 4px;
+  color: var(--v3-blue-dk);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+/* 時間兩旁的前一班、後一班 */
+.v3-jh__when.has-near {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0;
+}
+.v3-jh__near {
+  appearance: none;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.1;
+  cursor: pointer;
+  flex: none;
+  min-width: 52px;
+  height: 44px;
+  padding: 0 5px;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border: 1px solid #9db8dc;
+  border-radius: 10px;
+  background: #eef4fc;
+  color: var(--v3-blue-dk);
+}
+.v3-jh__near:hover {
+  background: #e0ebf9;
+}
+.v3-jh__near:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+.v3-jh__near:focus-visible {
+  outline: 2.5px solid var(--v3-navy);
+  outline-offset: 2px;
+}
+.v3-jh__t {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+}
+/* 手機兩旁有按鈕：「約」疊在時刻上面，窄螢幕才放得下 */
+.v3-jh.is-mobile .has-near .v3-jh__time {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  justify-content: center;
+  align-items: flex-end;
+}
+.v3-jh.is-mobile .has-near .v3-jh__t {
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+}
+@media (max-width: 340px) {
+  .v3-jh.is-mobile .has-near .v3-jh__time {
+    gap: 2px 4px;
+  }
+  .v3-jh.is-mobile .has-near .v3-jh__time b {
+    font-size: 23px;
+  }
+}
+.v3-jh.is-mobile .has-near .v3-jh__arrow {
+  padding-bottom: 5px;
+}
+.v3-jh.is-mobile .has-near .day-mark {
+  padding-bottom: 6px;
+}
+.v3-jh.is-desktop .has-near {
+  margin: 0;
+  gap: 10px;
+}
+.v3-jh.is-desktop .v3-jh__near {
+  flex-direction: row;
+  gap: 4px;
+  min-width: 0;
+  height: 34px;
+  padding: 0 9px;
+}
+.v3-jh.is-desktop .v3-jh__near.is-later {
+  flex-direction: row-reverse;
+}
+
 .v3-jh__bar {
   height: 4px;
   background: var(--v3-blue);
@@ -598,6 +696,7 @@
 
 /* ---------------- 桌機直式卡片 ---------------- */
 .v3-vc {
+  position: relative;
   background: #fff;
   border-radius: 12px;
   box-shadow: 0 2px 0 var(--v3-line), 0 8px 18px rgba(15, 82, 173, 0.08);
@@ -2417,7 +2516,7 @@ body {
   display: flex;
   flex-direction: column;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
-  transform: translateY(var(--drag, 0px));
+  transform: translate(var(--dragx, 0px), var(--drag, 0px));
   transition: transform 0.36s var(--v3-ease);
   will-change: transform;
 }
@@ -2554,6 +2653,25 @@ body {
 .v3-deck-next-enter-active,
 .v3-deck-prev-leave-active {
   z-index: 1;
+}
+/* 滑過去的新的一張：還沒找到之前不透出原本的班次 */
+.v3-deck .v3-deck__card .v3-think {
+  background: #fff;
+}
+/* 換前後班次：後一班從右邊進來，前一班從左邊 */
+.v3-deck-later-enter-active,
+.v3-deck-later-leave-active,
+.v3-deck-earlier-enter-active,
+.v3-deck-earlier-leave-active {
+  transition: transform 0.36s var(--v3-ease);
+}
+.v3-deck-later-enter-from,
+.v3-deck-earlier-leave-to {
+  transform: translateX(106%);
+}
+.v3-deck-later-leave-to,
+.v3-deck-earlier-enter-from {
+  transform: translateX(-106%);
 }
 /* 第二層整頁從右邊進來 */
 .v3-page-enter-active,

@@ -1228,7 +1228,10 @@ function appTripsFixedParts(array $r, array $env)
     return $parts;
 }
 
-/** 路由字串的公車段 → public_bus_od/plan 格式的方案（只有這一段），票價一起查好。$until：最晚算到什麼時候（appTick） */
+/**
+ * 路由字串的公車段 → public_bus_od/plan 格式的方案（只有這一段），票價一起查好。沒指定子路線時每一條都算，其他幾條放 Others，由 appTripsFixedAt 挑接得上的。
+ * $until：最晚算到什麼時候（appTick）
+ */
 function appTripsFixedBus(array $l, $until = null)
 {
     $uid = function ($code) {
@@ -1241,7 +1244,7 @@ function appTripsFixedBus(array $l, $until = null)
     $a = $uid($l['From']);
     $b = $uid($l['To']);
     $plan = appBusOdPlan(appBusOdEndpoint(['kind' => 'stop', 'stops' => [$a]]), appBusOdEndpoint(['kind' => 'stop', 'stops' => [$b]]), 1, $until, true, $l['RouteUID']);
-    $best = null;
+    $exact = $near = [];
     foreach ($plan['Journeys'] as $j) {
         if ($j['Kind'] !== 'direct') {
             continue;
@@ -1251,18 +1254,34 @@ function appTripsFixedBus(array $l, $until = null)
                 $x['FareSegment'] = 0;
                 $seg = $j['Fare']['Segments'][0];
                 $seg['Legs'] = [0];
-                $exact = $x['From']['StopUID'] === $a && $x['To']['StopUID'] === $b;
-                if ($best === null || ($exact && !$best[0])) {
-                    $best = [$exact, ['Kind' => 'direct', 'Tags' => [], 'EstMinutes' => $x['EstMinutes'], 'Transfers' => 0, 'Limited' => $j['Limited'], 'Legs' => [$x],
-                                      'Fare' => ['Total' => $seg['Price'], 'TotalVaries' => $seg['Prices'] !== null, 'Segments' => [$seg]]]];
+                $new = ['Kind' => 'direct', 'Tags' => [], 'EstMinutes' => $x['EstMinutes'], 'Transfers' => 0, 'Limited' => $j['Limited'], 'Legs' => [$x],
+                        'Fare' => ['Total' => $seg['Price'], 'TotalVaries' => $seg['Prices'] !== null, 'Segments' => [$seg]]];
+                if ($x['From']['StopUID'] === $a && $x['To']['StopUID'] === $b) {
+                    $exact[] = $new;
+                } else {
+                    $near[] = $new;
                 }
             }
         }
     }
-    if ($best === null) {
+    $all = $exact ?: $near;
+    if (!$all) {
         throw new InvalidArgumentException('公車 ' . $l['RouteUID'] . ' 從 ' . $a . ' 到不了 ' . $b);
     }
-    return $best[1];
+    return array_shift($all) + ['Others' => $l['SubRouteUID'] === null ? $all : []];
+}
+
+/** 公車段（appTripsFixedBus）對時刻，回傳同 appPlanCatch。有好幾條子路線可以搭時，用最早到的那一條（$back：最晚開的），那天沒開的不算 */
+function appTripsCatchBus(array $bus, $t, $back, array $env)
+{
+    $hit = null;
+    foreach (array_merge([$bus], $bus['Others'] ?? []) as $j) {
+        $x = appPlanCatch($j, $t, $back, false, $env);
+        if ($x !== null && ($hit === null || ($back ? $x[3][0][0] > $hit[3][0][0] : end($x[3])[1] < end($hit[3])[1]))) {
+            $hit = $x;
+        }
+    }
+    return $hit;
 }
 
 /** 這條路由在 $t 以後（$back：以前到）最近的一班；接不起來回 null。$env['span']：鐵路段最多往後（前）看幾分鐘，沒有是一個營運日 */
@@ -1278,13 +1297,13 @@ function appTripsFixedAt(array $parts, $t, $back, array $from, array $to, array 
             $t += ($back ? -1 : 1) * $p['minutes'];
             $done[] = ['Legs' => [['Type' => 'walk', 'From' => null, 'To' => null, 'Minutes' => $p['minutes'], 'Meters' => null, 'Source' => 'route', 'Videos' => []]], 'Fare' => null];
         } elseif ($p['kind'] === 'bus') {
-            $hit = appPlanCatch($p['journey'], $t, $back, false, $env);
+            $hit = appTripsCatchBus($p['journey'], $t, $back, $env);
             if ($hit === null) {
                 return null;
             }
             $done[] = appTripsBusPart($hit[0], $hit[3]);
             $t = $back ? $hit[3][0][0] : end($hit[3])[1];
-            $limited = $limited || $p['journey']['Limited'];
+            $limited = $limited || $hit[0]['Limited'];
             $known = $known && $hit[2];
             $hasBus = true;
         } else {
