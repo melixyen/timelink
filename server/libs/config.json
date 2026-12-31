@@ -738,6 +738,36 @@
             "default": 480,
             "desc": "app_trip/plan：指定了別的日子、沒說時刻時用幾點：當天 0 時起的分鐘數（480＝08:00）"
         },
+        "APP_TRIPS_VIAS": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 3,
+            "desc": "app_trip/trips：最多幾個經由站（via1、via2…）。網頁的表單固定最多 3 個"
+        },
+        "APP_TRIPS_VIA_COMBOS": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 36,
+            "desc": "app_trip/trips 有經由站時：每一段的走法排列組合後，留幾種去對真正的時刻；越大越不會漏走法、越花時間"
+        },
+        "APP_TRIPS_VIA_WAIT": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 10,
+            "desc": "app_trip/trips 有經由站時：排列組合估時刻，趕不上查到的那一班時先當成再等幾分鐘（只影響留下哪些組合，列出來的時刻是重算的）"
+        },
+        "APP_TRIPS_VIA_NEAR_MINUTES": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 10,
+            "desc": "app_trip/trips 有經由站時：到達時刻與轉乘次數都不比較好的方案，行車時間只省這麼多分鐘以內就不列"
+        },
+        "APP_TRIPS_VIA_NEAR_FARE": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 30,
+            "desc": "app_trip/trips 有經由站時：到達時刻與轉乘次數都不比較好的方案，票價只省這麼多元以內就不列"
+        },
         "APP_TRIPS_BUS_WAYS": {
             "group": "方案查詢",
             "level": "public",

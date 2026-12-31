@@ -685,6 +685,25 @@ description: 本站 軌道轉乘的資料與演算法——轉乘群組 Transfer
   只選鐵路、兩端都是車站時也用 `trips`，不用 `journeys`（它照早晚列整天的班次，不是每種走法各列一班）。軌道運輸那一頁沒有這個狀態，舊網址的 `time=03:55`、`time=04:00` 照原來的查
 - 沒帶 `first`、`last` 的查詢結果不變。檢查：`tripnet_test.php` 的首末班部分
 
+### 旅程：經由站（`app/via.php`，Melix 2026-12-31）
+
+`app_trip/trips` 的 `via1`～`via3`（最多 `APP_TRIPS_VIAS` 個），寫法同起訖，照順序都要經過。旅程和軌道運輸都用這個（軌道運輸帶 `use=rail`）。Melix 定案的規則：
+
+- 同一班車開過經由站也算，不必下車，前後合成一段
+- 不做停留時間，只留換車的時間
+- 對調起訖一律鏡像：起點、終點互換，經由站順序反過來
+
+做法：
+
+1. **找走法**（`appTripsViaWays`）：兩個地點之間各查一次一般的旅程，下一段從這一段最早到的時刻查；以抵達為準時從終點往回查。兩端都是車站時另外加上鐵路路由清單的每一條（`appTripsViaRail`），不然清單沒有列代表的走法（例如高鐵直達）接不到
+2. **接起來**（`appTripsViaCombos`、`appTripsViaJoint`）：排列組合估時刻，留 `APP_TRIPS_VIA_COMBOS` 種，接成整條路由。捷運、公車同一條線同方向的在這裡合成一段；台鐵、高鐵在對時刻時自己會接
+3. **對時刻**（`appTripsViaAt`）：整條路由重算，再從另一頭往回收一次，等車的時間不會排在半路。近的時段沒有車就看一整天（末班、半夜才接得起來）
+4. **挑選**（`appTripsViaBest`）：最早到、最少轉乘、最短、最便宜，加上不輸它們的，再補還沒出現的交通工具搭法
+
+- 票價：去經由站再折回來時，頭尾一張票會太便宜或查不到，在經由站分成兩張（`appTripsViaFare`）
+- 有經由站時不找國道客運幹線，`trunk=coach` 回 40020
+- 檢查：`via_test.php`
+
 ### 旅程：國道客運當長途幹線（`app/coach.php`，Melix 2026-12-29 設計：反推法）
 
 鐵路的幹線是先挑車站再接兩頭（`trunk.php`）；國道客運各站只有部分路線，所以反過來從客運推。只用在兩端生活圈不同又不相鄰的查詢：
@@ -711,6 +730,7 @@ description: 本站 軌道轉乘的資料與演算法——轉乘群組 Transfer
 - `php agent/skills/rail-transfer/scripts/coach_test.php`：國道客運幹線（什麼時候列、原來的方案都還在、上下車限制、時刻接得上、指定幹線、路由文字再查一次）。起訖從資料裡抽，不寫死。`--times` 比較車程、`--hubs` 列客運站候選、`--report=清單.json` 逐組和原來的方案比。改了 `coach.php`、`trips.php`、`tripnet.php` 就跑
 
 - `php agent/skills/rail-transfer/scripts/trips_test.php`：`app_trip/trips` 的起訖代碼、公車路由字串、合成方案與挑選、公車估計車程（方案用假的；別名站讀轉乘規則，本機要有鐵路的離線資料）。改了 `trips.php`、`route.php`、`busod.php` 就跑
+- `php agent/skills/rail-transfer/scripts/via_test.php`：旅程的經由站，用本機資料實際查（照順序經過、時刻接得上、同車合成一段、來回票價、首末班、前後班）
 - `php agent/skills/rail-transfer/scripts/tripnet_test.php`：旅程的鐵路＋公車一起找（公車路網檔、起訖點的規則、快幾分鐘才補、保底、以抵達為準、一段時間、路由文字再查一次）。用本機的鐵路和公車離線資料，只檢查規則，不寫死班次。改了 `tripnet.php`、`busruns.php`、`trips.php` 就跑
 - `php agent/skills/rail-transfer/scripts/holiday_test.php`：例假日用的班次（資料庫和原始時刻表比、整個查詢和星期日比、前後的營運日、只給星期時不變、公車服務日）。改了 `holiday.php`、`finderdb.php` 的 `weekmask`、或篩班次的地方就跑
 - `php agent/skills/rail-transfer/scripts/route_regression.php`：跑 `agent/skills/rail-transfer/tests/route_cases.json` 的案例，全部要通過；`--case=ID` 只跑一條。

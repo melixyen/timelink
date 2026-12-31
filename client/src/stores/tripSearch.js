@@ -1,6 +1,7 @@
 /**
  * 首頁的旅程（#/）：鐵路與公車一起查。條件、結果、排序、路徑勾選都和軌道運輸同一套（stores/search.js 的 setupSearch），多了：
  *   from、to 是起訖代碼（utils/tripEnd.js：車站、站牌、站位、座標），fromText、toText 是顯示的名稱（車站、座標不記，顯示時依語言寫）；沒有代碼時就是要比對的文字
+ *   via1～via3 經由站，寫法同起訖（utils/via.js）；有經由站時沒有國道客運幹線可以切
  *   use      選用的交通工具：''（全部）、'rail'、'bus'
  *   r        車站、座標附近多少公尺內的站牌都算
  *   max      最多轉乘幾次（''＝不限）
@@ -21,6 +22,7 @@ import { hasTransport } from '@/stores/transports'
 import { setupSearch } from '@/stores/search'
 import { OD_RADIUS_DEFAULT, odCodes } from '@/utils/busOd'
 import { extraFor, NO_COACH } from '@/utils/extra'
+import { viasOf } from '@/utils/via'
 import { COACH, isRailEnd, parseEnd, parseUse, tripCodes, trunkAfter, useText } from '@/utils/tripEnd'
 
 /** 這次打開網頁後按「目前位置」得到的座標代碼：只有它寫「目前位置」，重新打開、最近查詢裡的已經不是了 */
@@ -43,9 +45,9 @@ export function usesOf(form) {
   return use
 }
 
-const railOnly = (form) => !form.day && !usesOf(form).bus && isRailEnd(form.from) && isRailEnd(form.to) && form.max === ''
-/** 切換到國道客運幹線了沒有；沒選公車、不搭國道客運時沒有這回事 */
-const trunkOf = (form) => (usesOf(form).bus && !(form.extra & NO_COACH) && form.trunk) || ''
+const railOnly = (form) => !form.day && !usesOf(form).bus && isRailEnd(form.from) && isRailEnd(form.to) && !viasOf(form).length && form.max === ''
+/** 切換到國道客運幹線了沒有；沒選公車、不搭國道客運、有經由站時沒有這回事 */
+const trunkOf = (form) => (usesOf(form).bus && !viasOf(form).length && !(form.extra & NO_COACH) && form.trunk) || ''
 
 /** 記著幾次助理查到的結果 */
 const KEEP = 8
@@ -59,7 +61,7 @@ export const useTripSearchStore = defineStore('tripSearch', () => {
     const query = { ...params, extra: extraFor(params.extra, usesOf(form)) }
     if (railOnly(form)) return api.journeys(query)
     const res = await waitTurn(() => api.trips(query), options)
-    for (const e of [res?.data?.From, res?.data?.To]) if (e?.City) useBusStore().noteCity(e.StationUID, e.City)
+    for (const e of [res?.data?.From, res?.data?.To, ...(res?.data?.Vias || [])]) if (e?.City) useBusStore().noteCity(e.StationUID, e.City)
     return res
   }
   const store = setupSearch({
@@ -69,7 +71,7 @@ export const useTripSearchStore = defineStore('tripSearch', () => {
       if (railOnly(f)) return { from: f.from, to: f.to }
       const use = usesOf(f)
       const out = { use: useText(use) || 'rail,bus' }
-      for (const side of ['from', 'to']) {
+      for (const side of ['from', 'to', ...viasOf(f)]) {
         if (f[side]) out[side] = f[side]
         // 車站的名稱後端自己有；座標、文字才要帶
         if (!isRailEnd(f[side])) out[`${side}_text`] = f[`${side}Text`].trim() || undefined
@@ -92,8 +94,8 @@ export const useTripSearchStore = defineStore('tripSearch', () => {
     noEnd: 'trip.error.noEnd',
   })
   const paramsOf = (values) => store.travelerParams({ limit: config.defaultResultLimit, ...values })
-  /** 照 values（表單的欄位，旅客模式）查一次，不動畫面上的查詢。scope：打字的起訖在哪些縣市 { from, to } */
-  const look = (values, scope = {}, options) => fetchTrips({ ...paramsOf(values), from_scope: scope.from || undefined, to_scope: scope.to || undefined }, values, options)
+  /** 照 values（表單的欄位，旅客模式）查一次，不動畫面上的查詢。scope：打字的起訖、經由站在哪些縣市 { from, to, via1… } */
+  const look = (values, scope = {}, options) => fetchTrips({ ...paramsOf(values), ...Object.fromEntries(Object.entries(scope).map(([k, v]) => [`${k}_scope`, v || undefined])) }, values, options)
   function remember(values, res) {
     // 有些資料這次沒查到：打開時再查一次
     if (res.data.Incomplete?.length) return

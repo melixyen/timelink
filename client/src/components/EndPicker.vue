@@ -8,9 +8,11 @@
 import { computed, ref, shallowRef } from 'vue'
 import StationPicker from '@/components/StationPicker.vue'
 import { useSearchPage } from '@/composables/useSearchPage'
+import { isVia } from '@/utils/via'
 
 const page = useSearchPage()
-const SIDES = ['from', 'to']
+/** 起點、終點各一個選擇器；經由站共用一個（地圖等內容只建一次），換一格時換成那一格的讀寫 */
+const SIDES = ['from', 'to', 'via']
 /** 現在打開的是哪一端 */
 const opened = ref('')
 /** 各端的讀寫與設定（打開過才有） */
@@ -24,8 +26,9 @@ function setOpen(side, v) {
 
 defineExpose({
   open(side, e) {
-    ends.value = { ...ends.value, [side]: e }
-    opened.value = side
+    const key = isVia(side) ? 'via' : side
+    ends.value = { ...ends.value, [key]: e }
+    opened.value = key
   },
 })
 </script>

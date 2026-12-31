@@ -108,7 +108,7 @@ function docsAgentGuide()
 | 「只搭區間車」 | 加 `extra=3`（高鐵、臺鐵對號都不搭；結果的 `FastestLocal` 標籤也是這個條件） |
 | 「不要轉車」 | `max_transfers=0`（只列不轉乘的方案）；只要直達車的班次清單時用下面的 `direct` |
 | 「轉最少次」 | `sort=transfers`（轉乘少的排前面，其他方案照列） |
-| 「要經過某站」 | `via=<StationUID>` |
+| 「要經過某站」 | `via=<StationUID>`；兩站以上改用 `app_trip/trips` 的 `via1`～`via3`（第九節） |
 | 「X 到 Y 有哪些直達車」（同一班車、不轉乘的時刻表） | `app_trip/direct?from=X&to=Y&start=HH:MM&end=HH:MM`（`class=local`／`express` 只看慢車或快車；不能指定單一車種，要普悠瑪、太魯閣等從結果的車種挑）；時段內 0 筆時不帶 `start`、`end` 再查一次，告訴使用者全天的直達班次 |
 | 「這班車停哪些站、幾點到」 | `app_train/stops?train=<Train 或 RunCode>&date=YYYY-MM-DD`（從查詢結果的 `Legs[]` 拿 `RunCode`，臺鐵、高鐵也可以直接用車次 `TRA-1132`、`THSR-1305`；`date` 選填，給了會在 `RunsOnWeek` 告訴你那天有沒有行駛；不給時 `RunsOnWeek` 是 null，看 `Weekdays`（行駛的星期）與 `Note`） |
 | 「某站下一班車」「某站某線往某方向的下一班」「現在還有車嗎」 | `app_station/departures?station=X`（各方向的前 {$depDef} 班，`count` 最多 {$depMax}；說了路線就加 `line`；結果依方向分組，從中挑使用者說的方向；`destination` 是**列車的終點站**，填中途站會查不到；`date` 選填，不給＝今天） |
@@ -205,7 +205,7 @@ GET {$b}/app_train/stops?train=TRA-109&date={$tomorrow}     （train 用上一�
 ## 九、公車、客運，與不是車站的地點
 
 {$busClosed}一趟怎麼走都用 `app_trip/trips`：鐵路、公車、客運、步行一起找，日期、時刻、`by`、`first`、`last`、`extra`、`max_transfers`、`sort` 的寫法同 `journeys`
-（沒有 `via`、`stops`，寫了不會有作用）。
+（沒有 `stops`；經由站寫 `via1`～`via3`，不是 `via`）。
 
 | 使用者這樣問 | 呼叫 |
 | --- | --- |
@@ -215,6 +215,7 @@ GET {$b}/app_train/stops?train=TRA-109&date={$tomorrow}     （train 用上一�
 | 「不要搭國道客運」 | `app_trip/trips` 加 `extra=4`（可以和 1、2 相加，例如高鐵、國道客運都不搭是 `extra=6`）；市區公車、一般公路客運照列 |
 | 「改搭 1610」（指定哪一條客運） | `trunk=coach&trunk_route=<RouteUID>`，RouteUID 從上一個回應的 `data.Trunks` 挑，不在裡面的先用 `public_bus_route/search` 找 |
 | 「去九份的末班車」「首班車」（兩端都是車站、只問火車捷運時用 `journeys`） | `app_trip/trips?from=TRA-1000&to_text=九份&to_scope=NWT&date=…&last=1`（首班 `first=1`），見下面「首班、末班」 |
+| 「台北到高雄，先經過苗栗高鐵站和大慶」（一定要經過的地方，最多三個） | 加 `via1=THSR-1035&via2=TRA-3320`，照順序；不是車站時用 `via1_text`、`via1_scope`。到各站的時刻看每個方案的 `Vias`（`Through` 是坐在車上經過）。不能指定停留多久：要在那裡玩的，一段一段查。不能和 `trunk=coach` 一起用 |
 | 「307 開到哪裡、停哪些站」 | `public_bus_route/search?q=307&scope=TPE` → `public_bus_route/detail?route=<RouteUID>` |
 | 「307 幾點有車」 | `public_bus_route/timetable?route=<RouteUID>&direction=0&date=…`（加 `stop=<StopUID>` 有那一站的時刻） |
 | 「這個站牌有哪些公車」「附近有什麼站牌」 | `public_bus_stop/search?q=<站牌名>&scope=…` → `public_bus_stop/station?station=<StationID>&scope=<Scope>`；座標用 `public_bus_stop/nearest?lat=…&lon=…` |
@@ -241,7 +242,7 @@ GET {$b}/app_train/stops?train=TRA-109&date={$tomorrow}     （train 用上一�
 - `Trunk.Mode` 是 `coach` 的方案，長途那一段是國道客運；`data.Trunks` 是這一趟可以選的國道客運（`RouteUID`、`RouteName`、上下車站、`EstMinutes` 整趟大約幾分鐘，不含等車）。
   沒給 `trunk` 時也會多列一種有好處的客運（比較便宜、比較早到，或那時候沒有火車）；`trunk=none` 不列當長途那一段的，完全不搭國道客運用 `extra=4`
 - 步行段的 `Far` 是 true：太遠走不到、又沒有公車接，分鐘數是開車的估計，請使用者搭計程車
-- 0 筆時看 `Reason`：`placeNotFound` 找不到地點（`Missing` 是哪一端）、`nearDest` 起訖太近、`noPlan` 到不了。`Incomplete` 不是空的，代表有資料沒查成，不要說「沒有車」
+- 0 筆時看 `Reason`：`placeNotFound` 找不到地點（`Missing` 是哪一端，或 `via1`…）、`nearDest` 起訖太近、`noPlan` 到不了。`Incomplete` 不是空的，代表有資料沒查成，不要說「沒有車」
 
 **首班、末班**（有一端不是車站，或要搭公車、客運時）
 

@@ -58,11 +58,12 @@ function appRouteHasBus(array $r)
 }
 
 /**
- * 只看語法解析路由代碼（不查資料）。公車段多 Mode＝'bus'、RouteUID、SubRouteUID、Direction、Variant（沒有指定子路線時是 null）。回傳 ['Stations' => [...], 'Legs' => [['Type' => 'ride', 'From', 'To', 'LineUID', 'Class'], ['Type' => 'walk', 'From', 'To', 'Minutes', 'MinutesGiven'], ...]]。
+ * 只看語法解析路由代碼（不查資料）。公車段多 Mode＝'bus'、RouteUID、SubRouteUID、Direction、Variant（沒有指定子路線時是 null）。$max：最多幾段，沒給是 APP_ROUTE_MAX_LEGS。回傳 ['Stations' => [...], 'Legs' => [['Type' => 'ride', 'From', 'To', 'LineUID', 'Class'], ['Type' => 'walk', 'From', 'To', 'Minutes', 'MinutesGiven'], ...]]。
  * 語法錯誤丟 InvalidArgumentException（訊息可直接顯示）
  */
-function appRouteParse($code)
+function appRouteParse($code, $max = null)
 {
+    $max = $max ?? APP_ROUTE_MAX_LEGS;
     $code = trim((string) $code);
     if ($code === '') {
         throw new InvalidArgumentException('路由代碼是空的');
@@ -136,8 +137,8 @@ function appRouteParse($code)
                 + ($bus === null ? [] : ['Mode' => 'bus', 'RouteUID' => $bus, 'SubRouteUID' => $sub[1] ?? null, 'Direction' => $sub ? (int) $sub[2] : null, 'Variant' => $sub ? (int) ($sub[3] ?? 0) : null]);
         }
         $stations[] = $to;
-        if (count($legs) > APP_ROUTE_MAX_LEGS) {
-            throw new InvalidArgumentException('路由最多 ' . APP_ROUTE_MAX_LEGS . ' 段');
+        if (count($legs) > $max) {
+            throw new InvalidArgumentException('路由最多 ' . $max . ' 段');
         }
     }
     if (!$legs) {

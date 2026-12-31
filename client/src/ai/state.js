@@ -5,6 +5,7 @@
 import { formatPosition, nameOf, SYSTEMS } from '@/ai/resolve'
 import { serviceNow } from '@/utils/serviceDay'
 import { parseEnd } from '@/utils/tripEnd'
+import { viasOf } from '@/utils/via'
 
 /** 頁面的名稱，和畫面上導航的字相同；參考文件（prompt/site.md、commands.md）寫的也是這些 */
 export const PAGES = { home: '旅程（首頁）', search: '軌道運輸', bus: '公車客運', stations: '車站', lines: '路線', about: '說明', preference: '偏好', station: '車站時刻表' }
@@ -49,6 +50,7 @@ export function buildState({ page, lang, browserLang, form, searched, chosen, jo
     Object.assign(s, {
       rail_from: ((searched || chosen.from) && endZh(form, 'from', stationZh)) || undefined,
       rail_to: ((searched || chosen.to) && endZh(form, 'to', stationZh)) || undefined,
+      rail_via: viasOf(form).map((k) => endZh(form, k, stationZh)).filter(Boolean).join('、') || undefined,
       rail_date: dateOf(form.week, form.day ? serviceNow(now) : now),
       rail_time: { first: '首班車', last: '末班車' }[form.day] || (research ? form.start : form.time),
       rail_end: research ? form.end : undefined,

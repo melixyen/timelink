@@ -1,0 +1,117 @@
+<?php
+/**
+ * 旅程的經由站（libs/txapi/app/via.php、trips.php）：用本機的離線資料實際查，看走法有沒有照順序經過、時刻接不接得上、同一班車有沒有合成一段。
+ * 只看規則，不比對某一班車的時刻，資料更新後照樣能跑。改了 via.php、trips.php 或 route.php 就跑一次。
+ *
+ *   php agent/skills/rail-transfer/scripts/via_test.php        （在 server/ 執行；有失敗時結束代碼 1）
+ */
+
+$_SERVER['REQUEST_URI'] = '/';
+$root = dirname(__DIR__, 4);
+chdir($root);
+foreach (['config.php', 'http.php', 'sqlite.php', 'tdx.php', 'proxy.php', 'ratelimit.php', 'railcache.php', 'txapi/txapi.php'] as $l) {
+    require $root . '/libs/' . $l;
+}
+
+$fail = 0;
+$count = 0;
+function ok($what, $pass, $more = '')
+{
+    global $fail, $count;
+    $count++;
+    if (!$pass) {
+        $fail++;
+        echo "✗ {$what}" . ($more === '' ? '' : "：{$more}") . "\n";
+    }
+}
+
+// 避開例假日：找下一個照平常班表開的星期三
+$day = new DateTimeImmutable('next wednesday', new DateTimeZone('Asia/Taipei'));
+while (holidayBase($day->format('Y-m-d')) !== null && holidayDayType(3) !== 3) {
+    $day = $day->modify('+7 days');
+}
+$date = $day->format('Y-m-d');
+
+/** 查一次：$codes 是起點、經由站、終點；$more 蓋掉參數（search、start、end、by、day、routes…） */
+$find = function (array $codes, array $more = []) use ($date) {
+    $vias = [];
+    foreach (array_slice($codes, 1, -1) as $i => $c) {
+        $vias['via' . ($i + 1)] = is_array($c) ? $c : appTripsEndCode($c);
+    }
+    $q = $more + ['trunk' => '', 'trunk_route' => null, 'vias' => $vias, 'from' => appTripsEndCode($codes[0]), 'to' => appTripsEndCode(end($codes)), 'rail' => true, 'bus' => false,
+                  'week' => 3, 'date' => $date, 'by' => 'dep', 'day' => null, 'search' => 540, 'start' => null, 'end' => null, 'sort' => 'arrival', 'extra' => 0, 'no_coach' => false,
+                  'limit' => 10, 'max_transfers' => null, 'r' => null, 'routes' => []];
+    return appTripsCompute($q, appPlanEnv())[0];
+};
+$rides = function (array $j) { return array_values(array_filter($j['Legs'], function ($l) { return $l['Type'] === 'ride'; })); };
+
+/** 每個方案都照順序經過、時刻往前走、頭尾對得上 */
+$sound = function ($what, array $d, array $codes) {
+    ok("{$what}：有方案", $d['count'] > 0, (string) $d['Reason']);
+    $vias = array_slice($codes, 1, -1);
+    ok("{$what}：Vias 照填的順序", array_column($d['Vias'], 'StationUID') === $vias, json_encode(array_column($d['Vias'], 'StationUID')));
+    foreach ($d['journeys'] as $j) {
+        $t = $j['DepartureMinute'];
+        $good = array_column($j['Vias'], 'StationUID') === $vias;
+        foreach ($j['Vias'] as $v) {
+            $good = $good && $v['ArrivalMinute'] >= $t && $v['DepartureMinute'] >= $v['ArrivalMinute'];
+            $t = $v['DepartureMinute'];
+        }
+        $good = $good && $t <= $j['ArrivalMinute'];
+        $end = $j['DepartureMinute'];
+        foreach ($j['Legs'] as $l) {
+            $good = $good && ($l['Type'] === 'walk' || $l['DepartureMinute'] >= $end);
+            $end = $l['Type'] === 'walk' ? $end + $l['Minutes'] : $l['ArrivalMinute'];
+        }
+        ok("{$what}：{$j['DepartureTime']}→{$j['ArrivalTime']} 照順序經過、接得上", $good && $end <= $j['ArrivalMinute'], $j['route']);
+    }
+    return $d['journeys'];
+};
+
+/* Melix 的例子：汐止 → 高鐵苗栗 → 大慶 → 南屯 */
+$trip = ['TRA-0960', 'THSR-1035', 'TRA-3320', 'TMRT-G11'];
+$list = $sound('汐止→南屯', $find($trip), $trip);
+ok('汐止→南屯：都搭高鐵到苗栗', !array_filter($list, function ($j) { return !in_array('THSR', array_column($j['Legs'], 'System'), true); }));
+ok('不早於查的時刻出發', !array_filter($list, function ($j) { return $j['DepartureMinute'] < 540; }));
+$arr = $sound('以抵達為準', $find($trip, ['by' => 'arr', 'search' => 1080, 'sort' => 'late']), $trip);
+ok('以抵達為準：不晚於查的時刻', !array_filter($arr, function ($j) { return $j['ArrivalMinute'] > 1080; }));
+$back = array_reverse($trip);
+$sound('對調', $find($back), $back);
+
+/* 同一班車開過去也算經由，合成一段 */
+foreach (['高鐵' => ['THSR-1000', 'THSR-1040', 'THSR-1070'], '捷運' => ['TRTC-BL07', 'TRTC-BL12', 'TRTC-BL18']] as $name => $codes) {
+    $list = $sound("{$name}同車", $find($codes), $codes);
+    $one = array_filter($list, function ($j) use ($rides) { return count($rides($j)) === 1 && $j['TransferCount'] === 0 && $j['Vias'][0]['Through'] === true; });
+    ok("{$name}同車：有一班直接開過去的，合成一段", (bool) $one);
+}
+
+/* 起點、終點同一站：去經由站再回來，票價是兩張票 */
+$codes = ['TRTC-BL12', 'TRTC-BL18', 'TRTC-BL12'];
+$list = $sound('回到起點', $find($codes), $codes);
+$half = $find(['TRTC-BL12', 'TRTC-BL18'])['journeys'][0]['Fare']['Total'] ?? null;
+ok('回到起點：票價是來回兩張', $list && $half !== null && $list[0]['Fare']['Total'] === $half * 2, ($list[0]['Fare']['Total'] ?? 'null') . ' / ' . $half);
+
+/* 首末班、一段時間、指定路由的前後班 */
+$codes = ['TRA-1000', 'TRA-2210', 'TRA-3300'];
+$d1 = $sound('首班', $find($codes, ['day' => 'first', 'search' => APP_SERVICE_DAY_START]), $codes);
+$d2 = $sound('末班', $find($codes, ['day' => 'last', 'by' => 'arr', 'search' => APP_SERVICE_DAY_END]), $codes);
+ok('首班比末班早', $d1 && $d2 && $d1[0]['ArrivalMinute'] < $d2[0]['DepartureMinute']);
+$win = $sound('一段時間', $find($codes, ['search' => null, 'start' => 540, 'end' => 660]), $codes);
+ok('一段時間：都在時段裡出發', !array_filter($win, function ($j) { return $j['DepartureMinute'] < 540 || $j['DepartureMinute'] > 660; }));
+$one = $find($codes)['journeys'][0] ?? null;
+$next = $one === null ? [] : $sound('同一種走法的後一班', $find($codes, ['search' => null, 'start' => $one['DepartureMinute'] + 1, 'end' => $one['DepartureMinute'] + 180, 'routes' => [$one['route']], 'limit' => 1]), $codes);
+ok('後一班：同一種走法、比較晚', $next && $next[0]['route'] === $one['route'] && $next[0]['DepartureMinute'] > $one['DepartureMinute']);
+
+/* 找不到的經由站：說是哪一個 */
+$d = $find(['TRA-1000', 'TRA-2210', ['type' => 'text', 'text' => '沒有這個地方ㄅㄆㄇ', 'chance' => []], 'TRA-3300']);
+ok('找不到的經由站', [$d['Reason'], $d['Missing']] === ['placeNotFound', 'via2'], $d['Reason'] . ' ' . $d['Missing']);
+
+/* 有公車的（公車資料在的時候） */
+if (transportOpen('bus') && ($end = appTripsEndCode('GEO-2504780-12151700')) !== null) {
+    $codes = ['TRA-1000', 'GEO-2503360-12156450', 'TRA-0980'];
+    $list = $sound('經過地圖上的位置', $find($codes, ['bus' => true]), $codes);
+    ok('走到經由站的步行段有標記', (bool) array_filter($list, function ($j) { return array_filter($j['Legs'], function ($l) { return !empty($l['Via']); }); }));
+}
+
+echo $count - $fail, " 項通過、{$fail} 項失敗\n";
+exit($fail ? 1 : 0);

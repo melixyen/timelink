@@ -19,6 +19,7 @@ import { usePublicStationStore } from '@/stores/publicStation'
 import { useSearchStore } from '@/stores/search'
 import { hasTransport } from '@/stores/transports'
 import { endName, setHere, useTripSearchStore } from '@/stores/tripSearch'
+import { VIAS, viasOf } from '@/utils/via'
 import { useUserPreference } from '@/stores/userPreference'
 
 /**
@@ -176,7 +177,7 @@ export const useAssistantStore = defineStore('assistant', () => {
   function formOf({ form, searched, asked }) {
     const out = { ...form }
     if (!searched || !asked) return out
-    for (const [code, text] of [['from', 'fromText'], ['to', 'toText']]) if (!out[code] && !out[text]) Object.assign(out, { [code]: asked[code], [text]: asked[text] })
+    for (const [code, text] of ['from', 'to', ...VIAS].map((k) => [k, `${k}Text`])) if (!out[code] && !out[text]) Object.assign(out, { [code]: asked[code], [text]: asked[text] })
     return out
   }
 
@@ -296,7 +297,7 @@ export const useAssistantStore = defineStore('assistant', () => {
       const v = did.values
       const time = v.day ? t(`ai.when.${v.day}`) : v.mode === 'research' ? `${v.start}–${v.end}` : v.time
       const by = v.day || v.mode === 'research' ? '' : ` ${t(v.by === 'arr' ? 'ai.by.arr' : 'ai.by.dep')}`
-      return { key: did.key === 'railSearch' ? 'ai.did.search' : 'ai.did.fill', detail: `${['from', 'to'].map((k) => endName(v, k)).filter(Boolean).join(' → ')}・${t(`week.${v.week}`)} ${time}${by}` }
+      return { key: did.key === 'railSearch' ? 'ai.did.search' : 'ai.did.fill', detail: `${['from', ...viasOf(v), 'to'].map((k) => endName(v, k)).filter(Boolean).join(' → ')}・${t(`week.${v.week}`)} ${time}${by}` }
     }
     if (has('locale')) return { key: 'ai.did.locale' }
     if (has('pref')) return { key: 'ai.did.pref' }

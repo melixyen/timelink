@@ -10,6 +10,7 @@ import { useJourneyView } from '@/composables/useJourneyView'
 import { useTripSearchStore } from '@/stores/tripSearch'
 import { nameOf } from '@/utils/format'
 import { COACH } from '@/utils/tripEnd'
+import { viasOf } from '@/utils/via'
 
 defineProps({ disabled: { type: Boolean, default: false } })
 const emit = defineEmits(['change'])
@@ -19,8 +20,8 @@ const { durText } = useJourneyView()
 
 const trunks = computed(() => search.data?.Trunks || [])
 const on = computed(() => search.form.trunk)
-/** 指定路由的查詢（研究模式）只看那幾條，沒有幹線可以切 */
-const shown = computed(() => !search.pickedRoutes.length && (!!on.value || trunks.value.length > 0))
+/** 指定路由的查詢（研究模式）只看那幾條、有經由站，都沒有幹線可以切 */
+const shown = computed(() => !search.pickedRoutes.length && !viasOf(search.form).length && (!!on.value || trunks.value.length > 0))
 const kinds = computed(() => [
   { value: '', label: t('trip.trunk.all'), on: !on.value },
   { value: COACH, label: t('trip.trunk.coach'), on: !!on.value },

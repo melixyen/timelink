@@ -33,6 +33,7 @@ const info = computed(() => ({
   dur: v.formatDuration(props.journey.TravelMinutes),
   transfers: props.journey.TransferCount,
   fare: v.fareTotal(props.journey),
+  via: v.viaText(props.journey),
   /** 第一段、最後一段搭公車（或走路接公車）時，出發、抵達是推估的 */
   estDep: isBusLeg(v.legsOf(props.journey).find((l) => l.Type === 'ride')),
   estArr: isBusLeg(v.legsOf(props.journey).findLast((l) => l.Type === 'ride')),
@@ -67,6 +68,7 @@ const info = computed(() => ({
         <span>{{ t('journey.transferCount') }} <b>{{ info.transfers }}</b></span>
         <span v-if="info.fare">{{ t('journey.fare') }} <b>{{ info.fare }}</b></span>
       </div>
+      <p v-if="info.via" class="v3-jh__via">{{ info.via }}</p>
       <div v-if="info.tags.length" class="v3-jh__tags">
         <span v-for="it in info.tags" :key="it.tag" class="v3-tag" :class="`v3-tag--${it.tag}`">{{ it.label }}</span>
       </div>

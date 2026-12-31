@@ -6,7 +6,7 @@
 import { useI18n } from 'vue-i18n'
 import V3Icon from '@/components/V3Icon.vue'
 import { usePublicStationStore } from '@/stores/publicStation'
-import { useSearchPage } from '@/composables/useSearchPage'
+import { useSearchPage, viaText } from '@/composables/useSearchPage'
 
 defineProps({ variant: { type: String, default: 'sheet' } })
 const emit = defineEmits(['pick'])
@@ -15,6 +15,8 @@ const stationStore = usePublicStationStore()
 const page = useSearchPage()
 const { favs, recentOnly, toggleFav, clearRecent } = page.saved()
 const name = (r, side) => (stationStore.loaded ? page.endName(r, side) : '…')
+const via = (r) => (stationStore.loaded ? viaText(t, page, r) : '')
+const keyOf = (r) => JSON.stringify(page.saveItem(r))
 </script>
 
 <template>
@@ -26,9 +28,10 @@ const name = (r, side) => (stationStore.loaded ? page.endName(r, side) : '…')
           <button v-if="group.key === 'recent'" type="button" class="v3-saved__clear" @click="clearRecent">{{ t('v3.saved.clear') }}</button>
         </div>
         <ul>
-          <li v-for="r in group.list" :key="[r.from, r.fromText, r.to, r.toText].join('|')">
+          <li v-for="r in group.list" :key="keyOf(r)">
             <button type="button" class="v3-saved__go" @click="emit('pick', r)">
               <span>{{ name(r, 'from') }}</span><span class="arw" aria-hidden="true">▶</span><span>{{ name(r, 'to') }}</span>
+              <small v-if="via(r)">{{ via(r) }}</small>
             </button>
             <button
               type="button"

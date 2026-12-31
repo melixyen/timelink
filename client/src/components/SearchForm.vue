@@ -25,7 +25,7 @@ const search = useSearchStore()
 
 <template>
   <form class="v3-form" :class="`is-${variant}`" @submit.prevent="emit('submit')">
-    <EndPair :form="search.form" :missing="!!search.error && !search.canSearch" />
+    <EndPair :form="search.form" vias :missing="!!search.error && !search.canSearch" />
     <SearchBoard :search="search" />
     <SearchAdvanced :search="search" />
 

@@ -258,7 +258,8 @@ function openStops(leg) {
               <V3Icon :name="p.kind === 'w' ? 'walk' : 'wait'" :size="13" />{{ p.label }}
             </div>
           </div>
-          <div v-if="it.where || it.videos.length" class="xf-where">
+          <div v-if="it.where || it.via || it.videos.length" class="xf-where">
+            <b v-if="it.via">{{ it.via }}</b>
             <span v-if="it.where">{{ it.where }}</span>
             <a
               v-for="vd in it.videos"

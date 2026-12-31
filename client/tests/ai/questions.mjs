@@ -4,7 +4,7 @@
  *
  * expect（只比對有寫的；有好幾種都算對時寫成陣列，符合其中一種就好）：
  *   path、query   最後的 hash 路由；query 的值可以是字串、陣列（其中一個）、RegExp、null（不能有）
- *   trip          聊天室列出小卡（不換頁），值是小卡打開的旅程網址裡的參數（a、b、ta、tb、w、time、by、noh、noe、noc、use、mt、tk）；{} 只要求有小卡
+ *   trip          聊天室列出小卡（不換頁），值是小卡打開的旅程網址裡的參數（a、b、ta、tb、v1～v3、tv1～tv3、w、time、by、noh、noe、noc、use、mt、tk）；{} 只要求有小卡
  *   near          起點、終點找到的是哪裡：{ from: [緯度, 經度], to }，相差 3 公里內（同名的地方有沒有選對）
  *   form          只填表單時的表單值
  *   sort          切到哪個快速排序；locale、pref、choices（至少幾個選項）、error（錯誤代碼）
@@ -100,6 +100,13 @@ export const QUESTIONS = [
   { id: 'r18', q: '最快從台北到屏東的方法，現在出發', expect: { trip: { a: AT_TPE, b: '@台鐵/屏東' } } },
   { id: 'r19', q: '台中捷運市政府站到高鐵台中站', expect: { trip: { a: '@台中捷運/市政府', b: ['@高鐵/台中', '@台中捷運/高鐵臺中站'] } } },
   { id: 'r20', q: '下禮拜一早上七點，汐止到內湖', expect: { trip: { a: '@台鐵/汐止', b: '@台北捷運/內湖', w: '1', time: '07:00' } } },
+
+  // ── 經由站 ──
+  { id: 'v01', q: '明天早上九點從汐止到南屯，要經由高鐵苗栗和大慶火車站', expect: { trip: { a: '@台鐵/汐止', b: '@台中捷運/南屯', v1: '@高鐵/苗栗', v2: '@台鐵/大慶', w: TOMORROW, time: '09:00' } } },
+  { id: 'v02', q: '明天早上八點台北到花蓮，先經過宜蘭', expect: { trip: { a: AT_TPE, b: '@台鐵/花蓮', v1: '@台鐵/宜蘭', w: TOMORROW, time: '08:00' } } },
+  { id: 'v03', q: '中間要在彰化轉車', ctx: TRIP, expect: { path: HOME, query: { a: TPE, b: TXG, v1: '@台鐵/彰化', time: '09:00' } } },
+  { id: 'v04', q: '那回程呢', ctx: { ...TRIP, form: { ...TRIP.form, vias: 2, via1: '@台鐵/桃園', via2: '@台鐵/新竹' } }, expect: { path: HOME, query: { a: TXG, b: TPE, v1: '@台鐵/新竹', v2: '@台鐵/桃園' } } },
+  { id: 'v05', q: '不用經由了，直接去就好', ctx: { ...TRIP, form: { ...TRIP.form, vias: 1, via1: '@台鐵/桃園' } }, expect: { path: HOME, query: { a: TPE, b: TXG, v1: null } } },
 
   // ── 少一端、只填表單 ──
   { id: 'f01', q: '我想去花蓮', expect: { ask: { to: /花蓮/ }, reply: /哪|位置/ } },

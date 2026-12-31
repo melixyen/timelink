@@ -3,6 +3,7 @@
  * 網址和軌道運輸同一套（m a b w time by startTime endTime r noe noh card train），原本的首頁網址照樣能用；多了：
  *   a、b     起訖代碼（utils/tripEnd.js），車站寫法和原本一樣
  *   ta、tb   起訖的文字：沒有 a、b 時是要比對的字，有的話是站牌、座標顯示的名稱
+ *   v1～v3、tv1～tv3  經由站的代碼、文字（utils/via.js），規則同起訖；軌道運輸只有 v1～v3
  *   use      rail｜bus：只用其中一種交通工具時才寫
  *   rad、mt  站牌範圍（公尺）、最多轉乘，不是預設值時才寫
  *   tk       切換到國道客運幹線時才寫：coach（每一條都看）或那一條的 RouteUID
@@ -18,6 +19,7 @@ import { endName, useTripSearchStore, usesOf } from '@/stores/tripSearch'
 import { OD_RADIUS_DEFAULT } from '@/utils/busOd'
 import { hasMap } from '@/maps'
 import { parseDay } from '@/utils/serviceDay'
+import { packVias, readVias, viaQuery } from '@/utils/via'
 import { endQuery, isRailEnd, parseEnd, parseTrunk, parseUse, useText } from '@/utils/tripEnd'
 
 const saved = createSaved('timelink.favTrips', 'timelink.recentTrips', { favs: 'timelink.favRoutes', recents: 'timelink.recentRoutes' })
@@ -36,25 +38,19 @@ export const tripPage = {
   /** 結果上面的切換；換了條件再查時先整理（換了起訖就不留著原來的幹線） */
   resultSwitch: TrunkSwitch,
   settle: () => useTripSearchStore().settleTrunk(),
-  setEnd(form, side, code, text = '') {
-    form[side] = code
-    form[`${side}Text`] = text
-  },
   uses: usesOf,
   mapPicker: hasMap() ? TripMapPicker : null,
-  query: endQuery,
+  query: (form) => ({ ...endQuery(form), ...viaQuery(form, true) }),
   read(q) {
-    const out = {}
-    for (const [side, code, text] of [['from', 'a', 'ta'], ['to', 'b', 'tb']]) {
-      out[side] = parseEnd(str(q[code])) ? str(q[code]) : ''
-      out[`${side}Text`] = isRailEnd(out[side]) ? '' : str(q[text])
-      if (!out[side] && !out[`${side}Text`]) return null
-    }
+    const place = (code, text) => ({ code: parseEnd(code) ? code : '', text: isRailEnd(code) ? '' : text })
+    const [a, b] = [place(str(q.a), str(q.ta)), place(str(q.b), str(q.tb))]
+    if (!(a.code || a.text) || !(b.code || b.text)) return null
+    const out = { from: a.code, fromText: a.text, to: b.code, toText: b.text, ...readVias(q, place) }
     const r = Number(str(q.rad))
     const use = parseUse(str(q.use))
     return { ...out, day: str(q.m) === 'research' ? '' : parseDay(str(q.day)), use: useText(use), trunk: use.bus && q.noc !== '1' ? parseTrunk(str(q.tk)) : '', r: r >= 1 && r <= 1000 ? Math.round(r) : OD_RADIUS_DEFAULT, max: /^\d$/.test(str(q.mt)) ? str(q.mt) : '' }
   },
-  saveItem: (f) => ({ from: f.from || '', to: f.to || '', fromText: isRailEnd(f.from) ? '' : f.fromText || '', toText: isRailEnd(f.to) ? '' : f.toText || '' }),
+  saveItem: (f) => ({ from: f.from || '', to: f.to || '', fromText: isRailEnd(f.from) ? '' : f.fromText || '', toText: isRailEnd(f.to) ? '' : f.toText || '', ...packVias(f) }),
   endName,
   emptyText(t) {
     const { data, form } = useTripSearchStore()

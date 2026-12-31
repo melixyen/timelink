@@ -33,6 +33,8 @@ const props = defineProps({
   mode: { type: String, default: 'button' },
   /** 按了尋找、這一端卻沒有輸入：紅框 */
   missing: { type: Boolean, default: false },
+  /** 整格可以拿掉（經由站）：右邊的 × 不是清除，是拿掉這一格（emit remove） */
+  removable: { type: Boolean, default: false },
   /** 開放模糊比對：只打字、沒有選定也能查。不開放＝一定要選定一站 */
   fuzzy: { type: Boolean, default: false },
   /** 位置附近多少公尺內的站牌都算 */
@@ -48,7 +50,7 @@ const props = defineProps({
 const code = defineModel('code', { type: String, default: '' })
 const text = defineModel('text', { type: String, default: '' })
 /** browse：打開起訖選擇器（起點、終點共用，見 EndPicker）；locked(代碼, 名稱)：選定了 */
-const emit = defineEmits(['browse', 'locked'])
+const emit = defineEmits(['browse', 'locked', 'remove'])
 
 const { t, locale } = useI18n()
 const info = usePublicInfoStore()
@@ -323,7 +325,8 @@ defineExpose({ focus: () => input.value?.focus() })
             @keydown="onKey"
           />
         </span>
-        <button v-if="shown" type="button" class="endf__x" :aria-label="t('trip.clear', { name: label })" :title="t('trip.clear', { name: label })" @click="clear"><V3Icon name="close" :size="14" /></button>
+        <button v-if="removable" type="button" class="endf__x" :aria-label="t('via.remove', { name: label })" :title="t('via.remove', { name: label })" @click="emit('remove')"><V3Icon name="close" :size="14" /></button>
+        <button v-else-if="shown" type="button" class="endf__x" :aria-label="t('trip.clear', { name: label })" :title="t('trip.clear', { name: label })" @click="clear"><V3Icon name="close" :size="14" /></button>
       </div>
       <button v-if="canFix" :id="`${listId}-strip`" type="button" class="endf__strip is-text is-fix" @click="lock(used.code, used.name)"><span>{{ strip }}</span><b>{{ t('trip.lock.fix') }}</b></button>
       <div v-else :id="`${listId}-strip`" ref="bar" class="endf__strip" :class="{ 'is-text': !locked }" @click="locked || input?.focus()">{{ strip || '\u00a0' }}</div>

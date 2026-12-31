@@ -16,6 +16,7 @@ import { api } from '@/api/txapi'
 import { config } from '@/config'
 import { askedRow, doubtOf, planHref, planStep, railValues } from '@/ai/plan'
 import { positionInText } from '@/ai/resolve'
+import { noVias } from '@/utils/via'
 import { buildState, dateOf, resultRows } from '@/ai/state'
 
 const st = (uid, zh, en, lat = 25, lon = 121) => ({ StationUID: uid, System: uid.split('-')[0], StationName: { Zh_tw: zh, En: en }, Position: { Lat: lat, Lon: lon }, StationPosition: { PositionLat: lat, PositionLon: lon } })
@@ -392,7 +393,7 @@ const trip = (Legs, o = {}) => ({ Legs, DepartureMinute: 605, ArrivalMinute: 725
 const byRail = (o) => trip([train()], o)
 const byBus = (o) => trip([walk(26), busRide(), walk(80)], o)
 /** 執行指令；data 是旅程的回應。回傳 [結果, 每次查詢的 { values（和表單預設不同的）, scope }] */
-const HOME_VALUES = { fromText: '', toText: '', use: '', r: 300, max: '', trunk: '', day: '' }
+const HOME_VALUES = { fromText: '', toText: '', use: '', r: 300, max: '', trunk: '', day: '', ...noVias() }
 async function ask(method, params, data, o = {}) {
   const sent = []
   const trips = async (values, scope) => {
@@ -870,4 +871,41 @@ test('每分鐘上限到了：說約幾秒後再試、不自動重試；token �
   } finally {
     globalThis.fetch = old
   }
+})
+
+test('經由站：指令整理成最多三個，看不懂的丟掉；空陣列是不要經由', () => {
+  const via = (v) => normalizeSteps([step('trip_plan', { to: '台中', via: v })])[0].params.via
+  assert.deepEqual(via([{ name: '苗栗', system: '高鐵', area: { MIA: 1, XX: 1 }, evil: 1 }, '大慶', { system: '台鐵' }, 3.5, { place: '九份' }]), [{ name: '苗栗', system: '高鐵', area: { MIA: 1 } }, { name: '大慶' }, { name: '3.5' }])
+  assert.deepEqual([via([]), via(null), via([{}])], [[], undefined, undefined])
+})
+
+test('經由站：新的查詢列小卡，接著改時沿用、改掉、拿掉，回程順序反過來', async () => {
+  const data = { journeys: [byRail()] }
+  const VIA = [{ name: '台中', system: '高鐵' }, { place: '九份', area: { NWT: 1 } }]
+  const [r, sent] = await ask('trip_plan', { from: '台北', to: '左營', via: VIA }, { ...data, Vias: [{ StationUID: 'THSR-1040' }, { StationUID: 'BUS-NWT-1' }] })
+  assert.deepEqual([sent[0].vias, sent[0].via1, sent[0].via2, sent[0].via2Text], [2, 'THSR-1040', undefined, '九份'])
+  assert.deepEqual([r.cards[0].open.query.v1, r.cards[0].open.query.v2, r.cards[0].open.query.tv2], ['THSR-1040', 'BUS-NWT-1', '九份'])
+  assert.equal(askedRow(r.asked, (u) => STATIONS.find((s) => s.StationUID === u)?.StationName.Zh_tw), '查詢條件：臺北 → 左營，經由 台中、九份')
+  const next = async (p) => (await ask('trip_plan', p, data, { planned: r.asked }))[1][0]
+  const same = await next({ time: '15:00' })
+  assert.deepEqual([same.via1, same.via2], ['THSR-1040', 'BUS-NWT-1'])
+  const back = await next({ from: '左營', to: '台北' })
+  assert.deepEqual([back.from, back.to, back.via1, back.via2], ['THSR-1070', 'TRA-1000', 'BUS-NWT-1', 'THSR-1040'])
+  assert.equal((await next({ via: [] })).vias, undefined)
+  assert.equal((await next({ from: '花蓮', to: '台中' })).vias, undefined)
+})
+
+test('經由站：畫面上的查詢接著改；回到起點、軌道運輸頁也可以；國道客運幹線不能一起用', async () => {
+  const go = async (params, form = {}) => planHref((await planStep(step('trip_plan', params), home(form))).effects)
+  const V = { vias: 2, via1: 'TRA-7000', via2: 'THSR-1040' }
+  assert.equal(await go({ via: [{ name: '花蓮' }] }), '/?a=TRA-1000&b=TRA-3300&w=5&v1=TRA-7000&time=09%3A00')
+  assert.equal(await go({ time: '15:00' }, V), '/?a=TRA-1000&b=TRA-3300&w=5&v1=TRA-7000&v2=THSR-1040&time=15%3A00')
+  assert.equal(await go({ from: '台中', to: '台北' }, V), '/?a=TRA-3300&b=TRA-1000&w=5&v1=THSR-1040&v2=TRA-7000&time=09%3A00')
+  assert.equal(await go({ via: [] }, V), '/?a=TRA-1000&b=TRA-3300&w=5&time=09%3A00')
+  assert.equal(await go({ to: '台北' }, V), '/?a=TRA-1000&b=TRA-1000&w=5&v1=TRA-7000&v2=THSR-1040&time=09%3A00')
+  assert.equal(await go({ only: 'coach' }, V), '/?a=TRA-1000&b=TRA-3300&w=5&v1=TRA-7000&v2=THSR-1040&time=09%3A00&use=bus')
+  assert.equal(await go({ via: [{ name: '花蓮' }] }, { trunk: 'coach' }), '/?a=TRA-1000&b=TRA-3300&w=5&v1=TRA-7000&time=09%3A00')
+  const rail = await planStep(step('trip_plan', { via: [{ name: '花蓮' }] }), env({ searched: true, form: { ...FORM, to: 'TRA-3300' } }))
+  assert.equal(planHref(rail.effects), '/search?a=TRA-1000&b=TRA-3300&w=3&v1=TRA-7000&time=10%3A05')
+  assert.equal(buildState({ page: 'home', lang: 'ja', browserLang: '', form: { ...FORM, ...V }, searched: true, journeys: [], stationZh: (u) => u, bus: {}, now: NOW }).rail_via, 'TRA-7000、THSR-1040')
 })

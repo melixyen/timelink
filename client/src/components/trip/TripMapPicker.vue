@@ -23,7 +23,7 @@ import { busStationCode, geoCode, parseEnd, stationsNear } from '@/utils/tripEnd
 
 const open = defineModel({ type: Boolean, default: false })
 const props = defineProps({
-  /** 選哪一端：from｜to */
+  /** 選哪一端：from｜to｜via */
   side: { type: String, required: true },
   /** 那一端目前的代碼：打開時地圖停在那裡 */
   code: { type: String, default: '' },

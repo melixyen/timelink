@@ -5,7 +5,7 @@
  */
 
 /** 目前畫面狀態只收這些欄位（值一律當文字） */
-export const STATE_KEYS = ['page', 'rail_from', 'rail_to', 'rail_date', 'rail_time', 'rail_end', 'rail_by', 'rail_mode',
+export const STATE_KEYS = ['page', 'rail_from', 'rail_to', 'rail_via', 'rail_date', 'rail_time', 'rail_end', 'rail_by', 'rail_mode',
   'rail_no_express', 'rail_no_hsr', 'rail_no_coach', 'rail_coach', 'bus_query', 'bus_from', 'bus_to', 'bus_route', 'position']
 const STATE_TEXT_MAX = 60
 const ROWS_MAX = 8 // 查詢結果、方案卡片最多帶幾列

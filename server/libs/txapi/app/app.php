@@ -25,6 +25,7 @@
  *   busod.php       公車起訖：public_bus_od（直達與一次轉乘，不看時刻）
  *   tripnet.php     旅程的鐵路＋公車路由搜尋：找路由（不看時刻）、對時刻
  *   coach.php       旅程的國道客運幹線：從客運反推，兩頭再接轉乘
+ *   via.php         旅程的經由站：起點 → 經由 → 終點逐段找走法，接成整趟再對時刻
  *   busruns.php     公車班次推算：某條子路線在某一天幾點開到某一站（旅程、方案查詢用）
  *   ../ai/ai.php    AI 助理：app_ai（連線檢查、SSE 對話；提示文件在 ../ai/prompt/）
  */
@@ -48,6 +49,7 @@ require_once __DIR__ . '/plan.php';   // 一次查完的方案 app_trip/plan（�
 require_once __DIR__ . '/coach.php';    // 旅程的國道客運幹線（反推，接在 trips.php 後面）
 require_once __DIR__ . '/tripnet.php';  // 旅程的鐵路＋公車路由搜尋（找路由、對時刻）
 require_once __DIR__ . '/trips.php';  // 首頁的旅程查詢 app_trip/trips（鐵路＋公車，格式同 journeys）
+require_once __DIR__ . '/via.php';    // 旅程的經由站（接在 trips.php 後面）
 require_once __DIR__ . '/../ai/ai.php';   // AI 助理 app_ai
 
 /** 會員 token 的前綴（會員系統還沒做；後臺 PAT 是 ADMIN_PAT_PREFIX） */

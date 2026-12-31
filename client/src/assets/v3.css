@@ -550,6 +550,17 @@
   outline: 2.5px solid var(--v3-navy);
   outline-offset: 2px;
 }
+.v3-jh__via {
+  margin: 4px 0 0;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--v3-blue-dk);
+}
+.v3-jh.is-desktop .v3-jh__via {
+  margin: 0;
+  flex-basis: 100%;
+}
 .v3-jh__note {
   margin: 6px 0 0;
   font-size: 12px;
@@ -2090,6 +2101,11 @@ body {
   padding: 3px 8px;
   font-size: 12px;
 }
+.v3-band__via {
+  margin-top: 1px;
+  font-size: 13px;
+  font-weight: 700;
+}
 .v3-band__l2 {
   font-size: 12.5px;
   color: #cfe0f7;
@@ -3509,6 +3525,12 @@ html {
 .v3-saved__go .arw {
   font-size: 10px;
   color: var(--v3-blue);
+}
+.v3-saved__go small {
+  flex-basis: 100%;
+  color: var(--v3-text-2);
+  font-size: 12px;
+  font-weight: 600;
 }
 .v3-saved__go:hover {
   color: var(--v3-blue);

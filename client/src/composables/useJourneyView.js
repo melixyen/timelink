@@ -193,11 +193,17 @@ export function useJourneyView() {
     return from && to ? `${from} → ${to}` : ''
   }
 
+  /** 「經由 苗栗 10:57・大慶 11:36」：照順序經過的經由站與到的時刻；沒有經由站是空字串 */
+  function viaText(journey, withTime = true) {
+    const list = (journey?.Vias || []).map((x) => [placeName(x), withTime && x.ArrivalTime].filter(Boolean).join(' '))
+    return list.length ? t('via.text', { names: list.join('・') }) : ''
+  }
+
   /**
    * 時間軸的項目（直式卡片用）：
    *   { kind: 'ride', leg, index }
-   *   { kind: 'xfer', walk, wait, from, to, where, videos, edge }：兩段搭乘之間的轉乘（步行＋等車），
-   *     出發前、抵達後的步行也用這個（edge: 'start' | 'end'，只有步行）
+   *   { kind: 'xfer', walk, wait, from, to, where, via, videos, edge }：兩段搭乘之間的轉乘（步行＋等車），
+   *     出發前、抵達後的步行也用這個（edge: 'start' | 'end'，只有步行）。via：走到經由站再走出去時，經由站的名稱
    */
   function timelineItems(journey) {
     const legs = legsOf(journey)
@@ -220,6 +226,7 @@ export function useJourneyView() {
             from: hm(fromMinute),
             to: hm(leg.DepartureMinute),
             where: pending?.where || (sameStation ? t(isBusLeg(leg) ? 'trip.sameStop' : 'v3.xfer.same') : ''),
+            via: pending?.via || '',
             videos: pending?.videos || [],
             far: !!pending?.far,
             meters: pending?.meters || 0,
@@ -231,8 +238,9 @@ export function useJourneyView() {
         items.push({ kind: 'ride', leg, index: i })
         lastRide = leg
       } else {
-        if (!pending) pending = { walk: 0, meters: 0, far: false, where: '', videos: [], fromName: placeName(leg.From), fromUid: leg.From?.StationUID }
+        if (!pending) pending = { walk: 0, meters: 0, far: false, where: '', via: '', videos: [], fromName: placeName(leg.From), fromUid: leg.From?.StationUID }
         pending.toName = placeName(leg.To)
+        if (leg.Via) pending.via = t('via.text', { names: pending.toName })
         // 太遠、沒有接得上的車，要自行前往（後端標 Far）：分鐘數是整段路，不是走路
         pending.far = pending.far || !!leg.Far
         pending.meters += Number(leg.Meters) || 0
@@ -252,6 +260,7 @@ export function useJourneyView() {
         from: hm(lastRide.ArrivalMinute),
         to: hm((lastRide.ArrivalMinute ?? 0) + pending.walk),
         where: pending.where,
+        via: pending.via,
         videos: pending.videos,
         far: pending.far,
         meters: pending.meters,
@@ -280,6 +289,7 @@ export function useJourneyView() {
     plateText,
     legFare,
     odText,
+    viaText,
     placeName,
     timelineItems,
     isRail,

@@ -1,8 +1,9 @@
 /**
  * 常用路線與最近查詢：只存在這台裝置的瀏覽器（localStorage），不送到後端
- * 每筆是 { from, to }（車站 uid），首頁的旅程另外有 fromText、toText（名稱或自己打的字）；常用最多 12 筆，最近查詢最多 6 筆
+ * 每筆是 { from, to }（車站 uid），首頁的旅程另外有 fromText、toText（名稱或自己打的字）；兩者都有經由站（utils/via.js，經由不同的是不同筆）。常用最多 12 筆，最近查詢最多 6 筆
  */
 import { computed, ref } from 'vue'
+import { VIAS, viasOf } from '@/utils/via'
 
 const FAV_MAX = 12
 const RECENT_MAX = 6
@@ -23,10 +24,10 @@ function save(key, list) {
   }
 }
 
-const FIELDS = ['from', 'to', 'fromText', 'toText']
+const FIELDS = ['from', 'to', ...VIAS]
 /** 有代碼的端點只比代碼（名稱會跟著語言變），只有文字的才比文字 */
 const same = (a, b) =>
-  FIELDS.slice(0, 2).every((k) => (a[k] || '') === (b[k] || '') && (a[k] || (a[`${k}Text`] || '') === (b[`${k}Text`] || '')))
+  FIELDS.every((k) => (a[k] || '') === (b[k] || '') && (a[k] || (a[`${k}Text`] || '') === (b[`${k}Text`] || '')))
 const filled = (r) => !!(r.from || r.fromText) && !!(r.to || r.toText)
 
 /**
@@ -48,7 +49,7 @@ export function createSaved(favKey, recentKey, seed = {}) {
   }
   /** 查詢完成後記下（同一組起訖站移到最前面） */
   function addRecent(item) {
-    if (!filled(item) || (item.from && item.from === item.to)) return
+    if (!filled(item) || (item.from && item.from === item.to && !viasOf(item).length)) return
     recents.value = [item, ...recents.value.filter((r) => !same(r, item))].slice(0, RECENT_MAX)
     save(recentKey, recents.value)
   }

@@ -157,6 +157,9 @@ cp .env .env.local   # 本機想覆蓋時另存 .env.local（.env.local 不進�
 | `codes` | `tripCodes` | `tripCodes` | `odCodes` | 代碼的寫法：`utils/tripEnd.js` 的 `BUS-…`、`GEO-…`，或 `utils/busOd.js` 的 `s:…`、`p:…`、`g:…` |
 | `names` | 不給 | 不給 | `useBusOd` 的 `nameOf` | 選定的地方叫什麼。沒有給時用選的時候記下的文字 |
 
+- 經由站（`vias`，旅程和軌道運輸開放，公車客運的起訖沒有）：起點和終點中間的「＋ 經由」一次多一格，最多三格，每格是同一個 `EndField`，× 是拿掉整格。表單欄位是 `vias`（擺了幾格）、`via1`～`via3`、`via1Text`…，
+  規則都在 `utils/via.js`：查詢時空的格子收掉；對調時順序反過來；網址是 `v1`～`v3`、`tv1`～`tv3`（軌道運輸只有代碼）。有經由站時軌道運輸也查 `app_trip/trips`（帶 `use=rail`），「選擇路由」只有查到的走法，沒有「長途」切換；
+  常用路線與最近查詢把經由站算進去，經由不同就是不同筆
 - 選定（表單裡有代碼）：黃底，左邊出現短框
 - 只打字、沒有選定：
   - 開放模糊比對：白底，下方細條寫用文字比對，查詢時由後端比對；查完寫出實際用的地方，按「選定」就改成選定那裡
@@ -362,7 +365,7 @@ client/
 │  ├─ components/
 │  │  ├─ ai/               AssistantDock（可拖動的圓球與視窗）、AssistantChat（對話）、useDrag
 │  │  ├─ HomeHero.vue      首頁主視覺（標題、支援的營運單位、發車看板時鐘、說明連結）
-│  │  ├─ EndPair.vue       起訖兩塊站牌與對調鈕（旅程、軌道運輸、公車客運共用）；一塊是 EndField.vue，候選與地圖的記號是 StationMark.vue
+│  │  ├─ EndPair.vue       起訖兩塊站牌、經由站與對調鈕（旅程、軌道運輸、公車客運共用）；一塊是 EndField.vue，候選與地圖的記號是 StationMark.vue
 │  │  ├─ EndPicker.vue     選起訖的視窗（旅程、軌道運輸共用）：車站（StationPicker）與街道地圖
 │  │  ├─ StationPicker.vue 選車站的視窗：路線清單（StationList.vue）、路網圖（RailwayMap.vue）、公車站牌（bus/BusRouteList.vue、bus/BusRouteStops.vue）；分頁是 SegTabs.vue
 │  │  ├─ map/              街道地圖（全站共用，見「地圖」）：MapWindow（整頁視窗）、MapView（地圖本身）、MapFallback（載不出來時的連結清單）

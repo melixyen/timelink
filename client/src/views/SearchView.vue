@@ -46,7 +46,7 @@ import { useSearchText } from '@/composables/useSearchText'
 import { useShareTrip } from '@/composables/useShareTrip'
 import { useNearTrips } from '@/composables/useNearTrips'
 import { popupOnTop } from '@/composables/useBackClose'
-import { useSearchPage } from '@/composables/useSearchPage'
+import { useSearchPage, viaText } from '@/composables/useSearchPage'
 import { trainLockScroll, trainUnlockScroll } from '@/train_ui_frame/utils'
 
 const route = useRoute()
@@ -72,7 +72,7 @@ const formOpen = ref(false) // 手機「改條件」
 const filterOpen = ref(false) // 手機「篩選」
 const panelOpen = ref(false) // 1280 右側面板
 const endPicker = ref(null)
-/** 表單打開選站的視窗：browse('from'|'to', 'stations'|'map') */
+/** 表單打開選站的視窗：browse('from'|'to'|'via1'…, end) */
 provide('browseStations', (side, end) => endPicker.value.open(side, end))
 
 /** 畫面狀態的網址參數（不是查詢條件，變了不重新查詢） */
@@ -321,9 +321,10 @@ const baseNote = computed(() => {
 
 
 /** 視窗上方的條件摘要：讓使用者知道重新查詢會沿用哪些條件 */
+const via = computed(() => viaText(t, page, form))
 const pickerCond = computed(() => {
   const extras = extraOn(form.extra, page.uses?.(form)).map((x) => t(x.key))
-  return t('picker.cond', {
+  const cond = t('picker.cond', {
     from: page.endName(form, 'from'),
     to: page.endName(form, 'to'),
     week: weekList.value[form.week],
@@ -332,6 +333,7 @@ const pickerCond = computed(() => {
     by: form.by === 'dep' ? t('search.result.byDep') : t('search.result.byArr'),
     extra: extras.join('、') || t('picker.noExtra'),
   })
+  return [cond, via.value].filter(Boolean).join('・')
 })
 
 
@@ -412,7 +414,7 @@ watch(deckOpen, (v, old) => {
 onBeforeUnmount(() => {
   if (deckOpen.value) trainUnlockScroll()
 })
-const deckSubtitle = computed(() => `${page.endName(form, 'from')} ▶ ${page.endName(form, 'to')}・${condLine.value.split('・')[0]}`)
+const deckSubtitle = computed(() => [`${page.endName(form, 'from')} ▶ ${page.endName(form, 'to')}`, condLine.value.split('・')[0], via.value].filter(Boolean).join('・'))
 
 /* ---------- 第三層：列車時刻表 ---------- */
 function openStops({ leg, journey }) {

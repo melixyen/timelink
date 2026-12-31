@@ -4,6 +4,7 @@
  */
 
 import { COUNTIES } from '@/ai/resolve'
+import { VIA_MAX } from '@/utils/via'
 
 export const MAX_STEPS = 4
 export const HERE = '@here'
@@ -49,9 +50,18 @@ const area = (v) => {
   const list = Object.entries(v).map(([c, n]) => [c.trim().toUpperCase(), Math.round(Number(n) * 100) / 100]).filter(([c, n]) => COUNTIES.includes(c) && n >= 0.05 && n <= 1)
   return list.length ? Object.fromEntries(list.sort((a, b) => b[1] - a[1]).slice(0, 5)) : undefined
 }
-/** trip_plan 和 ask_location 共用：目的地、什麼時候、用戶明說的條件 */
+/** 經由站：照順序最多三個 { name, system, place, area }，名稱和起訖一樣分車站、地點；[] 是不要經由了 */
+const vias = (v) => {
+  if (v === undefined || v === null) return undefined
+  const list = (Array.isArray(v) ? v : [v]).map((x) => {
+    const { name, system, place, area: at } = x && typeof x === 'object' ? x : { name: x }
+    return Object.fromEntries(Object.entries({ name: text(name), system: text(system), place: text(place), area: area(at) }).filter(([, y]) => y !== undefined))
+  }).filter((x) => x.name || x.place)
+  return list.length || (Array.isArray(v) && !v.length) ? list.slice(0, VIA_MAX) : undefined
+}
+/** trip_plan 和 ask_location 共用：目的地、經由站、什麼時候、用戶明說的條件 */
 const TRIP = {
-  to: text, to_system: text, place: text, to_area: area, date, time, by: oneOf('dep', 'arr'), only: oneOf('rail', 'bus', 'hsr', 'coach', 'all'),
+  to: text, to_system: text, place: text, to_area: area, via: vias, date, time, by: oneOf('dep', 'arr'), only: oneOf('rail', 'bus', 'hsr', 'coach', 'all'),
   prefer: PREFER, no_hsr: bool, no_express: bool, no_coach: bool, max_transfers: changes,
 }
 

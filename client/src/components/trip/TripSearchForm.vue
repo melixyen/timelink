@@ -15,6 +15,7 @@ import { busName } from '@/stores/bus'
 import { hasTransport } from '@/stores/transports'
 import { usesOf, useTripSearchStore } from '@/stores/tripSearch'
 import { useText } from '@/utils/tripEnd'
+import { VIAS } from '@/utils/via'
 
 defineProps({
   /** panel：桌機左欄；sheet：手機（第一層或滑下來的表單） */
@@ -36,7 +37,8 @@ const more = computed(() => [
 
 /** 只打了字的一端，上次查詢實際用的是哪裡；字改了就不寫 */
 function usedEnd(side) {
-  const x = search.data?.[side === 'from' ? 'From' : 'To']
+  const { data } = search
+  const x = side === 'from' ? data?.From : side === 'to' ? data?.To : data?.Vias?.[VIAS.indexOf(side)]
   return !form[side] && x && search.asked?.[`${side}Text`] === form[`${side}Text`] ? { code: x.StationUID, name: busName(x.StationName) } : null
 }
 </script>
@@ -44,7 +46,7 @@ function usedEnd(side) {
 <template>
   <form class="v3-form" :class="`is-${variant}`" @submit.prevent="emit('submit')">
     <TransportToggle v-if="items.length > 1" v-model="uses" :items="items" />
-    <EndPair :form="form" :uses="uses" :ways="['stations', 'map', 'here']" :used="usedEnd" fuzzy :missing="!!search.error && !search.canSearch" />
+    <EndPair :form="form" :uses="uses" :ways="['stations', 'map', 'here']" :used="usedEnd" fuzzy vias :missing="!!search.error && !search.canSearch" />
     <SearchBoard :search="search" short />
     <SearchAdvanced :search="search" :uses="uses" :more="more">
       <TripOptions v-model:r="form.r" v-model:max="form.max" :bus="uses.bus" />

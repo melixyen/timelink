@@ -51,7 +51,7 @@ export function useShareTrip({ page, search, dayBase, isMobile, near }) {
     const days = Math.floor(journey.ArrivalMinute / 1440) - Math.floor(journey.DepartureMinute / 1440)
     const arr = `${about(rides.at(-1))}${journey.ArrivalTime}${days > 0 ? ` ${t('journey.dayNext', { n: days })}` : ''}`
     const sum = [`${about(rides[0])}${journey.DepartureTime} → ${arr}`, v.formatDuration(journey.TravelMinutes), v.fareTotal(journey)].filter(Boolean).join('・')
-    return [`${from} → ${to}　${date}`, sum, ...legs.flatMap((l) => (l.Type === 'ride' ? rideText(l) : l.Far ? t('trip.far', { dist: distanceText(l.Meters), n: l.Minutes }) : []))].join('\n')
+    return [`${from} → ${to}　${date}`, v.viaText(journey), sum, ...legs.flatMap((l) => (l.Type === 'ride' ? rideText(l) : l.Far ? t('trip.far', { dist: distanceText(l.Meters), n: l.Minutes }) : []))].filter(Boolean).join('\n')
   }
 
   /** 連結：查詢條件照網址上的（表單可能改了還沒查），語言讓打開的人用自己的 */

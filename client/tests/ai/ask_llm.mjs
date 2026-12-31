@@ -27,6 +27,7 @@ import { buildState } from '@/ai/state'
 import { OD_RADIUS_DEFAULT } from '@/utils/busOd'
 import { nextSlot } from '@/utils/nextSlot'
 import { isRailEnd } from '@/utils/tripEnd'
+import { viasOf } from '@/utils/via'
 import { QUESTIONS } from './questions.mjs'
 
 const args = Object.fromEntries(process.argv.slice(2).map((a) => a.replace(/^--/, '').split('=')))
@@ -89,14 +90,14 @@ const matches = (want, got) => {
 /** 旅程的表單值 → 查詢參數，和 stores/tripSearch.js 的 look 送出去的一樣 */
 function tripParams(v, scope) {
   const q = { use: v.use || 'rail,bus', week: v.week, ...(v.day ? { [v.day]: 1 } : { search_time: v.time, by: v.by }), extra: v.use === 'bus' ? v.extra & 4 : v.extra, limit: 10 }
-  for (const k of ['from', 'to']) {
+  for (const k of ['from', 'to', ...viasOf(v)]) {
     if (v[k]) q[k] = v[k]
     if (!isRailEnd(v[k]) && v[`${k}Text`]) q[`${k}_text`] = v[`${k}Text`]
     if (scope[k]) q[`${k}_scope`] = scope[k]
   }
   if (v.use !== 'rail') q.r = v.r
   if (v.max !== '') q.max_transfers = v.max
-  if (v.use !== 'rail' && v.trunk) Object.assign(q, { trunk: 'coach' }, v.trunk !== 'coach' && { trunk_route: v.trunk })
+  if (v.use !== 'rail' && !viasOf(v).length && v.trunk) Object.assign(q, { trunk: 'coach' }, v.trunk !== 'coach' && { trunk_route: v.trunk })
   return q
 }
 

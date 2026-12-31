@@ -38,7 +38,7 @@ const AI_RETRY_SECONDS = 3;             // 上面這種失敗停幾秒再試一�
 const AI_BODY_MAX = 32768;              // 請求內容的上限（位元組）
 const AI_HISTORY_TEXT_MAX = 400;        // 前面每則訊息最多帶幾個字
 /** 目前畫面狀態只收這些欄位（值一律當文字，最多 AI_STATE_TEXT_MAX 個字） */
-const AI_STATE_KEYS = ['page', 'rail_from', 'rail_to', 'rail_date', 'rail_time', 'rail_end', 'rail_by', 'rail_mode',
+const AI_STATE_KEYS = ['page', 'rail_from', 'rail_to', 'rail_via', 'rail_date', 'rail_time', 'rail_end', 'rail_by', 'rail_mode',
                        'rail_no_express', 'rail_no_hsr', 'rail_no_coach', 'rail_coach', 'bus_query', 'bus_from', 'bus_to', 'bus_route', 'position'];
 const AI_STATE_TEXT_MAX = 60;
 /** 回話語言的參考值：state 的欄位 → 給 LLM 的說明（判斷順序寫在 prompt/role.md「用哪種語言回話」） */

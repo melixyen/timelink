@@ -9,6 +9,7 @@ import { nextSlot } from '@/utils/nextSlot'
 import { queryDateOf } from '@/utils/serviceDay'
 import { usePublicLineStore } from '@/stores/publicLine'
 import { usePublicStationStore } from '@/stores/publicStation'
+import { noVias, packVias, viasOf } from '@/utils/via'
 
 /** 星期幾（依目前語言） */
 export function weekNames() {
@@ -49,21 +50,21 @@ export function byOptions() {
 
 /**
  * 時刻檢索（轉乘查詢）。
- * 資料來源：/txapi/app_trip/journeys（路由與時刻表組合由後端計算，前端只負責呈現）；
+ * 資料來源：/txapi/app_trip/journeys（路由與時刻表組合由後端計算，前端只負責呈現）；有經由站時用 app_trip/trips（只選鐵路，格式一樣）；
  * 旅客模式帶 search_time，研究模式帶 start、end。
  * 起訖一定要是選定的車站：車站資料載入後，查不到的代碼（舊網址、寫錯的）不能查
  */
 export const useSearchStore = defineStore('search', () => {
   const stations = usePublicStationStore()
   const chosen = (uid) => !!uid && (!stations.loaded || stations.stationMap.has(uid))
-  return setupSearch({ ready: (f) => chosen(f.from) && chosen(f.to) })
+  return setupSearch({ ready: (f) => [f.from, f.to, ...viasOf(f).map((k) => f[k])].every(chosen) })
 })
 
 /**
  * 查詢條件與結果。首頁的旅程（stores/tripSearch.js）用同一套，不同的地方由參數換掉：
  *   extra       表單多出來的欄位
  *   ready       (form) => 起訖都填了沒有
- *   ends        (form) => 起訖與其他只有它才有的查詢參數
+ *   ends        (form) => 起訖、經由站與其他只有它才有的查詢參數
  *   journeys    (params, form) => 查詢，回應格式同 app_trip/journeys
  *   routes      (form) => 可以勾選的路由清單，格式同 app_trip/routes 的 routes
  *   listResults 路由清單要不要補上查詢結果裡的路由（含公車的路由後端沒有清單）
@@ -72,8 +73,8 @@ export const useSearchStore = defineStore('search', () => {
 export function setupSearch({
   extra = {},
   ready = (f) => !!f.from && !!f.to,
-  ends = (f) => ({ from: f.from, to: f.to }),
-  journeys: fetchJourneys = (params) => api.journeys(params),
+  ends = (f) => ({ from: f.from, to: f.to, ...Object.fromEntries(viasOf(f).map((k) => [k, f[k]])) }),
+  journeys: fetchJourneys = (params, f) => (viasOf(f).length ? api.trips({ ...params, use: 'rail' }) : api.journeys(params)),
   routes: fetchRoutes = async (f) => (await api.routes({ from: f.from, to: f.to, extra: f.extra, limit: config.routeListLimit })).data?.routes || [],
   listResults = false,
   noEnd = 'search.error.noStation',
@@ -100,6 +101,7 @@ export function setupSearch({
     sort: 'arrival',
     extra: 0,
     limit: config.defaultResultLimit,
+    ...noVias(),
     ...extra,
   })
   const isTraveler = computed(() => form.mode !== 'research')
@@ -304,13 +306,13 @@ export function setupSearch({
 
   /**
    * 起訖站間所有路由（不看時刻，供「選擇路由」視窗勾選）。同一組起訖站與 extra 只查一次；
-   * listResults：每次打開都補上目前結果裡的路由，先前補過的留著（換時段後已勾的還在）
+   * listResults：每次打開都補上目前結果裡的路由，先前補過的留著（換時段後已勾的還在）。有經由站時沒有清單，只有結果裡的
    */
   async function loadRouteOptions() {
     const key = routeKey()
-    if (!routeOptionCache.has(key)) routeOptionCache.set(key, await fetchRoutes(form))
+    if (!routeOptionCache.has(key)) routeOptionCache.set(key, viasOf(form).length ? [] : await fetchRoutes(form))
     const list = routeOptionCache.get(key)
-    if (!listResults || !asked.value || routeKey(asked.value) !== key) return list
+    if ((!listResults && !viasOf(form).length) || !asked.value || routeKey(asked.value) !== key) return list
     const more = new Map(journeys.value.map((j) => [j.route, { route: j.route, Legs: j.Legs, TransferCount: j.TransferCount, EstimatedMinutes: j.TravelMinutes }]))
     list.forEach((r) => more.delete(r.route))
     routeOptionCache.set(key, [...list, ...more.values()])
@@ -369,6 +371,8 @@ export function setupSearch({
       error.value = t(noEnd)
       return null
     }
+    // 經由站沒有選的格子收掉
+    Object.assign(form, packVias(form))
     // 起訖站或不搭的列車改了，原本指定的路由就不適用，回到一般查詢
     if (pickedRoutes.value.length && pickedFor !== routeKey()) pickedRoutes.value = []
     const seq = ++runSeq
@@ -425,6 +429,7 @@ export function setupSearch({
     const f = { ...asked.value }
     // 起訖是打字比對出來的：用後端實際找到的那一個
     for (const [side, key] of [['from', 'From'], ['to', 'To']]) if (!f[side]) f[side] = data.value?.[key]?.StationUID || ''
+    viasOf(f).forEach((k, i) => (f[k] = f[k] || data.value?.Vias?.[i]?.StationUID || ''))
     return fetchJourneys({ ...ends(f), ...win, extra: f.extra, routes: route }, f)
   }
 
