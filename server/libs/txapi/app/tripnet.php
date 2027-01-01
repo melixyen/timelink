@@ -1737,7 +1737,11 @@ function appTripsNet(array $from, array $to, array $at, array $q, array $env, $l
         try {
             // 轉乘要比較少，最多搭 $more['few'] 班就好，比較快。對時刻時每班車估的等車時間可能不用等，先多留，後面再照實際的時刻篩
             $rides = min($o['rides'], $more['few']);
-            $o = ['cap' => $more['within'] * 60, 'within' => $o['within'] + ($more['within'] - $fast + $rides * (int) APP_NET_WAIT) * 60, 'rides' => $rides] + $o;
+            // 只用剩餘時間的一部分，留時間給後面列方案：首末班超時不會丟出來（appTripNetDay），所以不能等超時了才補時間
+            if ($until !== null) {
+                $c->until = microtime(true) + max(0, $until - microtime(true)) * (int) APP_TRIPS_BUS_CHEAPER_PERCENT / 100;
+            }
+            $o = ['until' => $c->until, 'cap' => $more['within'] * 60, 'within' => $o['within'] + ($more['within'] - $fast + $rides * (int) APP_NET_WAIT) * 60, 'rides' => $rides] + $o;
             $ends = [appTripNetEnd($net, $from), appTripNetEnd($net, $to)];
             $extra = $day ? appTripNetDay($d, $rail, $net, $c, $ends, $ts[0], $back, $o, new ArrayObject()) : appTripNetSearch($d, $rail, $net, $c, $ends, $ts, $back, $o);
             $groupOf = $d['m']['groupOf'];
@@ -1760,6 +1764,7 @@ function appTripsNet(array $from, array $to, array $at, array $q, array $env, $l
         } catch (AppTimeout | AppMemoryLow $e) {
             error_log('[app_trip/trips] 找比較便宜、少轉乘的公車：' . $e->getMessage());
         }
+        $c->until = $until;
         unset($extra, $ends);
     }
     foreach ($list as &$j) {

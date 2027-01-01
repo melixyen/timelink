@@ -9,8 +9,23 @@
 $_SERVER['REQUEST_URI'] = '/';
 $root = dirname(__DIR__, 4);
 chdir($root);
+// --cheaper <設定=值>：另外開的程序，改一個設定再查一次，印出方案（下面的超時檢查用）
+if (($argv[1] ?? '') === '--cheaper') {
+    list($k, $v) = explode('=', $argv[2]);
+    define($k, (int) $v);
+}
 foreach (['config.php', 'http.php', 'sqlite.php', 'tdx.php', 'proxy.php', 'ratelimit.php', 'railcache.php', 'txapi/txapi.php'] as $l) {
     require $root . '/libs/' . $l;
+}
+
+if (($argv[1] ?? '') === '--cheaper') {
+    list(, , , $a, $b, $by, $t, $day) = $argv;
+    $q = ['from' => appTripsEndCode($a), 'to' => appTripsEndCode($b), 'rail' => true, 'bus' => true, 'week' => 3, 'date' => null, 'by' => $by, 'search' => (int) $t, 'start' => null, 'end' => null,
+          'sort' => $by === 'arr' ? 'late' : 'arrival', 'extra' => 0, 'limit' => 10, 'max_transfers' => null, 'r' => null, 'routes' => [], 'day' => $day === '' ? null : $day];
+    echo json_encode(array_map(function ($j) {
+        return [$j['route'] . '@' . $j['DepartureTime'] . '-' . $j['ArrivalTime'], in_array('bus', array_column($j['Legs'], 'Mode'), true)];
+    }, appTripsCompute($q, appPlanEnv())[0]['journeys']));
+    exit;
 }
 
 $fail = 0;
@@ -190,6 +205,14 @@ foreach ([['TRA-0960', 'TRTC-BR02', 'dep', 1080], ['TRTC-BL23', 'NTALRT-K02', 'a
     ok("{$a}→{$b} {$by} 鐵路的方案都還在", !array_diff($codes($rail), $codes($both)));
     $late = !$hit ? INF : ($by === 'arr' ? max(array_column($rail, 'DepartureMinute')) - $hit[0]['DepartureMinute'] : $hit[0]['ArrivalMinute'] - min(array_column($rail, 'ArrivalMinute')));
     ok("{$a}→{$b} {$by} 沒有晚太多", $late <= (int) APP_TRIPS_BUS_CHEAPER_LATE, $late);
+}
+// 找它時馬上超時（PERCENT=0），結果要和完全不找（LATE=0）一樣，原來比鐵路快的公車也還在。首末班超時的處理不同，也要試
+foreach ([['TRA-0960', 'TRTC-BR02', 'dep', 540, ''], ['TRTC-BR21', 'NTMC-Y09', 'arr', 860, ''], ['NTALRT-K05', 'TRTC-BL10', 'dep', 240, 'first'], ['TMRT-G0', 'TRA-3435', 'arr', 1679, 'last']] as $x) {
+    list($none, $late) = array_map(function ($set) use ($x) {
+        $cmd = array_merge([PHP_BINARY, '-d', 'opcache.enable_cli=0', '-d', 'memory_limit=128M', '-d', 'log_errors=0', __FILE__, '--cheaper', $set], $x);
+        return json_decode((string) shell_exec(implode(' ', array_map('escapeshellarg', $cmd)) . ' 2>/dev/null'), true);
+    }, ['APP_TRIPS_BUS_CHEAPER_LATE=0', 'APP_TRIPS_BUS_CHEAPER_PERCENT=0']);
+    ok("{$x[0]}→{$x[1]} {$x[4]} 找比較便宜的公車超時，原來的都還在", $none && $late === $none && in_array(true, array_column($none, 1), true), [$none, $late]);
 }
 $j = function ($few, $fare) { return ['TransferCount' => $few, 'Fare' => ['Total' => $fare]]; };
 ok('比較便宜、少轉乘的條件', appTripsCheaper([$j(2, 60), $j(1, 80)], 40, []) === ['within' => 40 + (int) APP_TRIPS_BUS_CHEAPER_LATE, 'few' => 1, 'fare' => 60]);
