@@ -13,6 +13,25 @@ foreach (['config.php', 'http.php', 'sqlite.php', 'tdx.php', 'proxy.php', 'ratel
     require $root . '/libs/' . $l;
 }
 
+// 子程序（見最後的記憶體檢查）：用主機的記憶體上限查一個，印出幾個方案；丟例外時是例外的名稱
+if (($argv[1] ?? '') === '--one') {
+    list(, , $codes, $search, $date) = $argv;
+    $codes = explode(',', $codes);
+    $vias = [];
+    foreach (array_slice($codes, 1, -1) as $i => $c) {
+        $vias['via' . ($i + 1)] = appTripsEndCode($c);
+    }
+    holidayBase($date);
+    try {
+        echo 'n=' . appTripsCompute(['trunk' => '', 'trunk_route' => null, 'vias' => $vias, 'from' => appTripsEndCode($codes[0]), 'to' => appTripsEndCode(end($codes)), 'rail' => true, 'bus' => true,
+                                     'week' => (int) (new DateTime($date))->format('w'), 'date' => $date, 'by' => 'dep', 'day' => null, 'search' => (int) $search, 'start' => null, 'end' => null,
+                                     'sort' => 'arrival', 'extra' => 0, 'no_coach' => false, 'limit' => 10, 'max_transfers' => null, 'r' => null, 'routes' => []], appPlanEnv())[0]['count'];
+    } catch (Throwable $e) {
+        echo get_class($e) . ' ' . $e->getMessage();
+    }
+    exit;
+}
+
 $fail = 0;
 $count = 0;
 function ok($what, $pass, $more = '')
@@ -113,6 +132,19 @@ foreach (['出發' => [], '抵達' => ['by' => 'arr', 'search' => 720, 'sort' =>
 }
 ok('只搭鐵路：沒有在經由站轉公車的', !array_filter($find($codes)['journeys'], 'appTripsViaToBus'));
 
+/* 經由站就在起點、終點旁邊（捷運台北車站和高鐵台北），那一頭又搭公車：兩段步行都要算進出發、抵達時刻（$sound 會檢查） */
+foreach ([['TRA-1040', 'TRTC-BL12', 'THSR-1000'], ['THSR-1000', 'TRTC-BL12', 'TRA-1040']] as $codes) {
+    foreach (['出發' => [], '抵達' => ['by' => 'arr', 'search' => 840, 'sort' => 'late']] as $how => $more) {
+        $name = '經由站在' . ($codes[0] === 'THSR-1000' ? '起點' : '終點') . "旁邊（{$how}）";
+        $list = $sound($name, $find($codes, $more + ['rail' => false, 'bus' => true]), $codes);
+        ok("{$name}：連著兩段步行", (bool) array_filter($list, function ($j) {
+            $legs = $j['Vias'][0]['StationUID'] === $j['Legs'][0]['To']['StationUID'] ? $j['Legs'] : array_reverse($j['Legs']);
+            return $legs[0]['Type'] === 'walk' && $legs[1]['Type'] === 'walk';
+        }));
+        ok("{$name}：沒有超出查的時刻", !array_filter($list, function ($j) use ($more) { return $more ? $j['ArrivalMinute'] > 840 : $j['DepartureMinute'] < 540; }));
+    }
+}
+
 /* 起點、終點同一站：去經由站再回來，票價是兩張票 */
 $codes = ['TRTC-BL12', 'TRTC-BL18', 'TRTC-BL12'];
 $list = $sound('回到起點', $find($codes), $codes);
@@ -139,6 +171,13 @@ if (transportOpen('bus') && ($end = appTripsEndCode('GEO-2504780-12151700')) !==
     $codes = ['TRA-1000', 'GEO-2503360-12156450', 'TRA-0980'];
     $list = $sound('經過地圖上的位置', $find($codes, ['bus' => true]), $codes);
     ok('走到經由站的步行段有標記', (bool) array_filter($list, function ($j) { return array_filter($j['Legs'], function ($l) { return !empty($l['Via']); }); }));
+}
+
+/* 主機的記憶體上限（128M，沒有 opcache）：多找「在經由站轉公車」時記憶體不夠，不可以讓整趟都查不到。一個查詢一個程序 */
+foreach (['TRA-0960,TRA-0900,TRA-4080,TRTC-BL12 489', 'TRA-7190,TRA-3300,TRTC-R28 469', 'THSR-1070,TRA-7000,TRA-0900 508', 'TRA-1210,TRA-3300,TRA-4080 600',
+          'TRTC-R28,TRA-1040,TRA-3300 860', 'TRA-0960,TRA-4080,TRA-7000 1048'] as $c) {
+    $out = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' -d opcache.enable_cli=0 -d memory_limit=128M -d log_errors=0 ' . escapeshellarg(__FILE__) . " --one {$c} {$date}");
+    ok("記憶體 128M：{$c}", preg_match('/^n=[1-9]/', $out) === 1, $out);
 }
 
 echo $count - $fail, " 項通過、{$fail} 項失敗\n";

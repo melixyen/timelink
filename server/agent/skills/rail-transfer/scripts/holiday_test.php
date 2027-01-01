@@ -13,6 +13,13 @@ foreach (['config.php', 'http.php', 'sqlite.php', 'tdx.php', 'proxy.php', 'ratel
     require $root . '/libs/' . $l;
 }
 
+// 子程序：照班次代碼查各站時刻，印出 API 的回應（appSend 送出後會結束程式）
+if (($argv[1] ?? '') === '--stops') {
+    preg_match('/^([A-Z]+)-([A-Za-z0-9]+)-([RP])([0-9a-f]{' . APP_RUN_HASH_LEN . '})-([0-9-]+)-w([0-7])$/', $argv[2], $mm);
+    appTrainStopsMetro($argv[2], $mm);
+    exit;
+}
+
 $fail = 0;
 $count = 0;
 function ok($what, $yes, $detail = null)
@@ -38,6 +45,26 @@ ok('查前一天、隔天、三天後：鄰近的那一天一樣認得', $types(
 ok('一週後的同一個星期幾不是例假日', $types($ymd(7)) === range(0, 6) && $types($ymd(-7)) === range(0, 6));
 ok('只給星期：不看例假日', $types(null) === range(0, 6));
 ok('名稱', holidayOn($ymd(0)) === ['date' => $ymd(0), 'name' => ['Zh_tw' => '測試節', 'En' => 'Test Day']] && holidayOn($ymd(1)) === null && holidayOn(null) === null);
+
+// 算過的會記著：換了設定、換了查詢日都要重算
+holidayBase($ymd(0));
+$before = holidayDayType(3);
+holidayAll([]);
+$none = holidayDayType(3);
+holidayAll($holidays);
+ok('設定改了就重算', [$before, $none, holidayDayType('3')] === [7, 3, 7], [$before, $none, holidayDayType('3')]);
+
+/* finder 沒帶日期也沒帶星期：今天是例假日就照例假日；帶星期的不看 */
+$today = new DateTimeImmutable('today', new DateTimeZone('Asia/Taipei'));
+$w = (int) $today->format('w');
+holidayAll([$today->format('Y-m-d') => ['zh' => '測試節', 'en' => 'Test Day']]);
+holidayBase(null);
+$_GET = ['week' => (string) $w];
+ok('finder 帶星期：不看例假日', finderWeek(true) === [$w, null] && holidayDayType($w) === $w);
+$_GET = [];
+ok('finder 不篩星期的查詢照舊', finderWeek(false) === [null, null] && holidayBase() === null);
+ok('finder 沒帶日期：今天是例假日就照例假日', finderWeek(true) === [$w, null] && holidayDayType($w) === 7);
+holidayAll($holidays);
 
 /* 資料庫：例假日的班次。時刻表有寫國定假日的照它，沒寫的和星期日一樣 */
 $db = appDb();
@@ -122,6 +149,38 @@ foreach ($ask('TRTC-R10', 'TRTC-R28', $ymd(0), 600)[0]['journeys'][0]['Legs'] as
     $code = $l['RunCode'] ?? $code;
 }
 ok('捷運班次代碼帶 -w7', substr($code, -3) === '-w7' && preg_match('/^([A-Z]+)-([A-Za-z0-9]+)-([RP])([0-9a-f]{' . APP_RUN_HASH_LEN . '})-([0-9-]+)-w([0-7])$/', $code) === 1, $code);
+
+$out = json_decode((string) shell_exec(escapeshellarg(PHP_BINARY) . ' -d display_errors=1 -d log_errors=0 ' . escapeshellarg(__FILE__) . ' --stops ' . escapeshellarg($code)), true);
+ok('照 -w7 的代碼查各站時刻：星期寫例假日，沒有警告', ($out['meta']['week'] ?? null) === 7 && $out['meta']['weekday'] === 'Holiday' && count($out['data']['Stops']) > 1, $out['meta'] ?? null);
+
+/* 每條捷運路線、每一站的第一班、中間一班、最後一班：代碼都找得回來，而且只列到這班車的終點站。平日與例假日 */
+$bad = [];
+$short = 0;
+foreach ([3, 7] as $type) {
+    $from = transferRouterData(appDb(), $type);
+    $fresh = transferRouterData(appDb(), $type);   // 沒有查過方案的資料，和直接呼叫 API 一樣
+    foreach ($from['patterns'] as $pk => $p) {
+        for ($j = 0, $end = count($p['st']) - 1; $j < $end; $j++) {
+            $list = transferPatternDepartures($from, $pk, $j);
+            foreach ($list ? array_unique([0, intdiv(count($list), 2), count($list) - 1]) : [] as $i) {
+                list($sec, $gid) = $list[$i];
+                $par = appTrainMetroPar($fresh, $p['system'], $p['line'], 'P', substr(sha1($pk), 0, APP_RUN_HASH_LEN), "{$j}-{$gid}-{$sec}");
+                $ending = array_search($from['groupInfo'][$gid]['ending'], array_slice($p['st'], $j + 1, null, true), true);
+                $want = $ending === false || $p['st'][0] === $p['st'][$end] ? $end : $ending;
+                $short += $want < $end ? 1 : 0;
+                if ($par === null || array_slice($par, 1, 3) !== [$pk, $j, $want] || count(transferRideStops($fresh, $par)) !== $want - $j + 1) {
+                    $bad[] = "{$pk} {$j} {$gid} {$sec}";
+                }
+            }
+        }
+    }
+}
+ok('捷運班次代碼：每一班都找得回來，提早結束的只列到終點站', !$bad && $short > 0, [count($bad), array_slice($bad, 0, 3), $short]);
+preg_match('/^([A-Z]+)-([A-Za-z0-9]+)-P([0-9a-f]+)-(\d+)-(\d+)-(\d+)-w7$/', $code, $c);
+list(, $sys, $line, $hash, $j, $gid, $sec) = $c;
+$lost = ['沒有這個時刻' => ['P', $hash, "{$j}-{$gid}-" . ($sec + 1)], '沒有這個時刻群組' => ['P', $hash, "{$j}-0-{$sec}"], '沒有這一站' => ['P', $hash, "999-{$gid}-{$sec}"], '沒有這條營運路線' => ['P', str_repeat('0', strlen($hash)), "{$j}-{$gid}-{$sec}"],
+         '缺一段' => ['P', $hash, "{$j}-{$gid}"], '空的' => ['P', $hash, '--'], '沒有整列車資料' => ['R', $hash, '0']];
+ok('捷運班次代碼不對：找不到，不硬算', !array_filter($lost, function ($x) use (&$fresh, $sys, $line) { return appTrainMetroPar($fresh, $sys, $line, ...$x) !== null; }));
 
 /* 公車：例假日和星期日同樣的班次（沒有指定日期停駛、加開的班表） */
 $bad = [];

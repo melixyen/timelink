@@ -176,7 +176,7 @@ function finderStationNames(SqliteDao $db, array $uids)
     return $out;
 }
 
-/** 星期：week=0～6（0＝星期日）或 date=YYYY-MM-DD；都沒給時 $required 為 true 則用今天（臺灣時間）。回傳 [week|null, date|null] */
+/** 星期：week=0～6（0＝星期日）或 date=YYYY-MM-DD；都沒給時 $required 為 true 則用今天（臺灣時間），今天是例假日時照例假日的班次。回傳 [week|null, date|null] */
 function finderWeek($required = true)
 {
     $tz = new DateTimeZone('Asia/Taipei');
@@ -196,7 +196,12 @@ function finderWeek($required = true)
         }
         return [(int) $w, null];
     }
-    return $required ? [(int) (new DateTime('now', $tz))->format('w'), null] : [null, null];
+    if (!$required) {
+        return [null, null];
+    }
+    $now = new DateTime('now', $tz);
+    holidayBase($now->format('Y-m-d'));
+    return [(int) $now->format('w'), null];
 }
 
 /** HH:MM 參數 → 分鐘；空值回 null */
@@ -1326,7 +1331,7 @@ GET https://{$host}/txapi/finder/rail_station_time?station=TRTC-BL12&date=2026-1
 | 參數 | 必填 | 說明 |
 | --- | --- | --- |
 | `station` | 是 | StationUID |
-| `week`／`date` | 否 | 省略時為今天（臺灣時間）的星期 |
+| `week`／`date` | 否 | 省略時為今天（臺灣時間）；今天是例假日時用例假日的班次 |
 | `start`、`end`、`direction` | 否 | 篩選 |
 | `simulated` | 否 | `1`：沒有真實站別時刻表的車站也列出推算時刻（每筆多 `Simulated` 0／1、`Source` timetable／shifted／simulated、`DataTier`） |
 
@@ -1381,7 +1386,7 @@ GET https://{$host}/txapi/finder/metro_trip_time?from=TRTC-BR10&to=TRTC-BR24&dat
 | 參數 | 必填 | 說明 |
 | --- | --- | --- |
 | `from`、`to` | 是 | StationUID（同一系統） |
-| `week`／`date` | 否 | 省略為今天 |
+| `week`／`date` | 否 | 省略為今天；今天是例假日時用例假日的班次 |
 | `start`、`end` | 否 | 起站出發時間範圍 `HH:MM`（過午夜寫 24 時以後） |
 | `tolerance` | 否 | `0`～`5`，迄站時刻表可比推算抵達提早幾分鐘（預設：環狀輕軌 `2`，其餘 `0`） |
 | `sort` | 否 | 排序欄位（不分大小寫）：`DepartureTime`（預設）、`ArrivalTime`（找最快到達、後發先至）、`TripMinutes` |

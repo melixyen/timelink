@@ -326,7 +326,13 @@ function appTripsViaWays(array $a, array $b, $t, $back, array $q, array $env, $b
     // 兩個車站之間一般只列比鐵路快的公車（appTripsFind）；接成整趟時慢一點的也要，才有「在這裡轉公車」的走法
     $more = [];
     if ($bus && $q['rail'] && $q['bus'] && $a['station'] && $b['station'] && !in_array('bus', array_column($list, 'Kind'), true)) {
-        $more = array_filter(appTripsBus($a, $b, $at, $sub, appTripsEnv(['day' => $day] + $env, $a, $b, $sub, $at)), function ($j) use ($far) { return !$far($j); });
+        try {
+            $more = array_filter(appTripsBus($a, $b, $at, $sub, appTripsEnv(['day' => $day] + $env, $a, $b, $sub, $at)), function ($j) use ($far) { return !$far($j); });
+        } catch (AppTimeout | AppMemoryLow $e) {
+            // 只是多找的：沒查成就不列，不可以讓整趟都查不到
+            error_log('[app_trip/trips] 在經由站轉公車：' . $e->getMessage());
+            appMemoryTrim();
+        }
     }
     $out = [];
     $n = count($list);

@@ -62,13 +62,21 @@ function holidayBase(...$date)
 /** 星期（0～6）→ 日子的種類：離查詢日最近的那個星期幾（前後三天內）是例假日時回 HOLIDAY_WEEK，否則原樣（已經是 7 的也原樣） */
 function holidayDayType($week)
 {
+    static $memo = [], $from = null, $of = null;   // 一次查詢會問上萬次：同一個查詢日、同一份設定只算一次
+    $week = (int) $week;
     $base = holidayBase();
-    if ($base === null || (int) $week === HOLIDAY_WEEK || !holidayAll()) {
-        return (int) $week;
+    if ($base === null || $week === HOLIDAY_WEEK || !($all = holidayAll())) {
+        return $week;
     }
-    $d = new DateTimeImmutable($base);
-    $n = (((int) $week - (int) $d->format('w')) % 7 + 10) % 7 - 3;
-    return holidayOn($d->modify(($n < 0 ? '' : '+') . $n . ' days')->format('Y-m-d')) ? HOLIDAY_WEEK : (int) $week;
+    if ($base !== $from || $all !== $of) {
+        list($memo, $from, $of) = [[], $base, $all];
+    }
+    if (!isset($memo[$week])) {
+        $d = new DateTimeImmutable($base);
+        $n = (($week - (int) $d->format('w')) % 7 + 10) % 7 - 3;
+        $memo[$week] = holidayOn($d->modify(($n < 0 ? '' : '+') . $n . ' days')->format('Y-m-d')) ? HOLIDAY_WEEK : $week;
+    }
+    return $memo[$week];
 }
 
 /** 讀、改、寫例假日設定（全程持鎖）：$edit 收到全部、回傳改好的全部；寫不進去丟例外 */

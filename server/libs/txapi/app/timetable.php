@@ -1105,40 +1105,51 @@ function appTrainStops()
     ], $week === null ? [] : ['week' => $week, 'weekday' => FINDER_WEEKDAYS[$week]]);
 }
 
+/**
+ * 捷運班次代碼（appTrainCode）→ 這一班的搭乘段：整列車 ['mrun', …] 或營運路線 ['pattern', …]，都到這班車的終點站為止。
+ * 先確認資料裡真的有這一班才回傳，查不到、代碼不對（沒有整列車資料、上車站已經是終點、那一站沒有這個時刻）都回 null
+ */
+function appTrainMetroPar(array &$d, $sys, $line, $kind, $hash, $rest)
+{
+    $parts = array_map('intval', explode('-', $rest));
+    $same = function ($key, array $x) use ($sys, $line, $hash) { return $x['system'] === $sys && $x['line'] === $line && substr(sha1($key), 0, APP_RUN_HASH_LEN) === $hash; };
+    if ($kind === 'R' && count($parts) === 1) {
+        // 整列車各站的時刻：沒有建（TRANSFER_USE_RUNS）、或有哪一站缺時刻就不處理
+        foreach ($d['mroutes'] ?? [] as $rk => $mr) {
+            $t = $same($rk, $mr) ? $mr['trips'][$parts[0]] ?? null : null;
+            $n = count($mr['st']);
+            if ($t !== null && $n > 1 && !array_filter(['dep', 'arr', 'src'], function ($f) use ($t, $n) { return count(array_filter($t[$f] ?? [], function ($v) { return $v !== null; })) < $n; })) {
+                return ['mrun', $rk, 0, $n - 1, $parts[0]];
+            }
+        }
+    } elseif ($kind === 'P' && count($parts) === 3) {
+        list($j, $gid, $sec) = $parts;
+        foreach ($d['patterns'] ?? [] as $pk => $p) {
+            if (!$same($pk, $p) || $j >= count($p['st']) - 1) {
+                continue;
+            }
+            // 只有各站的發車時刻：要在上車站的時刻表裡找得到，也才知道這班車開到哪裡（時刻表群組的終點站）
+            foreach (transferPatternDepartures($d, $pk, $j) as $dep) {
+                if ($dep[0] === $sec && (int) $dep[1] === $gid) {
+                    return ['pattern', $pk, $j, transferPatternReach($d, $p, $j, $dep[1]), [$sec, $gid]];
+                }
+            }
+        }
+    }
+    return null;
+}
+
 /** 捷運班次：從整列車或營運路線找回這一班，列出各站時刻（到站多為推算，見 transferRideStops） */
 function appTrainStopsMetro($code, array $mm)
 {
     list(, $sys, $line, $kind, $hash, $rest, $week) = $mm;
     $week = (int) $week;
     $d = &appRouterData($week);
-    $parts = explode('-', $rest);
-    $par = null;
-    if ($kind === 'R' && count($parts) === 1) {
-        foreach ($d['mroutes'] as $rk => $mr) {
-            if ($mr['system'] === $sys && $mr['line'] === $line && substr(sha1($rk), 0, APP_RUN_HASH_LEN) === $hash && isset($mr['trips'][(int) $parts[0]])) {
-                $par = ['mrun', $rk, 0, count($mr['st']) - 1, (int) $parts[0]];
-                break;
-            }
-        }
-    } elseif ($kind === 'P' && count($parts) === 3) {
-        foreach ($d['patterns'] as $pk => $p) {
-            if ($p['system'] === $sys && $p['line'] === $line && substr(sha1($pk), 0, APP_RUN_HASH_LEN) === $hash && isset($p['st'][(int) $parts[0]])) {
-                $par = ['pattern', $pk, (int) $parts[0], count($p['st']) - 1, [(int) $parts[2], (int) $parts[1]]];
-                break;
-            }
-        }
-    }
+    $par = appTrainMetroPar($d, $sys, $line, $kind, $hash, $rest);
     if ($par === null) {
         appFail(40420, ['what' => '班次（捷運班次代碼只在同一份離線資料內有效，資料更新後請重新查詢）', 'id' => $code]);
     }
-    // 營運路線的班次在終點站前就結束時，只算到終點站（中間各站依站間行駛時間推算，見 transferRideStops）
     $ride = transferRideStep($d, $par, $par[0] === 'mrun' ? $d['mroutes'][$par[1]]['trips'][$par[4]]['arr'][$par[3]] : $par[4][0]);
-    if ($par[0] === 'pattern' && $ride['EndingStationUID']) {
-        $e = array_search($ride['EndingStationUID'], array_slice($d['patterns'][$par[1]]['st'], $par[2] + 1), true);
-        if ($e !== false) {
-            $par[3] = $par[2] + 1 + $e;
-        }
-    }
     $class = appRideClass($d, $par);
     $list = [];
     foreach (transferRideStops($d, $par) as $i => $s) {
@@ -1162,5 +1173,5 @@ function appTrainStopsMetro($code, array $mm)
                                           ? '首站與末站是車站時刻表的時刻，中間各站依站間行駛時間比例推算'
                                           : '首站是車站時刻表的時刻，中間各站依站間行駛時間比例推算，末站（車站時刻表沒有到站時刻）也是推算')),
         'count' => count(array_filter($list, function ($s) { return empty($s['Pass']); })), 'Stops' => $list,
-    ], ['week' => $week, 'weekday' => FINDER_WEEKDAYS[$week]]);
+    ], ['week' => $week, 'weekday' => $week === HOLIDAY_WEEK ? 'Holiday' : FINDER_WEEKDAYS[$week]]);   // 例假日的班次代碼是 -w7
 }

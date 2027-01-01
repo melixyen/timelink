@@ -1012,8 +1012,19 @@ function appTripsJoin(array $parts, array $from, array $to, $kind, array $more =
         }
     }
     $rides = array_values(array_filter($legs, function ($l) { return $l['Type'] === 'ride'; }));
-    $lead = $legs[0]['Type'] === 'walk' ? $legs[0]['Minutes'] : 0;
-    $tail = $legs[$n - 1]['Type'] === 'walk' ? $legs[$n - 1]['Minutes'] : 0;
+    // 頭尾的步行可能不只一段：經由站就在起點或終點旁邊時，到經由站、離開經由站各一段
+    $walk = function (array $list) {
+        $m = 0;
+        foreach ($list as $l) {
+            if ($l['Type'] !== 'walk') {
+                break;
+            }
+            $m += $l['Minutes'];
+        }
+        return $m;
+    };
+    $lead = $walk($legs);
+    $tail = $walk(array_reverse($legs));
     $dep = $rides[0]['DepartureMinute'] - $lead;
     $arr = end($rides)['ArrivalMinute'] + $tail;
     return ['Kind' => $kind, 'route' => appTripsRoute($legs), 'RouteText' => appTripsRouteText($legs), 'TransferCount' => count($rides) - 1,
