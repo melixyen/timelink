@@ -553,13 +553,13 @@ GET https://{$host}/txapi/app_trip/trips?from=THSR-1040&to=BUS-TPE-2219&use=bus&
 | `trunk_route` | 指定用哪一條國道客運當幹線（RouteUID，`data.Trunks` 裡的），要和 `trunk=coach` 一起給 |
 
 - `data.From`、`data.To` 是實際用的起訖（`StationUID` 是上面的代碼，好幾個站位時是第一個；公車站牌另有 `City`，站牌所在的縣市，和代碼裡主管的縣市可能不同；座標另有 `StopMeters`，離最近的站牌幾公尺，沒有時是 null）。沒有方案時 `Reason` 是 `noPlan`、`nearDest`（起訖太近）或 `placeNotFound`（`Missing` 是哪一端：`from`、`to`、`via1`…）；`Incomplete` 是查不成的資料
-- 怎麼找看兩端是什麼。**兩端都是車站**：鐵路的方案就是 `journeys` 的結果，兩站直線 `APP_TRIPS_BUS_RAIL_KM` 公里內、而且鐵路要花超過 `APP_TRIPS_BUS_RAIL_MIN` ＋每公里 `APP_TRIPS_BUS_RAIL_PER_KM` 分鐘時，另外補比最快的鐵路還快 `APP_TRIPS_BUS_FASTER` 分鐘以上、有搭公車的方案，沒有就只列鐵路；鐵路到不了時公車照列。**有一端是站牌或座標**：鐵路和公車放在同一張路網裡一起找（最多搭 `APP_NET_RIDES` 班），中間哪一段搭公車都可以
+- 怎麼找看兩端是什麼。**兩端都是車站**：鐵路的方案就是 `journeys` 的結果，兩站直線 `APP_TRIPS_BUS_RAIL_KM` 公里內、而且鐵路要花超過 `APP_TRIPS_BUS_RAIL_MIN` ＋每公里 `APP_TRIPS_BUS_RAIL_PER_KM` 分鐘時，另外補比最快的鐵路還快 `APP_TRIPS_BUS_FASTER` 分鐘以上、有搭公車的方案；沒有那麼快、但比列出的都便宜、轉乘也更少，而且最多比最快的鐵路晚到 `APP_TRIPS_BUS_CHEAPER_LATE` 分鐘的，再多列一種。都沒有就只列鐵路；鐵路到不了時公車照列。**有一端是站牌或座標**：鐵路和公車放在同一張路網裡一起找（最多搭 `APP_NET_RIDES` 班），中間哪一段搭公車都可以
 - **國道客運幹線**：兩端的生活圈不同又不相鄰時，從國道客運反推：先找起點生活圈上得了、終點生活圈下得了的路線，兩頭再用公車、火車、捷運、輕軌接到它停的每一站（各最多 `APP_COACH_ACCESS_RIDES` 班，不出生活圈、不搭高鐵），整趟最快的當幹線。沒有直達的才找相鄰生活圈上下車的（`APP_COACH_ADJACENT`）。原來的方案都照列；比它們都早到、都便宜（不能慢太多）或原來沒有方案時才多列一種（`APP_COACH_LIST`）。這種方案多 `Trunk`（`Mode`、`RouteUID`）；`data.Trunks` 是可以選的幹線，照整趟估計的時間排：`RouteUID`、`RouteName`、最好的一組上下車站 `From`、`To`、`RideMinutes`、`EstMinutes`（整趟，不含等車）、`Transfers`、`Source`（車程照 `timetable` 或 `estimate`）
 - 只選公車時先找指定的站牌，之間沒有路線、或查的時間沒有車，才放寬到兩端 `APP_BUS_OD_WIDEN_METERS` 公尺內的站牌，走過去的時間算進整趟
 - 只選鐵路、起訖不是車站時，除了最近的車站，也試附近幾個班次多的車站（`APP_TRIPS_STATIONS`、`APP_TRIPS_STATIONS_KM`）。走路去搭的那班車中途會停走路更近的站時，改在那一站上車；下車也一樣
 - 查一個時刻、那個營運日已經沒有方案時列隔天首班起（以抵達為準時是前一天末班以前），`meta` 帶 `base`、`base_time`、`base_week`，同 `journeys`
 - **首班、末班**（`first=1`、`last=1`）：比的是時刻，不管要等多久。和一般查詢一樣，各種走法都列，每一種列它的首班（末班）；`first` 依到達由早到晚、`last` 依出發由晚到早，第一筆就是整體的首班（末班）；隔天 04:00 以後才到的夜班客運不算；`sort`、`use`、`extra`、`max_transfers`、`trunk` 照樣可以用。
-  兩端都是車站時，`APP_TRIPS_BUS_RAIL_KM` 公里內的公車只要比最早（最晚）的鐵路早到（晚開）`APP_TRIPS_BUS_FASTER` 分鐘以上就列，不看鐵路慢不慢。
+  兩端都是車站時，`APP_TRIPS_BUS_RAIL_KM` 公里內的公車只要比最早（最晚）的鐵路早到（晚開）`APP_TRIPS_BUS_FASTER` 分鐘以上就列，不看鐵路慢不慢；比較便宜又少轉乘的也照樣多列一種。
   完全沒有班次資料的公車不知道開到幾點，不會當成半夜還有車；沒有別的走法時才用，`meta.no_schedule` 是 true、`Uncertain` 有 `bus`，這時的時刻只是用 06:00 出發（末班 22:00 前到）查的，**不是首末班時刻**。
   `meta.complete` 是 false 時，時間或記憶體不夠，沒有找完，可能還有更早（更晚）的
 - 方案的 `Kind`：`rail` 只有鐵路（兩端都是車站時就是 `journeys` 的結果）、`mixed` 鐵路接公車或步行、`bus` 只有公車

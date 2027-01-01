@@ -312,6 +312,12 @@
             "default": 5,
             "desc": "app_trip/trips：起點和終點都是車站時，要搭公車的方案比最快的鐵路方案快幾分鐘以上才列"
         },
+        "APP_TRIPS_BUS_CHEAPER_LATE": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 10,
+            "desc": "app_trip/trips：起點和終點都是車站時，要搭公車的方案比列出的都便宜、轉乘也更少的，最多可以比最快的鐵路方案晚到幾分鐘；只多列一種（0＝不列）"
+        },
         "APP_TRIPS_BUS_RAIL_KM": {
             "group": "方案查詢",
             "level": "public",

@@ -158,7 +158,16 @@ $stop = function ($name, $city) use ($db) {
     return 'STOP-' . $u;
 };
 
-/* 兩端都是車站：鐵路的結果不變，公車只補快 APP_TRIPS_BUS_FASTER 分以上的（國道客運幹線另外算，coach_test.php） */
+/* 兩端都是車站：鐵路的結果不變，公車只補快 APP_TRIPS_BUS_FASTER 分以上的，和最多一種比列出的都便宜、轉乘也更少、晚 APP_TRIPS_BUS_CHEAPER_LATE 分以內的（國道客運幹線另外算，coach_test.php） */
+$slower = function (array $list, $first) use ($uses) { return array_values(array_filter($list, function ($j) use ($uses, $first) { return $uses($j, true) && !isset($j['Trunk']) && $j['ArrivalMinute'] > $first - (int) APP_TRIPS_BUS_FASTER; })); };
+$cheaper = function (array $list, $first) use ($slower) {
+    $more = $slower($list, $first);
+    $rest = array_filter($list, function ($j) use ($more) { return !in_array($j, $more, true) && !isset($j['Trunk']); });
+    return count($more) < 2 && !array_filter($more, function ($j) use ($rest, $first) {
+        return $j['ArrivalMinute'] > $first + (int) APP_TRIPS_BUS_CHEAPER_LATE || $j['TransferCount'] >= min(array_column($rest, 'TransferCount'))
+            || $j['Fare']['Total'] === null || array_filter($rest, function ($x) use ($j) { return ($x['Fare']['Total'] ?? INF) <= $j['Fare']['Total']; });
+    });
+};
 foreach ([['TRA-1000', 'TRA-3300'], ['TRTC-BL12', 'TRTC-R28'], ['TRA-1080', 'TRTC-G01'], ['THSR-1000', 'TYMC-A18']] as list($a, $b)) {
     $rail = $find($a, $b, ['bus' => false]);
     $both = $find($a, $b);
@@ -166,8 +175,25 @@ foreach ([['TRA-1000', 'TRA-3300'], ['TRTC-BL12', 'TRTC-R28'], ['TRA-1080', 'TRT
     $first = min(array_column($rail, 'ArrivalMinute'));
     ok("{$a}→{$b} 只搭鐵路時沒有公車", !$any($rail, true));
     ok("{$a}→{$b} 鐵路的方案都還在", !array_diff($codes($rail), $codes($both)), array_diff($codes($rail), $codes($both)));
-    ok("{$a}→{$b} 補的公車都快夠多", !array_filter($bus, function ($j) use ($first) { return $j['ArrivalMinute'] > $first - (int) APP_TRIPS_BUS_FASTER; }), $codes($bus));
+    ok("{$a}→{$b} 補的公車都快夠多，或比較便宜又少轉乘", $cheaper($both, $first), $codes($bus));
 }
+
+/* 比較便宜、又少轉乘的公車（固定查星期三）：汐止→木柵在松山轉 66 路（鐵路要轉 2 次以上）；以抵達為準的用南港展覽館→玫瑰中國城 */
+foreach ([['TRA-0960', 'TRTC-BR02', 'dep', 1080], ['TRTC-BL23', 'NTALRT-K02', 'arr', 505]] as list($a, $b, $by, $t)) {
+    $o = ['by' => $by, 'search' => $t, 'sort' => $by === 'arr' ? 'late' : 'arrival', 'week' => 3, 'date' => null];
+    $rail = $find($a, $b, ['bus' => false] + $o);
+    $both = $find($a, $b, $o);
+    $few = min(array_column($rail, 'TransferCount'));
+    $fare = min(array_map(function ($j) { return $j['Fare']['Total']; }, $rail));
+    $hit = array_values(array_filter($both, function ($j) use ($uses, $few, $fare) { return $uses($j, true) && $j['TransferCount'] < $few && $j['Fare']['Total'] !== null && $j['Fare']['Total'] < $fare; }));
+    ok("{$a}→{$b} {$by} 補一種比較便宜、少轉乘的", count($hit) === 1, $codes($both));
+    ok("{$a}→{$b} {$by} 鐵路的方案都還在", !array_diff($codes($rail), $codes($both)));
+    $late = !$hit ? INF : ($by === 'arr' ? max(array_column($rail, 'DepartureMinute')) - $hit[0]['DepartureMinute'] : $hit[0]['ArrivalMinute'] - min(array_column($rail, 'ArrivalMinute')));
+    ok("{$a}→{$b} {$by} 沒有晚太多", $late <= (int) APP_TRIPS_BUS_CHEAPER_LATE, $late);
+}
+$j = function ($few, $fare) { return ['TransferCount' => $few, 'Fare' => ['Total' => $fare]]; };
+ok('比較便宜、少轉乘的條件', appTripsCheaper([$j(2, 60), $j(1, 80)], 40, []) === ['within' => 40 + (int) APP_TRIPS_BUS_CHEAPER_LATE, 'few' => 1, 'fare' => 60]);
+ok('鐵路直達、票價不全、經由站的分段都不另外找', appTripsCheaper([$j(0, 60), $j(2, 30)], 40, []) === null && appTripsCheaper([$j(1, null)], 40, []) === null && appTripsCheaper([$j(2, 60)], 40, ['cheaper' => false]) === null);
 
 /* 有一端是站牌或座標：全部一起找，至少一種有公車；開關關掉的不出現 */
 $xt = $stop('吳興街口', 'TPE');

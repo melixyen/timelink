@@ -310,7 +310,7 @@ function appTripsViaWays(array $a, array $b, $t, $back, array $q, array $env, $b
     $k = (int) floor(($t - APP_SERVICE_DAY_START) / 1440);
     $day = $env['day']->modify(($k < 0 ? '' : '+') . $k . ' days');
     $sub = ['week' => (($q['week'] + $k) % 7 + 7) % 7, 'date' => $q['date'] === null ? null : $day->format('Y-m-d'), 'search' => $t - $k * 1440, 'start' => null, 'end' => null, 'day' => null,
-            'sort' => $back ? 'late' : 'arrival', 'limit' => (int) APP_JOURNEYS_LIMIT_DEFAULT, 'routes' => [], 'trunk' => '', 'trunk_route' => null] + $q;
+            'sort' => $back ? 'late' : 'arrival', 'limit' => (int) APP_JOURNEYS_LIMIT_DEFAULT, 'routes' => [], 'trunk' => '', 'trunk_route' => null, 'cheaper' => false] + $q;
     $at = ['week' => $sub['week'], 'minute' => $sub['search'], 'by' => $q['by'], 'timed' => true];
     $r = appTripsFind($a, $b, $at, $sub, appTripsEnv(['day' => $day] + $env, $a, $b, $sub, $at), false);
     if ($r === null) {

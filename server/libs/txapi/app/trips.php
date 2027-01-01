@@ -11,7 +11,8 @@
  *   *_text                   只有文字：同名的車站、站牌一起比，兩端一起挑（place.php）；可以用 *_scope 帶每個縣市的可能性
  *
  * 怎麼找看兩端是什麼、選了哪些交通工具（appTripsCompute），沒選的完全不跑。找到的合在一起重新標籤、排序：
- *   兩端都是車站   journeys 的結果一模一樣；鐵路明顯很慢時（appTripsRailSlow）另外補比最快的鐵路還快 APP_TRIPS_BUS_FASTER 分鐘以上、有搭公車的（appTripsSweep，另外計數）；
+ *   兩端都是車站   journeys 的結果一模一樣；鐵路明顯很慢時（appTripsRailSlow）另外補比最快的鐵路還快 APP_TRIPS_BUS_FASTER 分鐘以上、有搭公車的（appTripsSweep，另外計數），
+ *                  和最多一種比列出的都便宜、轉乘也更少的（appTripsCheaper）；
  *                  鐵路到不了時公車照列
  *   一端是站牌或座標   鐵路和公車放在一起找（appTripsSweep → tripnet.php），加上公車直達或轉乘一次的（appTripsBus），兩種各至少留一種
  *   只選公車       appTripsBus：先找指定的站牌，沒有路線或沒有車才放寬到 APP_BUS_OD_WIDEN_METERS 公尺內的站牌
@@ -405,13 +406,15 @@ function appTripsFind(array $from, array $to, array $at, array $q, array $env, $
                 $list = $r[0];
                 $meta += $r[1];
             }
-            // 兩端都是車站：以鐵路的結果為主，鐵路明顯很慢時才找公車，只補快了幾分鐘以上的；鐵路到不了時公車照列。查首末班時不看慢不慢，公車可能開得更早、更晚
+            // 兩端都是車站：以鐵路的結果為主，鐵路明顯很慢時才找公車，只補快了幾分鐘以上的，和一種比較便宜、又少轉乘的（appTripsCheaper）；鐵路到不了時公車照列。
+            // 查首末班時不看慢不慢，公車可能開得更早、更晚
             if ($both && $list) {
                 $took = min(array_map(function ($j) use ($at, $window, $back) {
                     return $window ? $j['TravelMinutes'] : ($back ? $at['minute'] - $j['DepartureMinute'] : $j['ArrivalMinute'] - $at['minute']);
                 }, $list));
                 $fast = $took - max(0, (int) APP_TRIPS_BUS_FASTER);
-                $list = array_merge($list, $fast > 0 && appTripsRailSlow($from, $to, isset($at['day']) ? INF : $took) ? appTripsSweep($from, $to, $at, $q, $env, $fast) : []);
+                $slow = $fast > 0 && appTripsRailSlow($from, $to, isset($at['day']) ? INF : $took);
+                $list = array_merge($list, $slow ? appTripsSweep($from, $to, $at, $q, $env, $fast, appTripsCheaper($list, $took, $q)) : []);
             } elseif ($both) {
                 $list = array_merge(appTripsBus($from, $to, $at, $q, $env), appTripsSweep($from, $to, $at, $q, $env));
             }
@@ -765,15 +768,29 @@ function appTripsRailSlow(array $from, array $to, $took)
     return $km <= APP_TRIPS_BUS_RAIL_KM && $took > APP_TRIPS_BUS_RAIL_MIN + APP_TRIPS_BUS_RAIL_PER_KM * $km;
 }
 
+/**
+ * 兩個車站之間，公車沒有比鐵路快、但是比列出的都便宜、轉乘也更少的，多列一種（Melix 2027-01-01）→ 要符合的條件（appTripsNet 的 $more）；不可能有的時候回 null，就不必多找。
+ * $list：鐵路的方案；$took：最快的鐵路要幾分鐘。經由站查詢的每一段不用（via.php 另外找在經由站轉公車的）
+ */
+function appTripsCheaper(array $list, $took, array $q)
+{
+    $fares = array_map(function ($j) { return $j['Fare']['Total'] ?? null; }, $list);
+    $few = min(array_column($list, 'TransferCount'));
+    if (APP_TRIPS_BUS_CHEAPER_LATE <= 0 || !($q['cheaper'] ?? true) || $few < 1 || in_array(null, $fares, true)) {
+        return null;
+    }
+    return ['within' => $took + (int) APP_TRIPS_BUS_CHEAPER_LATE, 'few' => $few, 'fare' => min($fares)];
+}
+
 /** 鐵路＋公車一起找（appTripsNet）。時間或記憶體不夠時當成沒找到，前面查到的方案照列 */
-function appTripsSweep(array $from, array $to, array $at, array $q, array $env, $fast = null)
+function appTripsSweep(array $from, array $to, array $at, array $q, array $env, $fast = null, $more = null)
 {
     try {
-        return appPlanTry('bus', $env, function () use ($from, $to, $at, $q, $env, $fast) {
-            $find = function () use ($from, $to, $at, $q, $env, $fast) {
+        return appPlanTry('bus', $env, function () use ($from, $to, $at, $q, $env, $fast, $more) {
+            $find = function () use ($from, $to, $at, $q, $env, $fast, $more) {
                 appBusNet();   // 要建檔、等別人建時，不算在找路由的時間裡
                 $until = min($env['until'], microtime(true) + (int) APP_NET_SECONDS);
-                return appTripsNet($from, $to, $at, $q, ['until' => $until] + $env, max(1, (int) APP_TRIPS_BUS_WAYS), $fast);
+                return appTripsNet($from, $to, $at, $q, ['until' => $until] + $env, max(1, (int) APP_TRIPS_BUS_WAYS), $fast, $more);
             };
             try {
                 return $find();

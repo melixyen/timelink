@@ -145,7 +145,7 @@ AssistantChat → stores/assistant.js → ai/client.js（CHANG_JSON SDK）
     首班列最早到的、末班列最晚開的；和旅程一樣另外考慮附近幾個車站（`appTripsNearby`）；沒有班次資料的公車不知道開到幾點，有別的可用時不列。說了偏好（便宜、少轉乘）先照偏好
   - **不叫人走去比較遠的站**（`trips.php` 的 `appTripsCloser`，只有旅程有）：走路去搭的那班車，中途會停走路更近的站時，改在那一站上車，下車也一樣（台北101 不用走到象山，在台北101/世貿上同一班）。同一條路由從那一站重查，時刻、票價照查到的；會比較早出門或比較晚到時不改
   - **鐵路、公車各至少一種**（`trips.php` 的 `appTripsDrop`，只有旅程有）：有一端是站牌或座標、兩種都要找時，慢很多而被拿掉的那一邊留一種搭法；`use` 只選一種時不管。
-    兩端都是車站時不保底：鐵路明顯很慢時才找公車，而且要比最快的鐵路快 `APP_TRIPS_BUS_FASTER` 分鐘以上才列。完整的規則在 [rail-transfer](../rail-transfer/SKILL.md)「旅程：鐵路和公車一起找」
+    兩端都是車站時不保底：鐵路明顯很慢時才找公車，而且要比最快的鐵路快 `APP_TRIPS_BUS_FASTER` 分鐘以上才列，另外最多補一種比較便宜又少轉乘的（`APP_TRIPS_BUS_CHEAPER_LATE`）。完整的規則在 [rail-transfer](../rail-transfer/SKILL.md)「旅程：鐵路和公車一起找」
     公車路線有好幾條子路線（停靠方式不同，例如國道客運）時一起對班次（`appTripsBusWays`），不能只看估計最快的那一條，它可能一天只有幾班
   - **車站附近多遠以內的站牌都算**（`plan.php` 的 `appStationBusMeters`）：`server/libs/txapi/transfer/data/transfer_settings.json` 的 `BusStops` 一站一站設定公尺數（寫 `TransferGroupID` 是整個群組，或寫 `StationUIDs`），
     主要車站 500，轉運站或熱門景點的站牌更遠的另外加大（臺南轉運站、往太魯閣的「興田」）。沒列的車站：起訖站用 `APP_BUS_NEARBY_RADIUS_DEFAULT`，要接公車的車站用 `APP_PLAN_BUS_HERE`。用戶自己在「進階條件」選了別的範圍時，起訖站照用戶選的。

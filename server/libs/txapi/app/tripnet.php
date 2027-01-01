@@ -1679,8 +1679,9 @@ function appTripNetVariants(array $j, array $at, array $q, array $env, array &$m
  * 旅程的鐵路＋公車一起找 → 方案（appTripsJoin 的格式），最多 $limit 種搭法。$from、$to、$at、$q、$env 同 appTripsBus。
  * 不指定 $fast：只搭鐵路、只搭公車、兩種都搭的一起找，搭得到公車的、搭得到鐵路的各至少留一種。
  * 指定 $fast（全程幾分鐘以內）：兩端都是車站時補鐵路的結果用，只要搭公車、而且比 $fast 快的
+ * $more（appTripsCheaper）：另外再補一種比 $fast 慢、但在 $more['within'] 分鐘以內，轉乘比 $more['few'] 次少、票價比 $more['fare'] 元便宜的。比 $fast 快的找完才另外找它，那些不受影響；沒查成就不補
  */
-function appTripsNet(array $from, array $to, array $at, array $q, array $env, $limit, $fast = null)
+function appTripsNet(array $from, array $to, array $at, array $q, array $env, $limit, $fast = null, $more = null)
 {
     if ($from['pos'] === null || $to['pos'] === null || !$q['bus'] && !$q['rail']) {
         return [];
@@ -1732,6 +1733,35 @@ function appTripsNet(array $from, array $to, array $at, array $q, array $env, $l
     if ($fast !== null) {
         $list = array_filter($list, function ($j) { return $j['uses']['bus']; });
     }
+    if ($more !== null) {
+        try {
+            // 轉乘要比較少，最多搭 $more['few'] 班就好，比較快。對時刻時每班車估的等車時間可能不用等，先多留，後面再照實際的時刻篩
+            $rides = min($o['rides'], $more['few']);
+            $o = ['cap' => $more['within'] * 60, 'within' => $o['within'] + ($more['within'] - $fast + $rides * (int) APP_NET_WAIT) * 60, 'rides' => $rides] + $o;
+            $ends = [appTripNetEnd($net, $from), appTripNetEnd($net, $to)];
+            $extra = $day ? appTripNetDay($d, $rail, $net, $c, $ends, $ts[0], $back, $o, new ArrayObject()) : appTripNetSearch($d, $rail, $net, $c, $ends, $ts, $back, $o);
+            $groupOf = $d['m']['groupOf'];
+            $extra = array_filter($extra, function ($j) use ($groupOf) { return !appTripNetReturns($j, $groupOf); });
+            // 不用 appTripNetPick：它只比時間和走路，會把比較便宜的擋掉。每種路線組合留最快的一個，票價和轉乘後面再比
+            $cost = function ($j) use ($back, $window) { return [$window ? $j['arr'] - $j['dep'] : ($back ? -$j['dep'] : $j['arr']), count($j['legs']), $j['walk']]; };
+            usort($extra, function ($a, $b) use ($cost) { return $cost($a) <=> $cost($b); });
+            $seen = [];
+            foreach ($extra as $j) {
+                $j['uses'] = appTripNetUses($net, $j);
+                if (!$j['uses']['bus'] || isset($seen[$j['uses']['line']])) {
+                    continue;
+                }
+                $seen[$j['uses']['line']] = true;
+                $list[] = ['extra' => true] + appTripNetTighten($d, $c, $j, $back);
+                if (count($seen) >= (int) APP_TRIPS_BUS_WAYS * 2) {
+                    break;
+                }
+            }
+        } catch (AppTimeout | AppMemoryLow $e) {
+            error_log('[app_trip/trips] 找比較便宜、少轉乘的公車：' . $e->getMessage());
+        }
+        unset($extra, $ends);
+    }
     foreach ($list as &$j) {
         $j['code'] = appTripNetRoute($c, $j, [$from, $to]);
     }
@@ -1751,6 +1781,8 @@ function appTripsNet(array $from, array $to, array $at, array $q, array $env, $l
         return $window ? appTripsFixedRuns($parts, $from, $to, $at, ['limit' => max(1, (int) APP_TRIPS_BUS_RUNS)] + $q, $env)
                        : array_values(array_filter([appTripsFixedAt($parts, $t, $back, $from, $to, $q, ['span' => $span] + $env)]));
     };
+    // 和鐵路比的分鐘數，算法同 appTripsFind 的 $took
+    $took = function ($x) use ($at, $back, $window) { return $window ? $x['TravelMinutes'] : ($back ? $at['minute'] - $x['DepartureMinute'] : $x['ArrivalMinute'] - $at['minute']); };
     $out = $memo = [];
     $ways = 0;
     $kept = ['rail' => 0, 'bus' => 0];
@@ -1758,19 +1790,30 @@ function appTripsNet(array $from, array $to, array $at, array $q, array $env, $l
     try {
         foreach ($list as $j) {
             appTick($until);
-            // 名額滿了以後，只補還沒有的那一種
-            if ($ways >= $limit && !array_filter(['rail', 'bus'], function ($k) use ($j, $kept) { return $j['uses'][$k] && !$kept[$k]; })) {
-                continue;
-            }
             $t = $back ? (int) floor($j['arr'] / 60) : (int) ceil($j['dep'] / 60);
             // 頭一班是不知道幾點有車的公車：等車的時間已經算過，不再等一次（appPlanBusAt 會再加）
             $edge = $back ? end($j['legs']) : $j['legs'][0];
             $t += empty($edge['held']) ? 0 : ($back ? 1 : -1) * max(0, (int) APP_PLAN_BUS_WAIT);
+            if (!empty($j['extra'])) {
+                // 比列出的（鐵路的，和上面比較快的）都便宜、轉乘也更少的才補，補一種就好。上面那些查不到票價的，只比轉乘
+                $few = min(array_merge([$more['few']], array_column($out, 'TransferCount')));
+                $fare = min(array_merge([$more['fare']], array_filter(array_map(function ($x) { return $x['Fare']['Total'] ?? null; }, $out), 'is_numeric')));
+                $hits = array_filter($show($j['code'], $t, ($j['arr'] - $j['dep']) / 60 + 60), function ($x) use ($more, $few, $fare, $took) {
+                    return $took($x) <= $more['within'] && $x['TransferCount'] < $few && isset($x['Fare']['Total']) && $x['Fare']['Total'] < $fare;
+                });
+                if ($hits) {
+                    array_push($out, ...array_values($hits));
+                    break;
+                }
+                continue;
+            }
+            // 名額滿了以後，只補還沒有的那一種
+            if ($ways >= $limit && !array_filter(['rail', 'bus'], function ($k) use ($j, $kept) { return $j['uses'][$k] && !$kept[$k]; })) {
+                continue;
+            }
             $hits = $show($j['code'], $t, ($j['arr'] - $j['dep']) / 60 + 60);
             if ($fast !== null) {
-                $hits = array_filter($hits, function ($x) use ($fast, $at, $back, $window) {
-                    return ($window ? $x['TravelMinutes'] : ($back ? $at['minute'] - $x['DepartureMinute'] : $x['ArrivalMinute'] - $at['minute'])) <= $fast;
-                });
+                $hits = array_filter($hits, function ($x) use ($fast, $took) { return $took($x) <= $fast; });
             }
             if (!$hits) {
                 continue;
