@@ -85,6 +85,34 @@ foreach (['高鐵' => ['THSR-1000', 'THSR-1040', 'THSR-1070'], '捷運' => ['TRT
     ok("{$name}同車：有一班直接開過去的，合成一段", (bool) $one);
 }
 
+/* 說要在那裡轉車：直接開過去的之外，一定有一個在每個經由站都下車換車的 */
+$off = function (array $j) { return !array_filter($j['Vias'], function ($v) { return $v['Through']; }); };
+foreach (['台鐵' => ['TRA-1000', 'TRA-7190', 'TRA-7000'], '高鐵' => ['THSR-1040', 'THSR-1050', 'THSR-1070'], '捷運' => ['TRTC-R28', 'TRTC-R22', 'TRTC-R02'], '兩個經由站' => ['TRA-1000', 'TRA-1080', 'TRA-1210', 'TRA-3300']] as $name => $codes) {
+    foreach (['出發' => [], '抵達' => ['by' => 'arr', 'search' => 1080, 'sort' => 'late'], '一段時間' => ['search' => null, 'start' => 540, 'end' => 660]] as $how => $more) {
+        $list = $sound("{$name}換車（{$how}）", $find($codes, $more), $codes);
+        ok("{$name}換車（{$how}）：有真的下車換車的", (bool) array_filter($list, $off));
+        // 換的是別班車：前後兩段不可以是同一個班次
+        $same = array_filter($list, function ($j) use ($rides) {
+            $r = array_map(function ($l) { return $l['RunCode'] ?? $l['TrainNo'] ?? null; }, $rides($j));
+            return array_filter(array_keys($r), function ($i) use ($r) { return $i > 0 && $r[$i] !== null && $r[$i] === $r[$i - 1]; });
+        });
+        ok("{$name}換車（{$how}）：換的是別班車", !$same, json_encode(array_column($same, 'route')));
+    }
+}
+$codes = ['TRTC-R28', 'TRTC-R22', 'TRTC-R02'];
+$list = $find($codes)['journeys'];
+$one = array_values(array_filter($list, $off))[0] ?? null;
+ok('捷運沒有出站的換車：票價和直達一樣', $one !== null && $one['Fare']['Total'] === ($find(['TRTC-R28', 'TRTC-R02'])['journeys'][0]['Fare']['Total'] ?? null), (string) ($one['Fare']['Total'] ?? 'null'));
+$next = $one === null ? [] : $find($codes, ['search' => null, 'start' => $one['DepartureMinute'] + 1, 'end' => $one['DepartureMinute'] + 120, 'routes' => [$one['route']], 'limit' => 3])['journeys'];
+ok('換車走法的前後班也是換車的', $next && !array_filter($next, function ($j) use ($off, $one) { return !$off($j) || $j['route'] !== $one['route']; }), $one['route'] ?? '');
+
+/* 說要在那裡轉公車：鐵路、公車都找時，捷運比較快也要列一個在經由站改搭公車的；只搭鐵路時不會有 */
+$codes = ['TRA-0960', 'TRA-0990', 'TRTC-BR02'];
+foreach (['出發' => [], '抵達' => ['by' => 'arr', 'search' => 720, 'sort' => 'late'], '一段時間' => ['search' => null, 'start' => 540, 'end' => 660]] as $how => $more) {
+    ok("在經由站轉公車（{$how}）", (bool) array_filter($sound("在經由站轉公車（{$how}）", $find($codes, $more + ['bus' => true]), $codes), 'appTripsViaToBus'));
+}
+ok('只搭鐵路：沒有在經由站轉公車的', !array_filter($find($codes)['journeys'], 'appTripsViaToBus'));
+
 /* 起點、終點同一站：去經由站再回來，票價是兩張票 */
 $codes = ['TRTC-BL12', 'TRTC-BL18', 'TRTC-BL12'];
 $list = $sound('回到起點', $find($codes), $codes);

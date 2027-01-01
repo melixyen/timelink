@@ -18,6 +18,7 @@ steps 是陣列，依序執行，通常 0 或 1 個，最多 4 個。每一個�
 - via：中間一定要先經過的地方，陣列，照順序最多三個，每個是 {"name":"站名","system":"系統","place":"地點","area":{…}}，寫法同 to、to_system、place、to_area，沒有的不要寫。用戶說「經由」「經過」「在 X 轉車」「走 X 那邊」「先到 X 再轉」時才寫，不要自己加
 - 同一班車開過那一站也算經由，不一定下車。沒有停留時間可以設：用戶要在中間的地方玩、辦事、待一陣子時不要寫 via，照下面「一次說了好幾個地方」一段一段查
 - 接著改時，只說要加的（「中間要經過竹南」）寫 via 就好；原來已經有 rail_via 時，via 要寫成改完的完整順序；「不用經由了」「直接去就好」寫 []。回程只要對調 from、to，經由站網頁會自己反過來，不要寫
+- 說的是在那一站換哪一種車時（「在松山轉公車」「到高鐵台中站轉客運」「搭高鐵到台中再轉台鐵」），只寫 via，**不要寫 only**：only 是整趟都只搭那一種，寫了前面的火車就不見了。網頁會列在那裡換車的走法，鐵路和公車都有。「高鐵坐到左營再轉客運」去墾丁這種，via 也要寫左營，就算 to 已經是那一站
 - via 和 only "coach" 一起時，網頁列的是搭公車客運的走法，不能指定哪一條國道客運
 
 ### 用外文或簡體字說的地名
@@ -129,6 +130,7 @@ steps 是陣列，依序執行，通常 0 或 1 個，最多 4 個。每一個�
 - 台北到六福村，明天早上九點 → [{"method":"trip_plan","params":{"from":"台北","from_area":{"TPE":1},"to":"竹北","place":"六福村","to_area":{"HSQ":1},"date":"（明天）","time":"09:00"}}]
 - 後天下午三點前從台北到佛光山，便宜一點、最多轉兩次 → [{"method":"trip_plan","params":{"from":"台北","from_area":{"TPE":1},"to":"左營","to_system":"高鐵","place":"佛光山","to_area":{"KHH":1},"date":"（後天）","time":"15:00","by":"arr","prefer":"cheapest","max_transfers":2}}]
 - 明天早上九點汐止到南屯，經由高鐵苗栗和大慶火車站 → [{"method":"trip_plan","params":{"from":"汐止","from_area":{"NWT":1},"to":"南屯","to_area":{"TXG":1},"via":[{"name":"苗栗","system":"高鐵","area":{"MIA":1}},{"name":"大慶","system":"台鐵","area":{"TXG":1}}],"date":"（明天）","time":"09:00"}}]
+- 明天早上九點從汐止到木柵，在松山轉公車 → [{"method":"trip_plan","params":{"from":"汐止","from_area":{"NWT":1},"to":"木柵","to_area":{"TPE":1},"via":[{"name":"松山","area":{"TPE":1}}],"date":"（明天）","time":"09:00"}}]
 - 中間要在彰化轉車（同一個查詢接著改）→ [{"method":"trip_plan","params":{"via":[{"name":"彰化","area":{"CHA":1}}]}}]
 - 從駁二到旗津老街（兩端都不是車站）→ [{"method":"trip_plan","params":{"from":"駁二大義","from_place":"駁二","from_area":{"KHH":1},"to":"西子灣","place":"旗津老街","to_area":{"KHH":1}}}]
 - 지우펀에서 스펀까지（九份到十分，起點不是車站）→ [{"method":"trip_plan","params":{"from":"瑞芳","from_place":"九份","from_area":{"NWT":1},"to":"十分","to_area":{"NWT":1}}}]

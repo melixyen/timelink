@@ -7,6 +7,7 @@
  *   連接＝搭車  路線代碼，可再接車種等級  TRA-WL、TRA-WL.local、TRA-WL.express
  *              鐵路（臺鐵、高鐵）用業者代碼＝系統直達段，不分路線查站到站直達  TRA、TRA.local、THSR.express
  *   連接＝步行  walk 或 walk-<分鐘>        walk-6＝兩站間步行 6 分；只寫 walk 用轉乘群組的分鐘
+ *              兩邊寫同一站（TRA-3360.walk.TRA-3360）＝在那裡下車換別班車，只有經由站（via.php）會用到
  *   連接＝公車  CITY-<RouteUID>（市區公車）、INTERCITY-<RouteUID>（公路客運）：這條路線的任何一條子路線
  *              後面再接 sub-<SubRouteUID>-<去回程>[-<變體>]＝指定子路線，和 TRA.local 是同一種寫法（路線.等級 → 路線.子路線）
  *              公車的站牌寫 STOP-<StopUID>；起訖還可以是站位 BUS-<縣市>-<StationID>、座標 GEO-<緯度>-<經度>（乘以十萬的整數）

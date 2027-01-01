@@ -17,6 +17,7 @@
  * 不放進 npm test。結束碼：有題目不符合時 1
  */
 import { readFileSync, writeFileSync } from 'node:fs'
+import { cardText } from '@/ai/cards'
 import { createAiClient } from '@/ai/client'
 import { fetchToken } from '@/ai/direct'
 import { normalizeSteps } from '@/ai/steps'
@@ -144,6 +145,9 @@ function stateOf(ctx, env) {
   return ctx.results ? { ...s, results: ctx.results } : s
 }
 
+/** 題目 → 服務的回答 */
+const answered = new Map()
+
 const here = (at) => `我現在的座標位置是 ${at.map((x) => x.toFixed(4)).join(', ')}`
 let retried = 0
 async function ask(item, tries = 0) {
@@ -170,6 +174,7 @@ async function ask(item, tries = 0) {
     return ask(item, tries + 1)
   }
   if (!body.success) return { ms, bad: [`沒有回應：${body.errorCode} ${body.errorMsg || ''}`], body }
+  answered.set(item, body)
   const steps = normalizeSteps(body.data)
   const effects = []
   let error = null
@@ -179,6 +184,7 @@ async function ask(item, tries = 0) {
   let found = null
   let note = null
   let options = []
+  let asked = null
   for (const s of steps) {
     const p = await planStep(s, env)
     effects.push(...p.effects)
@@ -187,6 +193,7 @@ async function ask(item, tries = 0) {
     if (p.ask?.key === 'locate') need = p.ask.step
     if (p.cards) cards = p.cards
     if (p.found) found = p.found.res.data
+    if (p.asked) asked = p.asked
     if (p.note) note = p.note
     if (p.options) options = p.options
   }
@@ -196,7 +203,9 @@ async function ask(item, tries = 0) {
     // 帶著剛才真的對話接著說：用戶按了按鈕（把座標代送出去），或自己再打一句
     const { at, q } = item.then
     const history = [...(ctx.history || []), { role: 'user', text: item.q }, { role: 'assistant', text: body.reply_chat || '' }]
-    out.next = await ask({ id: `${item.id}.2`, q: q || here(at), ctx: { ...item.ctx, history, auto: !!at }, expect: item.then.expect })
+    // 剛列過小卡的，和網頁一樣附上那次的條件，接著改的就是它
+    const listed = asked && cards.length ? { planned: asked, plans: cards.map((c, i) => `${i + 1}. ${cardText(c)}`) } : {}
+    out.next = await ask({ id: `${item.id}.2`, q: q || here(at), ctx: { ...item.ctx, ...listed, history, auto: !!at }, expect: item.then.expect })
     out.bad.push(...out.next.bad.map((b) => `第二句：${b}`))
   }
   return out
@@ -237,6 +246,12 @@ function check(x, r) {
     const at = r.found?.[k === 'from' ? 'From' : 'To']?.Position
     const meters = at ? Math.round(distance({ lat, lon }, { lat: at.Lat, lon: at.Lon })) : null
     if (meters === null || meters > 3000) bad.push(`${k} 找到的地方相差 ${meters} 公尺`)
+  }
+  // 說了要在哪裡轉車：小卡裡要有真的在每個經由站都下車換車的，不能全是坐過去；bus＝換的是公車
+  if (x.change) {
+    const real = r.cards.filter((c) => c.Vias?.length && !c.Vias.some((v) => v.Through))
+    if (!real.length) bad.push('沒有真的在經由站換車的方案')
+    else if (x.change === 'bus' && !real.some((c) => c.Legs.some((l) => l.Mode === 'bus' && l.DepartureMinute >= c.Vias.at(-1).ArrivalMinute))) bad.push('沒有在經由站轉公車的方案')
   }
   if (x.reply && !x.reply.test(reply)) bad.push(`回話不符 ${x.reply}`)
   if (x.notReply && x.notReply.test(reply)) bad.push(`回話不該有 ${x.notReply}`)
@@ -292,7 +307,8 @@ let next = 0
 await Promise.all(Array.from({ length: Number(args.jobs) || 4 }, async () => {
   while (next < list.length) {
     const i = next++
-    out[i] = await ask(list[i]).catch((e) => ({ bad: [`例外 ${e.message}`] }))
+    // 問過就算一題：後面查方案失敗時回答也要留著，用 --answers 再判斷一次，不必重問
+    out[i] = await ask(list[i]).catch((e) => ({ bad: [`例外 ${e.message}`], body: answered.get(list[i]) }))
   }
 }))
 let fail = 0

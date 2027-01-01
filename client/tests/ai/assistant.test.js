@@ -518,6 +518,17 @@ test('方案：最多六張，照說的偏好排；鐵路、公車都有時兩�
   assert.deepEqual(await cards({ prefer: 'fastest' }, [byRail(), byRail({ TravelMinutes: 5 })]), ['1', '2'])
 })
 
+test('方案：說了要在哪裡轉車，一定有一張真的在那裡下車換車，有改搭公車的也要有一張', async () => {
+  const via = (j, Through) => ({ ...j, Vias: [{ ArrivalMinute: 0, Through }] })
+  const cards = async (journeys, p = {}) => (await ask('trip_plan', { to: '台中', ...p }, { journeys }))[0].cards.map((c) => c.open.query.card)
+  const pass = Array.from({ length: 6 }, () => via(byRail(), true))
+  assert.deepEqual(await cards([...pass, via(byRail(), false)]), ['1', '2', '3', '4', '5', '7'])
+  assert.deepEqual(await cards([...pass, via(byRail(), false), via(byBus(), false)]), ['1', '2', '3', '4', '8', '7'])
+  // 依偏好排時也一樣；本來就列得到的不動
+  assert.deepEqual((await cards([...pass, via(byRail({ Fare: { Total: 9999 } }), false)], { prefer: 'cheapest' })).at(-1), '7')
+  assert.deepEqual(await cards([via(byRail(), false), ...pass]), ['1', '2', '3', '4', '5', '6'])
+})
+
 test('方案：地標不在資料裡就用 LLM 說的車站，並說那是推測的', async () => {
   const lost = (more) => (values) => (values.to ? { journeys: [more] } : { Reason: 'placeNotFound', Missing: 'to' })
   const [r, sent] = await ask('trip_plan', { to: '台中', place: '神秘洞穴' }, lost(byRail()))

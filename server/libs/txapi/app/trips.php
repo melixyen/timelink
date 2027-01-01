@@ -1108,6 +1108,30 @@ function appTripsRank(array $list, array $q, $window, $both = true, array $more 
     }, $list);
 }
 
+/** 在同一站下車換別班的前後兩段鐵路合起來算票價（捷運、區間車沒有出站，是同一張票） */
+function appTripsChanged(array $parts)
+{
+    $out = [];
+    foreach ($parts as $i => $p) {
+        $last = count($out) - 1;
+        if (!empty($p['Change'])) {
+            continue;
+        }
+        $bus = function ($x) { return in_array('bus', array_column($x['Legs'], 'Mode'), true); };
+        if ($i > 0 && !empty($parts[$i - 1]['Change']) && $last >= 0 && !$bus($out[$last]) && !$bus($p)) {
+            $legs = array_merge($out[$last]['Legs'], $p['Legs']);
+            list($fare, $of) = appFareJourney($legs);
+            foreach ($of as $n => $k) {
+                $legs[$n]['FareSegment'] = $k;
+            }
+            $out[$last] = ['Legs' => $legs, 'Fare' => $fare] + $out[$last];
+            continue;
+        }
+        $out[] = $p;
+    }
+    return $out;
+}
+
 /**
  * 沒有參考價值的公車與接駁方案不列（鐵路的已經由 journeys 挑過）：
  * 比最快的慢太多、轉乘又沒有比較少的；查一個時刻時，到得比較晚、花的時間多四成以上，轉乘和票價也都沒有比較好的；查一個時刻時，離查詢時刻比別的方案遠太多的（例如前一晚的末班車）；有別的走法時，要自己開車接駁的。
@@ -1246,6 +1270,12 @@ function appTripsFixedParts(array $r, array $env)
     };
     $n = count($r['Legs']);
     foreach ($r['Legs'] as $i => $l) {
+        // 走到同一站：在經由站下車換別班車（via.php）
+        if (!empty($env['vias']) && $l['Type'] === 'walk' && $l['From'] === $l['To']) {
+            $flush();
+            $parts[] = ['kind' => 'change', 'minutes' => $l['Minutes'] ?? ($isRail($l['From']) ? appChangeMinutes(appModel(), $l['From']) : 1)];
+            continue;
+        }
         // 經由的車站前後都是步行、或兩站之間沒有步行轉乘資料：車站之間的步行不和火車一起驗證
         $apart = false;
         if (!empty($env['vias']) && $l['Type'] === 'walk' && $isRail($l['From']) && $isRail($l['To'])) {
@@ -1339,7 +1369,20 @@ function appTripsFixedAt(array $parts, $t, $back, array $from, array $to, array 
     $week = null;
     $known = true;
     $hasBus = false;
+    // 一班車的頭（$end 是 false）或尾是哪一班，換車時不可以又是它
+    $runOf = function ($j, $end) {
+        $rides = array_values(array_filter($j['Legs'] ?? [], function ($l) { return $l['Type'] === 'ride'; }));
+        $l = $rides ? $rides[$end ? count($rides) - 1 : 0] : null;
+        return $l === null ? null : [$l['System'] ?? null, $l['RunCode'] ?? $l['TrainNo'] ?? null];
+    };
+    $avoid = null;
     foreach ($back ? array_reverse($parts) : $parts as $p) {
+        if ($p['kind'] === 'change') {
+            $avoid = $done ? $runOf(end($done), !$back) : null;
+            $t += ($back ? -1 : 1) * $p['minutes'];
+            $done[] = ['Change' => true, 'Legs' => [], 'Fare' => null];
+            continue;
+        }
         if ($p['kind'] === 'walk') {
             $t += ($back ? -1 : 1) * $p['minutes'];
             $via = $edge[$p['leg']['To'] ?? ''] ?? null;
@@ -1363,6 +1406,9 @@ function appTripsFixedAt(array $parts, $t, $back, array $from, array $to, array 
             foreach (empty($env['vias']) ? [$span] : array_unique([$span, $full]) as $m) {
                 list($data, , $axis) = appTripsWindow($st[0], end($st), $q['week'], $back ? $t - $m : $t, $back ? $t : $t + $m, ['limit' => APP_JOURNEYS_LIMIT_MAX, 'sort' => $back ? 'late' : 'arrival'] + $q,
                                                       $env['until'], [['route' => appRouteFormat($p['route']), 'legs' => $p['route']['Legs']]]);
+                if ($avoid !== null && $avoid[1] !== null) {
+                    $data['journeys'] = array_values(array_filter($data['journeys'], function ($j) use ($runOf, $avoid, $back) { return $runOf($j, $back) !== $avoid; }));
+                }
                 if ($data['journeys']) {
                     break;
                 }
@@ -1376,8 +1422,9 @@ function appTripsFixedAt(array $parts, $t, $back, array $from, array $to, array 
             $week = $j['Week'] ?? $week;
             $t = $back ? $j['DepartureMinute'] : $j['ArrivalMinute'];
         }
+        $avoid = null;
     }
-    $done = $back ? array_reverse($done) : $done;
+    $done = appTripsChanged($back ? array_reverse($done) : $done);
     if (!array_filter($done, function ($p) { return in_array('ride', array_column($p['Legs'], 'Type'), true); })) {
         return null;
     }

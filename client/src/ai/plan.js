@@ -681,14 +681,29 @@ async function askTrip(step, env) {
   return { values, res, journeys, from, to, mine, at, note, error }
 }
 
-/** 查到的方案 → 要列的幾張：依說的偏好排；鐵路、公車都有時兩種都要看得到 */
+/** 在每個經由站都下車換車的方案（同一班車直接開過去的不算）；沒有經由站時是 false */
+const changesAt = (j) => !!j.Vias?.length && !j.Vias.some((v) => v.Through)
+
+/** 到了哪一個經由站以後，接著搭的是公車（「在松山轉公車」） */
+const busAfter = (j) => j.Vias.some((v) => j.Legs.find((l) => l.Type === 'ride' && l.DepartureMinute >= v.ArrivalMinute)?.Mode === 'bus')
+
+/** 查到的方案 → 要列的幾張：依說的偏好排；說了要在哪裡轉車時一定有一張真的在那裡換車，鐵路、公車都有時兩種都要看得到 */
 function pickCards(list, prefer) {
   const worth = WORTH[prefer]
   const sorted = worth ? [...list].sort((a, b) => worth(a.j) - worth(b.j) || a.i - b.i) : list
+  const must = [changesAt, (j) => changesAt(j) && busAfter(j), (j) => splitTrip(j).rail, (j) => !splitTrip(j).rail]
   const out = sorted.slice(0, MAX_CARDS)
-  for (const rail of [true, false]) {
-    const first = sorted.find((x) => splitTrip(x.j).rail === rail)
-    if (first && !out.includes(first)) out[MAX_CARDS - 1] = first
+  const kept = new Set(sorted.slice(0, 1))
+  for (const fits of must) {
+    const first = [...out, ...sorted].find((x) => fits(x.j))
+    if (!first) continue
+    // 換掉最後面那張不是為了別的條件留下來的
+    if (!out.includes(first)) {
+      const at = out.map((x) => kept.has(x)).lastIndexOf(false)
+      if (at < 0) continue
+      out[at] = first
+    }
+    kept.add(first)
   }
   return out
 }
