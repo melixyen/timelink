@@ -3,7 +3,7 @@ import { defineStore } from 'pinia'
 import { api } from '@/api/txapi'
 import { isChineseLocale, nameOf } from '@/utils/format'
 import { toTai } from '@/utils/tai'
-import { busStationCode } from '@/utils/tripEnd'
+import { busStationCode, tooShortForStops } from '@/utils/tripEnd'
 import { i18n } from '@/i18n'
 
 /**
@@ -219,7 +219,8 @@ export const useBusStore = defineStore('bus', () => {
     peekOdPlan: (key) => odPlan.peek(key),
     searchRoutes: (q) => routeSearch.get(q, q),
     /** first：先列哪些縣市的（代碼，逗號分隔） */
-    searchStops: (q, first = '') => stopSearch.get(`${q}|${first}`, q, first),
+    /** 字不夠的不問後端（會回 400），當成沒有 */
+    searchStops: (q, first = '') => (tooShortForStops(q) ? Promise.resolve({ Total: 0, Groups: [] }) : stopSearch.get(`${q}|${first}`, q, first)),
     peekSearch: (mode, q, first = '') => (mode === 'stop' ? stopSearch.peek(`${q}|${first}`) : routeSearch.peek(q)),
     getRoute: (uid) => routeDetail.get(uid, uid),
     peekRoute: (uid) => routeDetail.peek(uid),
@@ -233,7 +234,7 @@ export const useBusStore = defineStore('bus', () => {
     peekStation: (uid) => station.peek(uid),
     /** 同上，用範圍＋StationID 查 */
     getStationBy: (scope, id) => stationBy.get(`${scope}:${id}`, scope, id),
-    getSameName: (q, scope) => sameName.get(`${scope}|${q}`, q, scope),
+    getSameName: (q, scope) => (tooShortForStops(q) ? Promise.resolve({ Total: 0, Groups: [] }) : sameName.get(`${scope}|${q}`, q, scope)),
     getStopDetails: (uids) => stopDetail.get(uids.join(','), uids.join(',')),
     /** 附近站位（站位為單位，依距離由近到遠，最多 100 個） */
     getNearby: async (lat, lon, radius) => {

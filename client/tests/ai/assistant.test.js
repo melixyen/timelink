@@ -477,7 +477,7 @@ test('方案：說搭火車時，車站那一端先搭客運、火車之間夾�
 })
 
 test('方案：問幾點前要到時，已經開走的不列；都開走了就說沒有方案', async () => {
-  const now = new Date('2026-12-23T17:30:00+08:00')
+  const now = new Date(2026, 11, 23, 17, 30)
   const p = { from: '台北', to: '台中', date: '2026-12-24', time: '06:00', by: 'arr' }
   // 出發時刻是相對 12/24 的分鐘數：-738＝前一天 11:42（已經開走）、-300＝前一天 19:00
   const [old, next] = [byRail({ DepartureMinute: -738 }), byRail({ DepartureMinute: -300 })]
@@ -548,6 +548,9 @@ test('方案：沒有方案時說原因，名稱是找不到的那一端；查�
   assert.deepEqual(await error({ to: '台中' }, { Reason: 'noPlan' }, { position: { lat: 25.01, lon: 121.01 } }), { key: 'noPlan', name: '台中', km: 10 })
   // 附近連一站都沒有：是離得太遠
   assert.equal((await error({ to: '台中' }, { Reason: 'noPlan' }, { position: { lat: 23.2, lon: 119.4 } })).key, 'tooFar')
+  // 起訖之間沒有陸路（離島）；用戶人在離任何車站都很遠的地方時照樣說離得太遠
+  assert.equal((await error({ from: '台北', to: '台中' }, { Reason: 'noLand' })).key, 'noLand')
+  assert.equal((await error({ to: '台中' }, { Reason: 'noLand' }, { position: { lat: 35.68, lon: 139.76 } })).key, 'tooFar')
   assert.equal((await error({ to: '台中', place: '佛光山' }, { Reason: 'noPlan' })).name, '佛光山')
   assert.equal((await error({ from_place: '洞穴', to: '台中' }, { Reason: 'placeNotFound', Missing: 'from' })).name, '洞穴')
   assert.equal((await error({ from: '台北', to: '台中', only: 'hsr' }, { journeys: [byRail()] })).key, 'noPlan')

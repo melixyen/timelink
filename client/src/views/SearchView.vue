@@ -340,7 +340,11 @@ const pickerCond = computed(() => {
 /** 查詢結果的時刻所在營運日比查詢那一天差幾天（各時刻再依 *Minute 判斷是否跨到前一天、隔天） */
 const dayBase = computed(() => serviceDays(search.meta))
 const near = useNearTrips({ search, dayBase })
-const sharing = useShareTrip({ page, search, dayBase, isMobile, near })
+const sharing = useShareTrip({ page, search, dayBase, isMobile, near, onMoved: followShared })
+/** 分享的那一班在另一張卡片上：還停在原本選的那張時才換過去，用戶已經換到別張、關掉就不動 */
+function followShared(from, to) {
+  if (!gone && !leaving && !route.query.train && search.visibleJourneys[cardParam.value] === from) setDeckIndex(search.visibleJourneys.indexOf(to))
+}
 const resultRoutes = computed(() => search.routeGroups.map((g) => g.key))
 /** 列車時刻表要帶的星期：方案所屬營運日 */
 function weekOf(journey) {

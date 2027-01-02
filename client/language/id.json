@@ -146,6 +146,7 @@
   "bus.sysKeyboard": "Keyboard ponsel",
   "bus.hint.route": "Ketik nomor rute untuk mencari di seluruh Taiwan. Pakai papan tombol rute atau ketik langsung.",
   "bus.hint.stop": "Ketik nama halte untuk mencari di seluruh Taiwan, lalu ketuk halte untuk melihat rute yang lewat.",
+  "bus.hint.stopShort": "Ketik minimal {n} karakter untuk mencari halte bus.",
   "bus.noResult": "Tidak ada hasil untuk “{q}”",
   "bus.tooMany": "Terlalu banyak hasil: menampilkan {limit} dari {n}. Ketik beberapa huruf lagi",
   "bus.count": "{n} hasil",
@@ -733,6 +734,7 @@
   "ai.plan.next": "Pilihan berikutnya",
   "ai.fail.tooFar": "Tidak ada pilihan. Anda masih jauh dari semua stasiun (lebih dari {km} km), jadi rute tidak bisa ditentukan.",
   "ai.fail.noPlan": "Ada stasiun di dekat Anda, tetapi tidak ada cara menuju {name}.",
+  "ai.fail.noLand": "Kedua tempat ini tidak terhubung lewat darat (misalnya pulau terluar atau luar negeri). Perlu kapal atau pesawat, dan saya tidak bisa mencari jadwalnya.",
   "ai.fail.nearDest": "Anda sudah berada di dekat {name}, tidak perlu naik kendaraan.",
   "ai.plan.from": "Naik di {name}",
   "ai.plan.away": "sekitar {dist}",
@@ -823,7 +825,9 @@
   "trip.none.placeNotFound": "“{name}” tidak ditemukan. Coba nama lain, atau pilih stasiun atau halte dari daftar.",
   "trip.none.nearDest": "Asal dan tujuan berdekatan, tidak perlu naik kendaraan.",
   "trip.none.noPlan": "Tidak ada pilihan. Coba waktu lain atau kurangi syarat.",
+  "trip.none.noLand": "Tempat-tempat ini tidak terhubung lewat darat (misalnya pulau terluar atau luar negeri). Perlu kapal atau pesawat, yang tidak bisa dicari di sini.",
   "trip.none.coach": "Tidak ada bus jalan tol yang tersambung pada jam ini. Coba jam lain atau kembali ke “Semua cara”.",
   "trip.far": "Sekitar {dist}, tidak ada bus lanjutan, pergi sendiri (sekitar {n} menit)",
+  "trip.farTime": "Tidak ada bus lanjutan. Pergi sendiri (sekitar {n} menit)",
   "trip.stops": "Halte"
 }

@@ -14,7 +14,7 @@ import { usePublicLineStore } from '@/stores/publicLine'
 import { usePublicStationStore } from '@/stores/publicStation'
 import { useSearch } from '@/composables/useSearchPage'
 import { useTransportStore } from '@/stores/transports'
-import { distanceText } from '@/ai/cards'
+import { farText } from '@/ai/cards'
 import { busName } from '@/stores/bus'
 import { odLegRoute, odServiceText } from '@/utils/busOd'
 import { busLegColor, isBusLeg } from '@/utils/busLeg'
@@ -117,7 +117,7 @@ function barWidth(x) {
 }
 
 function xferTitle(x) {
-  if (x.far) return t('trip.far', { dist: distanceText(x.meters), n: x.walk })
+  if (x.far) return farText(x.meters, x.walk)
   return x.edge ? t('v3.xfer.walkOnly', { n: x.minutes }) : t('v3.xfer.title', { n: x.minutes })
 }
 

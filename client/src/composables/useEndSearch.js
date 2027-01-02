@@ -7,7 +7,7 @@ import { systemPrefix } from '@/ai/resolve'
 import { sortStopGroups, useBusStore } from '@/stores/bus'
 import { usePublicStationStore } from '@/stores/publicStation'
 import { mergeStops } from '@/utils/busOd'
-import { searchable } from '@/utils/tripEnd'
+import { searchable, tooShortForStops } from '@/utils/tripEnd'
 
 /** uses()：{ rail, bus } 要找哪幾種；max：車站最多幾筆 */
 export function useEndSearch(uses, max = 6) {
@@ -20,6 +20,8 @@ export function useEndSearch(uses, max = 6) {
   const tooMany = ref(null)
   /** 現在的候選是找哪個字；空字串＝字還不夠，不列清單 */
   const asked = ref('')
+  /** 打的字還不夠找站牌（車站照找）：清單上寫一句提示 */
+  const few = ref(false)
   let timer = null
   let seq = 0
 
@@ -34,6 +36,7 @@ export function useEndSearch(uses, max = 6) {
     seq += 1
     searching.value = false
     asked.value = ''
+    few.value = false
   }
   function clear() {
     stop()
@@ -43,20 +46,27 @@ export function useEndSearch(uses, max = 6) {
   }
   function search(text) {
     const q = searchable(text)
-    if (!q) return clear()
+    const use = uses()
+    const short = use.bus && tooShortForStops(text)
+    // 只找站牌、字又不夠：沒有要查的，只寫提示
+    if (!q || (short && !use.rail)) {
+      clear()
+      few.value = short && !use.rail
+      return
+    }
     if (q === asked.value) return
     stop()
     asked.value = q
-    const use = uses()
+    few.value = short
     const near = use.rail ? local(q) : []
     rail.value = near
-    if (!use.bus) stops.value = []
+    if (!use.bus || short) stops.value = []
     const my = seq
     searching.value = true
     timer = setTimeout(async () => {
       const [far, hit] = await Promise.all([
         use.rail && near.length < max ? stations.searchRemote(q, max) : [],
-        use.bus ? bus.searchStops(q.replace(/\s+/g, '').replace(/臺/g, '台').toLowerCase()).catch(() => null) : null,
+        use.bus && !short ? bus.searchStops(q.replace(/\s+/g, '').replace(/臺/g, '台').toLowerCase()).catch(() => null) : null,
         use.rail && stations.ensureLoaded().catch(() => {}),
       ])
       if (my !== seq) return
@@ -69,5 +79,5 @@ export function useEndSearch(uses, max = 6) {
     }, 250)
   }
   onBeforeUnmount(stop)
-  return { rail, stops, tooMany, searching, asked, search, clear, stop }
+  return { rail, stops, tooMany, searching, asked, few, search, clear, stop }
 }

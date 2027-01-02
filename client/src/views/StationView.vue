@@ -28,6 +28,7 @@ import { useTransportStore } from '@/stores/transports'
 import { apiErrorText } from '@/utils/apiError'
 import { nameOf, textOn } from '@/utils/format'
 import { useLayout } from '@/utils/media'
+import { taipeiNow } from '@/utils/serviceDay'
 import { api } from '@/api/txapi'
 import { TRAIN_SYSTEMS, buildTraNet, groupStationDepartures, systemOfUid, traMainLine } from '@/utils/stationTimetable'
 
@@ -58,7 +59,7 @@ const trainParam = computed(() => String(route.query.t || ''))
 
 /** 現在的營運日（凌晨 04:00 以前算前一天）與營運日分鐘數 */
 function serviceNow() {
-  const d = new Date()
+  const d = taipeiNow()
   let min = d.getHours() * 60 + d.getMinutes()
   let week = d.getDay()
   if (min < 240) {

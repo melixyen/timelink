@@ -396,5 +396,19 @@ $no = array_key_first(array_filter(appTripNetUnknown(appBusNet(), (int) $date->f
 $ask = function ($whole) use ($no, $date) { return appTripNetBusAt(appTripNetClock([], appBusNet(), $date, 0, null, $whole), $no, 0, 1500, true); };
 ok('沒有班次資料的公車：一般查詢當成隨時有車，查首末班時不算', $no !== null && $ask(false) === [1500 - (int) APP_PLAN_BUS_WAIT, false, true] && $ask(true) === null, [$no, $ask(false), $ask(true)]);
 
+/* 最多轉乘：同一條台鐵線中途要多換一次車、接駁公車另外算的，也不能超過 */
+foreach ([['TRTC-BR06', 'TRA-2170', 'arr', 450, 2, 3], ['GEO-2357933-12030583', 'TRA-4330', 'dep', 338, 6, 3], ['TYMC-A17', 'TRA-5240', 'dep', 477, 1, 2]] as list($a, $b, $by, $t, $week, $max)) {
+    $d = appTripsCompute(['from' => appTripsEndCode($a), 'to' => appTripsEndCode($b), 'rail' => true, 'bus' => true, 'week' => $week, 'date' => null, 'by' => $by, 'search' => $t, 'start' => null, 'end' => null,
+                          'sort' => $by === 'arr' ? 'late' : 'arrival', 'extra' => 0, 'limit' => 10, 'max_transfers' => $max, 'r' => null, 'routes' => [], 'day' => null], appPlanEnv())[0];
+    $over = array_column(array_filter($d['journeys'], function ($j) use ($max) { return $j['TransferCount'] > $max; }), 'route');
+    ok("最多轉乘 {$max} 次：{$a} → {$b} 每個方案都沒有超過", !$over, $over);
+}
+
+/* 站牌搜尋：兩個英文字母符合的還有好幾萬支，記憶體 128 MB 也要查得完 */
+$code = '$_SERVER["REQUEST_URI"] = "/"; chdir($argv[1]); foreach (["config.php", "http.php", "sqlite.php", "tdx.php", "proxy.php", "ratelimit.php", "railcache.php", "txapi/txapi.php"] as $l) { require $argv[1] . "/libs/" . $l; }'
+      . ' $r = appBusStopSearch("ng", [], 100); echo json_encode([$r["Total"] > 10000, count($r["Groups"])]);';
+$got = shell_exec(escapeshellarg(PHP_BINARY) . ' -d memory_limit=128M -r ' . escapeshellarg($code) . ' -- ' . escapeshellarg($root) . ' 2>/dev/null');
+ok('站牌搜尋：兩個字母、128 MB', $got === '[true,100]', $got);
+
 echo ($count - $fail) . " 項通過、{$fail} 項失敗\n";
 exit($fail ? 1 : 0);

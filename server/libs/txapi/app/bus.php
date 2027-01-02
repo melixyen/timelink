@@ -653,7 +653,7 @@ function actionPublicBusStop()
     appBusGate();
     appDispatch('public_bus_stop', [
         'search' => ['appPublicBusStopSearch', '站名搜尋：以站位（同範圍、同 StationID）為單位，附旗下各 StopUID；全形與半形、台與臺視為相同',
-                     ['q' => '關鍵字（必填）', 'scope' => '範圍代碼，可多個',
+                     ['q' => '關鍵字（必填，至少 ' . max(1, (int) APP_BUS_STOP_QUERY_MIN) . ' 個字）', 'scope' => '範圍代碼，可多個',
                       'limit' => '站位數 1～' . APP_BUS_SEARCH_LIMIT_MAX . '（預設 ' . APP_BUS_SEARCH_LIMIT_DEFAULT . '）'],
                      txapiUrl('public_bus_stop', 'search', ['q' => '市政府', 'scope' => 'TPE'])],
         'detail' => ['appPublicBusStopDetail', '站牌與經過的路線：子路線、方向、站序、往哪裡（該子路線的最後一站）',
@@ -679,6 +679,11 @@ function actionPublicBusStop()
 function appPublicBusStopSearch()
 {
     $q = appBusQueryParam();
+    // 一個字符合的站牌太多，找不到要的那一站（Melix 2027-01-02）；路線名不限（1、藍1）
+    $min = max(1, (int) APP_BUS_STOP_QUERY_MIN);
+    if (mb_strlen($q) < $min) {
+        appFail(40020, ['param' => 'q', 'detail' => "站名至少要 {$min} 個字（空白不算）"], ['min' => $min]);
+    }
     $scopes = appBusScopeParam();
     $limit = appBusLimitParam();
     $first = appBusScopeParam(false, 'first');
@@ -688,67 +693,64 @@ function appPublicBusStopSearch()
 /** 站名搜尋：$q 是 appBusNorm 正規化後的關鍵字，$scopes 空陣列＝全部，$first：所在地在這些縣市的依序排最前面（不排除其他的）。回 ['Total', 'Groups'] */
 function appBusStopSearch($q, array $scopes, $limit, array $first = [])
 {
-    $near = function (array $g) use ($first) {
-        $i = array_search($g['stops'][0]['city'] ?? $g['scope'], $first, true);
-        return $i === false ? count($first) : $i;
-    };
     // name_key 已依 busNameNorm 正規化（q 也是），LIKE 的 % _ \ 要跳脫
     $args = ['%' . addcslashes($q, '%_\\') . '%'];
-    $sql = "SELECT * FROM stop WHERE name_key LIKE ? ESCAPE '\\'";
+    $sql = "SELECT stop_uid, scope, station_id, name_zh, name_en, city FROM stop WHERE name_key LIKE ? ESCAPE '\\'";
     if ($scopes) {
         $sql .= ' AND scope IN (' . implode(',', array_fill(0, count($scopes), '?')) . ')';
         $args = array_merge($args, $scopes);
     }
-    $rank = [];
-    $rows = [];
-    foreach (appBusDb()->all($sql, $args) as $s) {
+    // 先依站位（範圍＋StationID，鍵同 appBusStationsOf）分組再取 limit；站位的相符程度取旗下站牌最好的，縣市看代碼最前面的站牌。
+    // 關鍵字很短時（兩個英文字母）符合的有好幾萬支：一支一支讀，每個站位只記排序要用的這幾項
+    $found = [];
+    appBusDb()->each($sql, $args, function ($s) use ($q, &$found) {
         $r = appBusMatchRank($s['name_zh'], $q);
         $en = appBusMatchRank($s['name_en'], $q);
         $r = $r === null ? $en : ($en === null ? $r : min($r, $en));
         if ($r === null) {
-            continue;
+            return;
         }
-        $rank[$s['stop_uid']] = $r;
-        $rows[] = $s;
-    }
-    // 先依站位（範圍＋StationID）分組再取 limit；站位的相符程度取旗下站牌最好的
+        $key = appBusStationsOf([$s])[0]['key'];
+        $g = $found[$key] ?? null;
+        $head = $g === null || strcmp($s['stop_uid'], $g[1]) < 0;
+        $found[$key] = [$g === null ? $r : min($r, $g[0]), $head ? $s['stop_uid'] : $g[1], $head ? $s['city'] ?? $s['scope'] : $g[2], $s['scope']];
+    });
+    $total = count($found);
     // 站位的 StopUIDs、名稱、座標用旗下全部站牌（不只名稱符合的那幾個）
     // 加速：排序先看縣市、相符程度、範圍順序，這幾項不用補站牌就知道。依這幾項分桶、桶依序排，
     // 只把排得進前 limit 名的桶補成旗下全部站牌、算名稱再排（桶內順序要看補完的名稱與站牌數），結果和全部補完再排相同
     $buckets = [];
-    $total = 0;
-    foreach (appBusStationsOf($rows) as $g) {
-        $g['rank'] = min(array_map(function ($s) use ($rank) {
-            return $rank[$s['stop_uid']];
-        }, $g['stops']));
-        $g['near'] = $near($g);
-        $buckets[$g['near'] . '|' . $g['rank'] . '|' . appBusScopeOrder($g['scope'])][] = $g;
-        $total++;
+    foreach ($found as $key => list($rank, $uid, $city, $scope)) {
+        $near = array_search($city, $first, true);
+        $buckets[($near === false ? count($first) : $near) . '|' . $rank . '|' . appBusScopeOrder($scope)][$key] = $uid;
     }
+    unset($found);
     uksort($buckets, function ($a, $b) {
         return array_map('intval', explode('|', $a)) <=> array_map('intval', explode('|', $b));
     });
+    $order = function ($a, $b) {
+        $na = $a['basic']['StationName']['Zh_tw'];
+        $nb = $b['basic']['StationName']['Zh_tw'];
+        return mb_strlen($na) <=> mb_strlen($nb) ?: strcmp($na, $nb) ?: $b['size'] <=> $a['size'] ?: strcmp($a['key'], $b['key']);
+    };
     $groups = [];
-    foreach ($buckets as $list) {
+    foreach ($buckets as $k => $list) {
         if (count($groups) >= $limit) {
             break;
         }
-        array_push($groups, ...$list);
+        // 同一桶可能有上萬個站位：分批補站牌，每一批只留排得進名額的
+        $best = [];
+        foreach (array_chunk($list, 500, true) as $chunk) {
+            foreach (appBusExpandStations(appBusStationsOf(appBusDb()->allIn('SELECT * FROM stop WHERE stop_uid IN ({in})', array_values($chunk)))) as $g) {
+                $best[] = ['key' => $g['key'], 'size' => count($g['stops']), 'rank' => (int) explode('|', $k)[1], 'basic' => appBusStationBasic($g)];
+            }
+            usort($best, $order);
+            $best = array_slice($best, 0, $limit - count($groups));
+        }
+        array_push($groups, ...$best);
     }
-    $groups = appBusExpandStations($groups);
-    foreach ($groups as &$g) {
-        $g['basic'] = appBusStationBasic($g);
-    }
-    unset($g);
-    usort($groups, function ($a, $b) {
-        $na = $a['basic']['StationName']['Zh_tw'];
-        $nb = $b['basic']['StationName']['Zh_tw'];
-        return $a['near'] <=> $b['near'] ?: $a['rank'] <=> $b['rank'] ?: appBusScopeOrder($a['scope']) <=> appBusScopeOrder($b['scope'])
-            ?: mb_strlen($na) <=> mb_strlen($nb) ?: strcmp($na, $nb)
-            ?: count($b['stops']) <=> count($a['stops']) ?: strcmp($a['key'], $b['key']);
-    });
     $out = [];
-    foreach (array_slice($groups, 0, $limit) as $g) {
+    foreach ($groups as $g) {
         $out[] = $g['basic'] + ['Match' => ['exact', 'prefix', 'contains'][$g['rank']]];
     }
     return ['Total' => $total, 'Groups' => $out];

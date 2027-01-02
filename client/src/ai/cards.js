@@ -16,6 +16,8 @@ import { formatFare, formatMinute2HM } from '@/utils/format'
 export function distanceText(m) {
   return m < 1000 ? t('ai.plan.m', { n: Math.max(10, Math.round(m / 10) * 10) }) : t('ai.plan.km', { n: (m / 1000).toFixed(1) })
 }
+/** 要自行前往的那一段（Far）：「約 3.2 公里，沒有接得上的公車…」；不知道距離時只寫分鐘 */
+export const farText = (meters, minutes) => (meters ? t('trip.far', { dist: distanceText(meters), n: minutes }) : t('trip.farTime', { n: minutes }))
 const duration = (min) => formatMinute2HM(min, { minute: t('time.minuteShort'), hour: t('time.hourShort') })
 
 /** 搭法：直達寫車次或路線；轉一次寫在哪裡轉；轉兩次以上寫要轉幾次 */

@@ -27,6 +27,7 @@ import { distance, findStation, nameOf, positionInText, sameName, systemCodes } 
 import { buildState } from '@/ai/state'
 import { OD_RADIUS_DEFAULT } from '@/utils/busOd'
 import { nextSlot } from '@/utils/nextSlot'
+import { taipeiNow } from '@/utils/serviceDay'
 import { isRailEnd } from '@/utils/tripEnd'
 import { viasOf } from '@/utils/via'
 import { QUESTIONS } from './questions.mjs'
@@ -104,7 +105,7 @@ function tripParams(v, scope) {
 
 /** 題目的畫面 → 操作計畫要的資料，和 stores/assistant.js 的 env 同一形狀。trips：方案查詢打了幾次；一句話一次，地標查不到或接不上公車時才多查一次 */
 function envOf(ctx = {}, trips = { n: 0 }) {
-  const now = new Date()
+  const now = taipeiNow()
   const slot = nextSlot(now)
   const home = ctx.page === 'home'
   const form = { mode: 'traveler', from: 'TRA-1000', to: 'TRA-0960', week: slot.week, time: slot.time, start: '07:00', end: '09:00', by: 'dep', sort: 'arrival', extra: 0 }

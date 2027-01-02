@@ -20,6 +20,7 @@ import { useSearchStore } from '@/stores/search'
 import { hasTransport } from '@/stores/transports'
 import { endName, setHere, useTripSearchStore } from '@/stores/tripSearch'
 import { VIAS, viasOf } from '@/utils/via'
+import { taipeiNow } from '@/utils/serviceDay'
 import { useUserPreference } from '@/stores/userPreference'
 
 /**
@@ -208,7 +209,7 @@ export const useAssistantStore = defineStore('assistant', () => {
       journeys: now.visibleJourneys,
       stationZh,
       bus: b,
-      now: new Date(),
+      now: taipeiNow(),
       position: lastPosition(),
       plans: recentPlans(),
       auto,
@@ -229,7 +230,7 @@ export const useAssistantStore = defineStore('assistant', () => {
   }
 
   const env = (text, now, at = onScreen(), form = formOf(at)) => ({
-    now: new Date(),
+    now: taipeiNow(),
     text,
     form,
     home: at === trip,

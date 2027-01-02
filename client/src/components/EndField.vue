@@ -23,7 +23,7 @@ import { pointName } from '@/stores/tripSearch'
 import { nameOf, textOn } from '@/utils/format'
 import { busKind, byOperator, MARK_WORDS, markColor, otherName, phrase, railFull, railKind, railTag, signCode, tagColor, tagSize } from '@/utils/stationMark'
 import { useStopRoutes, stopKey } from '@/composables/useStopRoutes'
-import { placeCode, tripCodes } from '@/utils/tripEnd'
+import { placeCode, STOP_QUERY_MIN, tripCodes } from '@/utils/tripEnd'
 
 const props = defineProps({
   label: { type: String, required: true },
@@ -332,7 +332,7 @@ defineExpose({ focus: () => input.value?.focus() })
       <div v-else :id="`${listId}-strip`" ref="bar" class="endf__strip" :class="{ 'is-text': !locked }" @click="locked || input?.focus()">{{ strip || '\u00a0' }}</div>
     </div>
     <div v-if="typable" class="endf__drop">
-      <ul v-show="open && found.asked.value" :id="`${listId}-list`" class="endf__list" role="listbox" :aria-label="label" @mousedown.prevent>
+      <ul v-show="open && (found.asked.value || found.few.value)" :id="`${listId}-list`" class="endf__list" role="listbox" :aria-label="label" @mousedown.prevent>
         <li v-for="(o, i) in options" :id="`${listId}-${i}`" :key="o.key" role="option" :aria-selected="i === at ? 'true' : 'false'" :class="{ 'is-on': i === at }" :title="o.sub" @click="tap(o)">
           <span class="endf__nm"><b>{{ o.name }}</b><small v-if="o.alt">{{ o.alt }}</small></span>
           <span class="endf__rt">
@@ -341,6 +341,7 @@ defineExpose({ focus: () => input.value?.focus() })
           </span>
         </li>
         <li v-if="found.searching.value" class="endf__more" role="presentation">{{ t('common.loading') }}</li>
+        <li v-else-if="found.few.value" class="endf__more" role="presentation">{{ t('bus.hint.stopShort', { n: STOP_QUERY_MIN }) }}</li>
         <li v-else-if="!options.length" class="endf__more" role="presentation">{{ t(busOnly ? 'trip.lock.noneBus' : uses.bus ? 'trip.lock.none' : 'station.notFound') }}</li>
       </ul>
     </div>

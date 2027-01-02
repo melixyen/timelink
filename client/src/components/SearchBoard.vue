@@ -7,7 +7,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import FlipTime from '@/components/FlipTime.vue'
 import { nextSlot } from '@/utils/nextSlot'
-import { leaveDay, serviceNow, ymdOf } from '@/utils/serviceDay'
+import { leaveDay, serviceNow, taipeiNow, ymdOf } from '@/utils/serviceDay'
 import { useTransportStore } from '@/stores/transports'
 
 const props = defineProps({
@@ -24,8 +24,8 @@ const by = computed(() => (form.day ? '' : form.by))
 
 /** 旅客模式：從今天起的七天（半夜列首末班時從前一天起；週X＋月/日；今天的月/日和「今天」輪流轉），選中的是星期和 form.week 一樣的那天 */
 const days = computed(() => {
-  const today = new Date().getDay()
-  const now = form.day ? serviceNow() : new Date()
+  const today = taipeiNow().getDay()
+  const now = form.day ? serviceNow() : taipeiNow()
   return Array.from({ length: 7 }, (_, i) => {
     const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i)
     const week = d.getDay()

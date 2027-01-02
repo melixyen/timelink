@@ -511,9 +511,7 @@ function appTripsViaKinds(array $j)
  */
 function appTripsViaBest(array $list, array $q, $back)
 {
-    if ($q['max_transfers'] !== null) {
-        $list = array_values(array_filter($list, function ($j) use ($q) { return $j['TransferCount'] <= $q['max_transfers']; }));
-    }
+    $list = appJourneysWithin($list, $q['max_transfers']);
     if (!$list) {
         return [];
     }

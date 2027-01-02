@@ -146,6 +146,7 @@
   "bus.sysKeyboard": "手机键盘",
   "bus.hint.route": "输入线路编号，全台一起找。可以用线路键盘，也可以直接打字。",
   "bus.hint.stop": "输入站名，全台一起找，点站牌看经过的线路。",
+  "bus.hint.stopShort": "公交站牌至少要输入 {n} 个字才会找。",
   "bus.noResult": "找不到“{q}”",
   "bus.tooMany": "结果太多：共 {n} 笔，只列出前 {limit} 笔，请多输入几个字",
   "bus.count": "共 {n} 笔",
@@ -733,6 +734,7 @@
   "ai.plan.next": "下一个方案",
   "ai.fail.tooFar": "目前没有找到方案：你离任何车站都还很远（超过 {km} 公里），无法判断。",
   "ai.fail.noPlan": "附近有站，但没有找到可以到“{name}”的方案。",
+  "ai.fail.noLand": "那里和出发地之间没有陆路相连（例如离岛、国外），要乘船或飞机，我查不到船班和航班。",
   "ai.fail.nearDest": "你已经在“{name}”附近了，不需要搭车。",
   "ai.plan.from": "从 {name} 上车",
   "ai.plan.away": "离你约 {dist}",
@@ -823,7 +825,9 @@
   "trip.none.placeNotFound": "找不到“{name}”，请换个写法，或从列表选一个车站或站牌。",
   "trip.none.nearDest": "起点和终点很近，不需要搭车。",
   "trip.none.noPlan": "这个条件找不到方案，可以换个时间或放宽条件。",
+  "trip.none.noLand": "这几个地方之间没有陆路相连（例如离岛、国外），要乘船或飞机，这里查不到。",
   "trip.none.coach": "这个时刻没有接得上的国道客运。可以换个时间，或切回“全部走法”。",
   "trip.far": "约 {dist}，没有接得上的公交，要自行前往（约 {n} 分）",
+  "trip.farTime": "没有接得上的公交，要自行前往（约 {n} 分）",
   "trip.stops": "站牌"
 }

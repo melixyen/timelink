@@ -103,6 +103,34 @@ same('有一段沒有票價就沒有合計', [$j2['Fare']['Total'], $j2['Fare'][
 $j3 = appTripsJoin([['Legs' => [$bus('9', 'p', 'q', 640, 660), $bus('8', 'r', 's', 670, 680)], 'Fare' => null]], ['code' => 'STOP-p', 'name' => null], ['code' => 'STOP-s', 'name' => null], 'bus');
 same('換到對面的站牌補 walk', $j3['route'], 'STOP-p.CITY-9.STOP-q.walk.STOP-r.CITY-8.STOP-s');
 
+/* 站內轉乘的步行沒有距離：和要自行前往的那一段合併時留下那一段的距離，其他的步行照舊（不知道就是 null） */
+$far = ['Far' => true] + $walk(57, 12980);
+$join = function (array ...$walks) use ($rail, $fare, $from, $to) {
+    $l = appTripsJoin([['Legs' => [$rail, $walks[0]], 'Fare' => $fare(20)], ['Legs' => [$walks[1]], 'Fare' => null]], $from, $to, 'mixed')['Legs'][1];
+    return [$l['Minutes'], $l['Meters'], $l['Far'] ?? false];
+};
+same('自行前往：接在站內轉乘後面，距離還在', $join($walk(4, null), $far), [61, 12980, true]);
+same('自行前往：兩段都有距離就相加', $join($walk(4, 300), $far), [61, 13280, true]);
+same('自行前往：那一段自己沒有距離時不拿另一段的充數', $join($walk(4, 300), ['Meters' => null] + $far), [61, null, true]);
+same('一般的步行：有一段不知道就是不知道', $join($walk(4, null), $walk(3, 200)), [7, null, false]);
+
+/* 有沒有陸路相連：車站放在台北、左營、枋野附近，離車站多遠看 APP_TRIPS_LAND_KM */
+$st = array_map(function ($p) { return ['rank' => 0, 'pos' => $p]; }, [[25.048, 121.517], [22.687, 120.308], [22.273, 120.715], null]);
+$at = function ($lat, $lon) { return ['station' => null, 'pos' => [$lat, $lon]]; };
+$land = function (array ...$points) use ($st) { return appTripsByLand($points, $st); };
+$tp = ['station' => ['uid' => 'TRA-1000'], 'pos' => [25.048, 121.517]];
+list($kenting, $magong, $kinmen, $kinmen2, $beigan, $tokyo, $liuqiu, $liuqiu2, $lanyu) = [$at(21.905, 120.851), $at(23.565, 119.566), $at(24.43, 118.32), $at(24.46, 118.43), $at(26.22, 119.99), $at(35.68, 139.76), $at(22.34, 120.37), $at(22.33, 120.36), $at(22.05, 121.53)];
+same('陸路：本島再遠的地方都算（墾丁離車站 44 公里）', [$land($tp, $kenting), $land($kenting, $tp)], [true, true]);
+same('陸路：離島、國外和本島之間沒有', [$land($tp, $magong), $land($magong, $tp), $land($tp, $beigan), $land($tokyo, $tp), $land($tp, $liuqiu), $land($lanyu, $kenting)], [false, false, false, false, false, false]);
+same('陸路：不同的離島之間沒有，同一個島上有', [$land($kinmen, $magong), $land($liuqiu, $lanyu), $land($kinmen, $kinmen2), $land($liuqiu, $liuqiu2)], [false, false, true, true]);
+same('陸路：經由站也算', [$land($tp, $kinmen, $kenting), $land($tp, $kenting, $tp)], [false, true]);
+same('陸路：沒有車站資料時不擋', appTripsByLand([$tp, $magong], []), true);
+
+/* 最多轉乘：排完班次再擋一次 */
+$n = function ($max) { return array_column(appJourneysWithin([['TransferCount' => 4], ['TransferCount' => 3], ['TransferCount' => 0]], $max), 'TransferCount'); };
+same('最多轉乘：超過的不列，沒給就不擋', [$n(3), $n(0), $n(null)], [[3, 0], [0], [4, 3, 0]]);
+same('各類別最快的：沒有方案留下來時不讀空值', appJourneyCategoryPicks([], [], [], null, INF, function () { return 0; }), []);
+
 /* 標籤與挑選 */
 $k = function ($route, $dep, $arr, $x = 0, $fare = null, array $o = []) {
     $o += ['Kind' => 'bus'];

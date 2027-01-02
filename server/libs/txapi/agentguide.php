@@ -30,6 +30,7 @@ function docsAgentGuide()
     $depMax = (int) APP_DEPARTURES_COUNT_MAX;
     $tripsMax = (int) QUERY_TRIPS_IP_TIMES > 0 ? (int) QUERY_TRIPS_IP_SECONDS . ' 秒 ' . (int) QUERY_TRIPS_IP_TIMES . ' 次' : '不限';
     $busWait = (int) APP_PLAN_BUS_WAIT;
+    $stopQueryMin = max(1, (int) APP_BUS_STOP_QUERY_MIN);
     $busScopeList = implode('、', array_map(function ($c, $x) { return $c . ' ' . $x['name']; }, array_keys(busScopes()), busScopes()));
     $busClosed = transportOpen('bus') ? '' : "**公車、客運目前沒有開放**：`public_bus_*` 與只要公車的查詢會回 503（50321），`trips`、`plan` 只找得到鐵路。以下是開放後的用法。\n\n";
     $tomorrow = (new DateTime('tomorrow', new DateTimeZone('Asia/Taipei')))->format('Y-m-d');   // 範例用：台灣時間的明天
@@ -218,7 +219,7 @@ GET {$b}/app_train/stops?train=TRA-109&date={$tomorrow}     （train 用上一�
 | 「台北到高雄，先經過苗栗高鐵站和大慶」（一定要經過的地方，最多三個） | 加 `via1=THSR-1035&via2=TRA-3320`，照順序；不是車站時用 `via1_text`、`via1_scope`。到各站的時刻看每個方案的 `Vias`（`Through` 是坐在車上經過）。不能指定停留多久：要在那裡玩的，一段一段查。不能和 `trunk=coach` 一起用 |
 | 「307 開到哪裡、停哪些站」 | `public_bus_route/search?q=307&scope=TPE` → `public_bus_route/detail?route=<RouteUID>` |
 | 「307 幾點有車」 | `public_bus_route/timetable?route=<RouteUID>&direction=0&date=…`（加 `stop=<StopUID>` 有那一站的時刻） |
-| 「這個站牌有哪些公車」「附近有什麼站牌」 | `public_bus_stop/search?q=<站牌名>&scope=…` → `public_bus_stop/station?station=<StationID>&scope=<Scope>`；座標用 `public_bus_stop/nearest?lat=…&lon=…` |
+| 「這個站牌有哪些公車」「附近有什麼站牌」 | `public_bus_stop/search?q=<站牌名，至少 {$stopQueryMin} 個字>&scope=…` → `public_bus_stop/station?station=<StationID>&scope=<Scope>`；座標用 `public_bus_stop/nearest?lat=…&lon=…` |
 | 「搭這條公車多少錢」 | `public_bus_fare/pair?subroute=<SubRouteUID>&direction=0&from=<StopUID>&to=<StopUID>`（代碼從 `detail` 拿） |
 | 「這兩個站牌之間有哪些公車」（不看時刻） | `public_bus_od/plan?from_stop=<StopUID>&to_stop=<StopUID>` |
 
@@ -242,7 +243,7 @@ GET {$b}/app_train/stops?train=TRA-109&date={$tomorrow}     （train 用上一�
 - `Trunk.Mode` 是 `coach` 的方案，長途那一段是國道客運；`data.Trunks` 是這一趟可以選的國道客運（`RouteUID`、`RouteName`、上下車站、`EstMinutes` 整趟大約幾分鐘，不含等車）。
   沒給 `trunk` 時也會多列一種有好處的客運（比較便宜、比較早到，或那時候沒有火車）；`trunk=none` 不列當長途那一段的，完全不搭國道客運用 `extra=4`
 - 步行段的 `Far` 是 true：太遠走不到、又沒有公車接，分鐘數是開車的估計，請使用者搭計程車
-- 0 筆時看 `Reason`：`placeNotFound` 找不到地點（`Missing` 是哪一端，或 `via1`…）、`nearDest` 起訖太近、`noPlan` 到不了。`Incomplete` 不是空的，代表有資料沒查成，不要說「沒有車」
+- 0 筆時看 `Reason`：`placeNotFound` 找不到地點（`Missing` 是哪一端，或 `via1`…）、`nearDest` 起訖太近、`noLand` 中間隔著海（離島、國外），只能搭船或飛機，本站查不到、`noPlan` 到不了。`Incomplete` 不是空的，代表有資料沒查成，不要說「沒有車」
 
 **首班、末班**（有一端不是車站，或要搭公車、客運時）
 

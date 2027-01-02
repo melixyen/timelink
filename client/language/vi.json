@@ -146,6 +146,7 @@
   "bus.sysKeyboard": "Bàn phím điện thoại",
   "bus.hint.route": "Nhập số tuyến để tìm khắp Đài Loan. Dùng bàn phím tuyến hoặc gõ trực tiếp.",
   "bus.hint.stop": "Nhập tên trạm để tìm khắp Đài Loan, rồi chạm vào trạm để xem các tuyến đi qua.",
+  "bus.hint.stopShort": "Nhập ít nhất {n} ký tự để tìm trạm xe buýt.",
   "bus.noResult": "Không tìm thấy “{q}”",
   "bus.tooMany": "Quá nhiều kết quả: chỉ hiện {limit}/{n}. Hãy gõ thêm vài ký tự",
   "bus.count": "{n} kết quả",
@@ -733,6 +734,7 @@
   "ai.plan.next": "Phương án sau",
   "ai.fail.tooFar": "Không tìm thấy phương án. Bạn còn rất xa mọi nhà ga (hơn {km} km) nên không thể xác định.",
   "ai.fail.noPlan": "Có ga gần bạn, nhưng không tìm thấy cách đến {name}.",
+  "ai.fail.noLand": "Hai nơi này không nối với nhau bằng đường bộ (ví dụ đảo xa hoặc nước ngoài). Cần đi tàu thủy hoặc máy bay, tôi không tra được các chuyến đó.",
   "ai.fail.nearDest": "Bạn đã ở gần {name}, không cần đi xe.",
   "ai.plan.from": "Lên tại {name}",
   "ai.plan.away": "cách khoảng {dist}",
@@ -823,7 +825,9 @@
   "trip.none.placeNotFound": "Không tìm thấy “{name}”. Hãy thử tên khác hoặc chọn ga, trạm trong danh sách.",
   "trip.none.nearDest": "Hai điểm rất gần nhau, không cần đi xe.",
   "trip.none.noPlan": "Không tìm được phương án. Hãy đổi giờ hoặc bớt điều kiện.",
+  "trip.none.noLand": "Các nơi này không nối với nhau bằng đường bộ (ví dụ đảo xa hoặc nước ngoài). Cần đi tàu thủy hoặc máy bay, trang này không tra được.",
   "trip.none.coach": "Giờ này không có xe khách cao tốc nối chuyến được. Hãy đổi giờ hoặc quay lại “Mọi cách đi”.",
   "trip.far": "Khoảng {dist}, không có xe buýt nối, cần tự di chuyển (khoảng {n} phút)",
+  "trip.farTime": "Không có xe buýt nối chuyến, hãy tự đi (khoảng {n} phút)",
   "trip.stops": "Trạm"
 }

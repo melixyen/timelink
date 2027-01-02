@@ -5,7 +5,7 @@ import { createSaved } from '@/composables/useSavedRoutes'
 import { BUS_COLOR, busLegColor, busLineColor, isBusLeg } from '@/utils/busLeg'
 import { mergeStops, odCodes, parseOdEnd, stopSpec } from '@/utils/busOd'
 import { busLine, parseRouteCode } from '@/utils/routeCode'
-import { busStationCode, geoCode, isRailEnd, parseEnd, parseTrunk, parseUse, placeCode, searchable, stationsNear, tripCodes, trunkAfter, useText } from '@/utils/tripEnd'
+import { busStationCode, geoCode, isRailEnd, parseEnd, parseTrunk, parseUse, placeCode, searchable, stationsNear, tooShortForStops, tripCodes, trunkAfter, useText } from '@/utils/tripEnd'
 
 test('起訖代碼：和後端 trips.php 的 appTripsEndCode 同樣的規則', () => {
   assert.deepEqual(parseEnd('TRA-1000'), { kind: 'rail', uid: 'TRA-1000' })
@@ -109,4 +109,10 @@ test('從清單選站牌：併成一筆的站位全部寫進代碼，和公車�
   assert.equal(placeCode(parseEnd('BUS-TPE-1-NWT-3')), 'BUS-TPE-1')
   // 沒有站位代碼的用站牌代碼
   assert.equal(tripCodes.stop({ Scope: 'TTT', StationID: '0', StopUIDs: ['TTT77'] }), 'STOP-TTT77')
+})
+
+test('公車站牌至少兩個字才找：空白、打到一半的注音不算', () => {
+  assert.deepEqual(['板', 'a', '1', ' 板 ', '板ㄑㄧㄠ', '𠮷'].map(tooShortForStops), [true, true, true, true, true, true])
+  assert.deepEqual(['板橋', 'st', '1號', '板 橋', '台北車站'].map(tooShortForStops), [false, false, false, false, false])
+  assert.deepEqual(['', ' ', 'ㄅㄢ', undefined].map(tooShortForStops), [false, false, false, false], '沒有打字不算太短')
 })

@@ -270,6 +270,12 @@
             "default": 20,
             "desc": "沒給 limit 時回幾筆：public_bus_route/search 是路線數，public_bus_stop/search、public_bus_stop/nearby 是站位數"
         },
+        "APP_BUS_STOP_QUERY_MIN": {
+            "group": "查詢限制",
+            "level": "public",
+            "default": 2,
+            "desc": "public_bus_stop/search 的關鍵字至少幾個字（去掉空白後），不到就回 400；路線名搜尋不限。網頁在送出前也擋（client/src/utils/tripEnd.js 的 STOP_QUERY_MIN），調大時兩邊一起改"
+        },
         "APP_BUS_SEARCH_LIMIT_MAX": {
             "group": "查詢限制",
             "level": "public",
@@ -809,6 +815,12 @@
             "level": "public",
             "default": 12,
             "desc": "app_trip/trips：最近的車站走不到時，幾公里內、有直達公車的車站也考慮（火車班次多的先）"
+        },
+        "APP_TRIPS_LAND_KM": {
+            "group": "方案查詢",
+            "level": "public",
+            "default": 60,
+            "desc": "app_trip/trips：離最近的車站超過幾公里就當成不在本島（澎湖、金門、馬祖、蘭嶼、國外），和本島之間回 noLand，不列自行前往的方案。本島最遠的站牌約 45 公里（梨山），澎湖最近約 82 公里"
         },
         "APP_MAX_TRANSFERS_MAX": {
             "group": "查詢限制",

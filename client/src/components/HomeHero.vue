@@ -14,6 +14,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { config, menuConfig } from '@/config'
 import { useIsMobile } from '@/utils/media'
+import { taipeiNow } from '@/utils/serviceDay'
 import { usePublicInfoStore } from '@/stores/publicInfo'
 import { usePublicLineStore } from '@/stores/publicLine'
 
@@ -23,11 +24,11 @@ const isMobile = useIsMobile()
 const publicInfo = usePublicInfoStore()
 const lineStore = usePublicLineStore()
 
-// 現在時刻（每 15 秒更新一次，換分鐘時不會慢超過 15 秒）
-const now = ref(new Date())
+// 台灣現在時刻（每 15 秒更新一次，換分鐘時不會慢超過 15 秒）
+const now = ref(taipeiNow())
 let timer = null
 onMounted(() => {
-  timer = setInterval(() => (now.value = new Date()), 15000)
+  timer = setInterval(() => (now.value = taipeiNow()), 15000)
 })
 onBeforeUnmount(() => clearInterval(timer))
 

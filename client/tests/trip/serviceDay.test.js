@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { leaveDay, nearDate, parseDay, queryDateOf, serviceNow, shiftFromDay } from '@/utils/serviceDay'
+import { nextSlot } from '@/utils/nextSlot'
+import { leaveDay, nearDate, parseDay, queryDateOf, serviceNow, shiftFromDay, taipeiNow, ymdOf } from '@/utils/serviceDay'
 
 // 2026-12-24 星期四
 const at = (h) => new Date(2026, 11, 24, h, 0)
@@ -40,4 +41,18 @@ test('結果裡另一個營運日是哪一天：前後三天內的那個星期�
   assert.equal(nearDate('2027-01-01', 4), '2026-12-31')
   assert.equal(nearDate('2027-01-01', '6'), '2027-01-02')
   assert.equal(nearDate('2027-01-01', 1), '2027-01-04')
+})
+
+test('裝置在哪個時區，「今天」「現在」都是台灣的', (t) => {
+  const old = process.env.TZ
+  t.after(() => (old === undefined ? delete process.env.TZ : (process.env.TZ = old)))
+  // 台灣 1/2（六）23:10、1/4（一）02:30
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2027-01-02T23:10:00+08:00') })
+  for (const tz of ['Asia/Taipei', 'Asia/Tokyo', 'America/Los_Angeles', 'UTC']) {
+    process.env.TZ = tz
+    t.mock.timers.setTime(Date.parse('2027-01-02T23:10:00+08:00'))
+    assert.deepEqual([nextSlot(), ymdOf(taipeiNow()), queryDateOf({ week: 0, day: '' })], [{ time: '23:10', week: 6 }, '2027-01-02', '2027-01-03'], tz)
+    t.mock.timers.setTime(Date.parse('2027-01-04T02:30:00+08:00'))
+    assert.deepEqual([serviceNow().getDay(), queryDateOf({ week: 0, day: 'last' })], [0, '2027-01-03'], tz)
+  }
 })

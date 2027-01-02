@@ -270,6 +270,12 @@ async function main() {
   const bad = await fetch(base + '/txapi/public_bus_stop/search?q=%FF%FE', { headers: pat ? { Authorization: 'Bearer ' + pat } : {} });
   [st, code] = [bad.status, (await bad.json().catch(() => ({}))).errorCode];   // URLSearchParams 編不出不合法的 UTF-8，直接寫網址
   ok(st === 400, `搜尋字串不是合法 UTF-8：HTTP ${st}（${code}）`);
+  for (const q of ['站', 'a', ' 1 ', '山 ']) {
+    [st, code] = await apiFail('public_bus_stop/search', { q });
+    ok(st === 400 && code === 40020, `站牌搜尋只有一個字「${q}」：HTTP ${st}（${code}）`);
+  }
+  for (const q of ['車站', 'st', '1 號']) ok((await ss(q)).Total > 0, `站牌搜尋兩個字「${q}」找得到`);
+  ok((await api('public_bus_route/search', { q: '1', limit: 5 })).Total > 0, '路線搜尋一個字照樣找（1）');
   const times = d307.SubRoutes.flatMap((s) => [[s.FirstBusTime, s.FirstBusMinute], [s.LastBusTime, s.LastBusMinute]]).filter((x) => x[0] !== null);
   ok(times.length > 0 && times.every(([t, m]) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t) && Number.isInteger(m) && t === `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`),
     `首末班時刻 00–23 時、分鐘數一致（${times.length} 筆，例 ${times[0] ? times[0].join(' / ') : '—'}）`);

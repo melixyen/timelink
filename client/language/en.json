@@ -146,6 +146,7 @@
   "bus.sysKeyboard": "Phone keyboard",
   "bus.hint.route": "Type a route number to search all of Taiwan. Use the route keypad or type directly.",
   "bus.hint.stop": "Type a stop name to search all of Taiwan, then tap a stop to see its routes.",
+  "bus.hint.stopShort": "Type at least {n} characters to search bus stops.",
   "bus.noResult": "No results for “{q}”",
   "bus.tooMany": "Too many results: showing the first {limit} of {n}. Type a few more characters.",
   "bus.count": "{n} results",
@@ -733,6 +734,7 @@
   "ai.plan.next": "Next option",
   "ai.fail.tooFar": "No options found. You are still far from any station (more than {km} km), so I can't work out a route.",
   "ai.fail.noPlan": "There are stations nearby, but I found no way to reach {name}.",
+  "ai.fail.noLand": "There is no land route between the two places (an outlying island or abroad, for example). You need a boat or a flight, and I can't look those up.",
   "ai.fail.nearDest": "You are already near {name}, so there's no need to ride.",
   "ai.plan.from": "Board at {name}",
   "ai.plan.away": "about {dist} away",
@@ -823,7 +825,9 @@
   "trip.none.placeNotFound": "“{name}” was not found. Try another name, or pick a station or stop from the list.",
   "trip.none.nearDest": "The two places are close together. No ride is needed.",
   "trip.none.noPlan": "No option was found. Try another time or fewer conditions.",
+  "trip.none.noLand": "These places are not connected by land (an outlying island or abroad, for example). You need a boat or a flight, which this site doesn't cover.",
   "trip.none.coach": "No highway bus connects at this time. Try another time or go back to “All options”.",
   "trip.far": "About {dist} with no connecting bus. Get there on your own (about {n} min)",
+  "trip.farTime": "No connecting bus. Get there on your own (about {n} min)",
   "trip.stops": "Stops"
 }

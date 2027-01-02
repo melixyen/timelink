@@ -27,6 +27,7 @@ import BusOdResults from '@/components/bus/BusOdResults.vue'
 import { useBusOd } from '@/composables/useBusOd'
 import { stopKey, useStopRoutes } from '@/composables/useStopRoutes'
 import { useLayout } from '@/utils/media'
+import { STOP_QUERY_MIN, tooShortForStops } from '@/utils/tripEnd'
 import '@/assets/bus.css'
 
 const props = defineProps({ active: { type: Boolean, default: true } })
@@ -85,7 +86,8 @@ let timer = null
 let seq = 0
 async function run(q, m) {
   const my = ++seq
-  if (!q) {
+  // 站牌的字不夠就不找，畫面上寫提示
+  if (!q || (m === 'stop' && tooShortForStops(q))) {
     items.value = []
     total.value = 0
     error.value = ''
@@ -245,6 +247,7 @@ function onNearbyStop(uid) {
 }
 const inputMode = computed(() => (mode.value === 'route' && !sysKb.value ? 'none' : 'search'))
 const tooMany = computed(() => total.value > LIMIT)
+const fewForStops = computed(() => mode.value === 'stop' && tooShortForStops(text.value))
 
 function routeSub(r) {
   const a = busName(r.DepartureStopName)
@@ -320,7 +323,7 @@ function routeSub(r) {
         <button type="button" class="bus-retry" @click="run(searched, mode)">{{ t('bus.retry') }}</button>
       </p>
       <template v-else-if="!searched">
-        <p class="bus-msg">{{ t(`bus.hint.${mode}`) }}</p>
+        <p class="bus-msg">{{ fewForStops ? t('bus.hint.stopShort', { n: STOP_QUERY_MIN }) : t(`bus.hint.${mode}`) }}</p>
         <BusSavedList :kind="mode" />
       </template>
       <p v-else-if="!items.length" class="bus-msg">{{ t('bus.noResult', { q: searched }) }}</p>

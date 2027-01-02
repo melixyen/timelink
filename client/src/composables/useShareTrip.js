@@ -1,21 +1,23 @@
 /**
  * 分享一個方案（結果頁的卡片，旅程與軌道運輸共用）：組出看得懂的文字與連結，以及打開連結時找回那個方案。
  *   share(journey)  手機支援系統分享時直接打開；不支援、在電腦、或連結裡有座標要先提醒時，開 ShareSheet（sheet 是它的內容）
- *   take()          網址帶 j 時從查到的方案找出來，回傳第幾個（沒有是 -1）；notes、lost 是要寫給打開的人看的話
+ *   take()          網址帶 j 時從查到的方案找出來，回傳第幾個（沒有是 -1）；notes、lost 是要寫給打開的人看的話。
+ *                   分享的那一班後來在另一張卡片找到時（前後班次），叫 onMoved(原本那張, 找到的那張)
  */
 import { computed, reactive, shallowRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { distanceText } from '@/ai/cards'
+import { farText } from '@/ai/cards'
 import { useJourneyView } from '@/composables/useJourneyView'
 import { usePublicInfoStore } from '@/stores/publicInfo'
 import { isBusLeg } from '@/utils/busLeg'
 import { dayOffset } from '@/utils/format'
 import { dateOfWeek, serviceNow } from '@/utils/serviceDay'
-import { addDays, findShared, isoDate, parseDate, shareKey } from '@/utils/shareTrip'
+import { nearRoute } from '@/utils/nearTrip'
+import { addDays, findShared, isoDate, parseDate, shareKey, shareSeeds } from '@/utils/shareTrip'
 
 const isPoint = (end) => String(end?.StationUID || '').startsWith('GEO-')
 
-export function useShareTrip({ page, search, dayBase, isMobile, near }) {
+export function useShareTrip({ page, search, dayBase, isMobile, near, onMoved }) {
   const route = useRoute()
   const router = useRouter()
   const v = useJourneyView()
@@ -51,7 +53,7 @@ export function useShareTrip({ page, search, dayBase, isMobile, near }) {
     const days = Math.floor(journey.ArrivalMinute / 1440) - Math.floor(journey.DepartureMinute / 1440)
     const arr = `${about(rides.at(-1))}${journey.ArrivalTime}${days > 0 ? ` ${t('journey.dayNext', { n: days })}` : ''}`
     const sum = [`${about(rides[0])}${journey.DepartureTime} → ${arr}`, v.formatDuration(journey.TravelMinutes), v.fareTotal(journey)].filter(Boolean).join('・')
-    return [`${from} → ${to}　${date}`, v.viaText(journey), sum, ...legs.flatMap((l) => (l.Type === 'ride' ? rideText(l) : l.Far ? t('trip.far', { dist: distanceText(l.Meters), n: l.Minutes }) : []))].filter(Boolean).join('\n')
+    return [`${from} → ${to}　${date}`, v.viaText(journey), sum, ...legs.flatMap((l) => (l.Type === 'ride' ? rideText(l) : l.Far ? farText(l.Meters, l.Minutes) : []))].filter(Boolean).join('\n')
   }
 
   /** 連結：查詢條件照網址上的（表單可能改了還沒查），語言讓打開的人用自己的 */
@@ -84,14 +86,22 @@ export function useShareTrip({ page, search, dayBase, isMobile, near }) {
   const got = shallowRef(null)
   function take() {
     const hit = search.failure ? null : findShared(search.visibleJourneys, route.query.j)
-    got.value = hit && { ...hit, journey: search.visibleJourneys[hit.index] || null, on: search.isTraveler ? parseDate(route.query.on) : null }
-    // 分享的是換過的前後班次，或這次排在別班後面：同一種搭法再找一次那一班
-    if (hit && !hit.exact && hit.index >= 0) seek(got.value, String(route.query.j))
+    const list = search.visibleJourneys
+    got.value = hit && { ...hit, journey: list[hit.index] || null, on: search.isTraveler ? parseDate(route.query.on) : null }
+    // 分享的是換過的前後班次，或這次排在別班後面：同一種走法的卡片（對號車、區間車各一張）再找一次那一班
+    if (hit && !hit.exact && hit.index >= 0) seek(got.value, String(route.query.j), shareSeeds(list, route.query.j, nearRoute).map((i) => list[i]))
     return hit ? hit.index : -1
   }
-  async function seek(now, key) {
-    const ok = await near.seek(now.journey, key)
-    if (got.value === now) got.value = { ...now, exact: ok, sought: true }
+  async function seek(now, key, seeds) {
+    for (const journey of seeds) {
+      const ok = await near.seek(journey, key)
+      if (got.value !== now) return
+      if (!ok) continue
+      got.value = { ...now, journey, exact: true, sought: true }
+      if (journey !== now.journey) onMoved(now.journey, journey)
+      return
+    }
+    got.value = { ...now, sought: true }
   }
   const found = computed(() => !!got.value?.journey)
   const clear = () => (got.value = null)

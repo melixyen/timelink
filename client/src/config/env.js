@@ -3,6 +3,8 @@
  * 所有部署環境會不同的項目都放在這裡，缺值時使用預設值。
  */
 
+import { taipeiNow } from '@/utils/serviceDay'
+
 const env = import.meta.env
 
 const str = (key, fallback = '') => {
@@ -18,9 +20,9 @@ const num = (key, fallback) => {
 /** 星期幾：auto＝今天，或 0（星期日）～6（星期六） */
 function parseWeek(value) {
   const v = String(value ?? 'auto').trim().toLowerCase()
-  if (v === 'auto' || v === '') return new Date().getDay()
+  if (v === 'auto' || v === '') return taipeiNow().getDay()
   const n = Number(v)
-  return Number.isInteger(n) && n >= 0 && n <= 6 ? n : new Date().getDay()
+  return Number.isInteger(n) && n >= 0 && n <= 6 ? n : taipeiNow().getDay()
 }
 
 /**

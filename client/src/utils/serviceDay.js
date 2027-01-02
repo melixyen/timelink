@@ -6,11 +6,20 @@ export const SERVICE_DAY_HOUR = 4
 /** 首班、末班；寫錯的當成沒有 */
 export const parseDay = (text) => (['first', 'last'].includes(String(text || '')) ? String(text) : '')
 
+/**
+ * 台灣現在的日期與時刻：getDay、getHours 這些讀出來就是台灣的，不管裝置在哪個時區（班次都是台灣時間）。
+ * 只拿來讀日期、時刻；要算過了多久用 Date.now()
+ */
+export function taipeiNow(now = new Date()) {
+  const d = new Date(now.getTime() + 8 * 3600000)
+  return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds(), d.getUTCMilliseconds())
+}
+
 /** 往前推 4 小時：半夜的「今天」是前一天 */
-export const serviceNow = (now = new Date()) => new Date(now.getTime() - SERVICE_DAY_HOUR * 3600000)
+export const serviceNow = (now = taipeiNow()) => new Date(now.getTime() - SERVICE_DAY_HOUR * 3600000)
 
 /** 從今天起七天內，星期是 week 的那一天（今天就是今天） */
-export function dateOfWeek(week, now = new Date()) {
+export function dateOfWeek(week, now = taipeiNow()) {
   const diff = (((Number(week) - now.getDay()) % 7) + 7) % 7
   return { date: new Date(now.getFullYear(), now.getMonth(), now.getDate() + diff), diff }
 }
@@ -23,14 +32,14 @@ export function nearDate(date, week) {
   return ymdOf(new Date(d.getFullYear(), d.getMonth(), d.getDate() + diff))
 }
 /** 旅客模式的表單查的是哪一天（YYYY-MM-DD）：首班、末班說的是營運日 */
-export const queryDateOf = ({ week, day }, now = new Date()) => ymdOf(dateOfWeek(week, day ? serviceNow(now) : now).date)
+export const queryDateOf = ({ week, day }, now = taipeiNow()) => ymdOf(dateOfWeek(week, day ? serviceNow(now) : now).date)
 
 /** 改用時刻查之後是星期幾：半夜還在看前一天的首末班時，時刻說的是今天 */
-export function weekOffDay(week, now = new Date()) {
+export function weekOffDay(week, now = taipeiNow()) {
   return now.getHours() < SERVICE_DAY_HOUR && Number(week) === serviceNow(now).getDay() ? now.getDay() : Number(week)
 }
 /** 表單不再列首班、末班（用戶選了時刻、出發或到達、現在、研究模式） */
-export function leaveDay(form, now = new Date()) {
+export function leaveDay(form, now = taipeiNow()) {
   if (!form.day) return
   form.week = weekOffDay(form.week, now)
   form.day = ''

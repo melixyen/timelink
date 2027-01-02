@@ -146,6 +146,7 @@
   "bus.sysKeyboard": "Teclado del móvil",
   "bus.hint.route": "Escribe un número de línea para buscar en todo Taiwán. Usa el teclado de líneas o escribe directamente.",
   "bus.hint.stop": "Escribe el nombre de una parada para buscar en todo Taiwán y tócala para ver sus líneas.",
+  "bus.hint.stopShort": "Escribe al menos {n} caracteres para buscar paradas de autobús.",
   "bus.noResult": "Sin resultados para «{q}»",
   "bus.tooMany": "Demasiados resultados: se muestran {limit} de {n}. Escribe algunos caracteres más",
   "bus.count": "{n} resultados",
@@ -733,6 +734,7 @@
   "ai.plan.next": "Opción siguiente",
   "ai.fail.tooFar": "No encontré opciones. Estás lejos de cualquier estación (más de {km} km), así que no puedo calcular una ruta.",
   "ai.fail.noPlan": "Hay estaciones cerca, pero no encontré cómo llegar a {name}.",
+  "ai.fail.noLand": "No hay ruta por tierra entre los dos lugares (por ejemplo, una isla o el extranjero). Hace falta barco o avión, y no puedo consultarlos.",
   "ai.fail.nearDest": "Ya estás cerca de {name}, no hace falta viajar.",
   "ai.plan.from": "Sube en {name}",
   "ai.plan.away": "a unos {dist}",
@@ -823,7 +825,9 @@
   "trip.none.placeNotFound": "No se encontró “{name}”. Prueba otro nombre o elige una estación o parada de la lista.",
   "trip.none.nearDest": "El origen y el destino están cerca. No hace falta transporte.",
   "trip.none.noPlan": "No se encontraron opciones. Prueba otra hora o menos condiciones.",
+  "trip.none.noLand": "Estos lugares no están unidos por tierra (por ejemplo, una isla o el extranjero). Hace falta barco o avión, que aquí no se pueden consultar.",
   "trip.none.coach": "A esta hora no hay ningún autobús de autopista que enlace. Prueba otra hora o vuelve a «Todas las opciones».",
   "trip.far": "Unos {dist} sin autobús de enlace; ve por tu cuenta (unos {n} min)",
+  "trip.farTime": "Sin autobús de enlace. Ve por tu cuenta (unos {n} min)",
   "trip.stops": "Paradas"
 }

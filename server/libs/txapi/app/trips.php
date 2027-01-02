@@ -20,6 +20,7 @@
  *   不搭國道客運   extra 含 4（Melix 2026-12-30）：不找國道客運幹線，其他找法也不用標成國道客運的路線（BusRouteType 13）。市區公車、一般公路客運照列，走高速公路的也是
  *   只選鐵路       兩端都是車站是 journeys；其他是 appTripsMixed：找附近的車站，前後接步行（plan.php 的流程）
  *   經由站         via1～via3（寫法同 from、to）：起點 → 經由 → 終點每一段各自用上面的規則找，接成整趟再對時刻（via.php）
+ * 沒有陸路相連的（離島和本島、國外，appTripsByLand）不找，Reason 是 noLand
  * 首班、末班（first=1、last=1，appTripsDay）：同一套找法，比的是時刻，各種走法各列一班
  * 公車的時刻都是照班表或班距推估的（busruns.php）。方案的 Kind：rail 只有鐵路、mixed 鐵路接公車或步行、bus 只有公車
  * 所有時刻都換算成「查詢那一天 0 時起的分鐘」，meta 的 service_week 因此等於 week
@@ -298,6 +299,40 @@ function appTripsEnd(array $p, array $q, array $env)
 // ================================================================
 // 流程
 
+/** 沒有站牌、離本島又近，用距離分不出來的離島：[最南, 最西, 最北, 最東]。只有座標（目前位置、地圖）會落在這裡 */
+const APP_TRIPS_ISLANDS = ['小琉球' => [22.31, 120.34, 22.37, 120.40], '綠島' => [22.62, 121.45, 22.69, 121.53]];
+
+/**
+ * 依序的幾個地方（appTripsViaPoints）之間都有陸路嗎。離最近的車站超過 APP_TRIPS_LAND_KM 公里的（澎湖、金門、馬祖、蘭嶼、國外）和 APP_TRIPS_ISLANDS，
+ * 只能和同一個島上的互相搭車；不然「走不到、也沒有公車」的那一段（Far）會跨過海
+ */
+function appTripsByLand(array $points, array $stations)
+{
+    $stations = array_filter($stations, function ($s) { return $s['pos'] !== null; });
+    if (!$stations) {
+        return true;
+    }
+    $max = max(1, (int) APP_TRIPS_LAND_KM) * 1000;
+    // 本島是 ''，認得的離島是島名，其他離車站很遠的是 null（再看兩個地方隔多遠）
+    $of = array_map(function ($p) use ($stations, $max) {
+        if ($p['station'] || $p['pos'] === null) {
+            return '';
+        }
+        foreach (APP_TRIPS_ISLANDS as $name => list($s, $w, $n, $e)) {
+            if ($p['pos'][0] >= $s && $p['pos'][0] <= $n && $p['pos'][1] >= $w && $p['pos'][1] <= $e) {
+                return $name;
+            }
+        }
+        return appPlanNearest($stations, $p['pos'])['meters'] > $max ? null : '';
+    }, $points);
+    for ($i = 1; $i < count($points); $i++) {
+        if ($of[$i - 1] !== $of[$i] || ($of[$i] === null && appPlanDistance($points[$i - 1]['pos'], $points[$i]['pos']) > $max)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /** 查詢 → [data, meta]（格式見檔頭） */
 function appTripsCompute(array $q, array $env)
 {
@@ -341,6 +376,9 @@ function appTripsCompute(array $q, array $env)
     $same = appPlanDistance($from['pos'], $to['pos']) <= APP_PLAN_SAME_PLACE;
     if (count($points) < 3 && ($from['code'] === $to['code'] || ($same && !($from['station'] && $to['station'] && $q['rail'])))) {
         return [['Reason' => 'nearDest'] + $out, $meta];
+    }
+    if (!appTripsByLand($points, $env['stations'])) {
+        return [['Reason' => 'noLand'] + $out, $meta];
     }
     // 時刻條件（plan.php 的格式）：分鐘從查詢那一天 0 時起算；end＝時段的另一頭
     $at = ['week' => $q['week'], 'minute' => $window ? ($back ? $q['end'] : $q['start']) : $q['search'], 'by' => $q['by'], 'timed' => true]
@@ -425,6 +463,7 @@ function appTripsFind(array $from, array $to, array $at, array $q, array $env, $
             $list = $both ? array_merge(appTripsBus($from, $to, $at, $q, $env), appTripsSweep($from, $to, $at, $q, $env)) : [];
             // 只搭鐵路，或一起找也到不了（最近的車站、站牌都走不到，要搭計程車）。查首末班時鐵路、公車都選的，沒有國道客運的話由 appTripsDay 最後才找
             $wait = $both && isset($at['day']);
+            $list = appJourneysWithin($list, $q['max_transfers']);
             $list = $list || $wait ? $list : appTripsMixed($from, $to, $at, $q, $env);
         }
         $coach = appCoachTrips($from, $to, $at, $q, $env, $list);
@@ -438,6 +477,8 @@ function appTripsFind(array $from, array $to, array $at, array $q, array $env, $
                 $env['dayStop'][] = 'mixed';
             }
         }
+        // 排班次時同一條線中途多換一次、接駁公車另外算的，會比找路時多：列出來之前再擋一次
+        $list = appJourneysWithin($list, $q['max_transfers']);
     }
     return [$list, $coach, $meta];
 }
@@ -1000,8 +1041,12 @@ function appTripsJoin(array $parts, array $from, array $to, $kind, array $more =
             $last = count($legs) - 1;
             // 前一段走到的是經由站（Via，appTripsFixedAt）時不合併
             if ($l['Type'] === 'walk' && $last >= 0 && $legs[$last]['Type'] === 'walk' && empty($legs[$last]['Via'])) {
+                // 站內轉乘的步行只有分鐘、沒有距離：和要自行前往的那一段（Far）合併時，留下那一段的距離
+                $w = [$legs[$last], $l];
+                $far = array_values(array_filter($w, function ($x) { return !empty($x['Far']); }));
+                $meters = isset($l['Meters'], $legs[$last]['Meters']) ? $legs[$last]['Meters'] + $l['Meters'] : ($far[0]['Meters'] ?? null);
                 $legs[$last] = array_merge($legs[$last], ['To' => $l['To'], 'Minutes' => $legs[$last]['Minutes'] + $l['Minutes'], 'Videos' => array_merge($legs[$last]['Videos'] ?? [], $l['Videos'] ?? [])],
-                                           isset($l['Meters'], $legs[$last]['Meters']) ? ['Meters' => $legs[$last]['Meters'] + $l['Meters']] : ['Meters' => null], !empty($l['Far']) ? ['Far' => true] : []);
+                                           ['Meters' => $meters], $far ? ['Far' => true] : []);
                 $at[$i] = $last;
                 continue;
             }

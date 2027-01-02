@@ -25,16 +25,24 @@ export function findShared(list, text) {
   if (!want) return null
   const same = list.findIndex((j) => shareKey(j) === text)
   if (same >= 0) return { index: same, exact: true, time: want.time }
-  let index = -1
-  let best = Infinity
-  list.forEach((j, i) => {
-    if (hashOf(j) !== want.hash) return
-    const dep = parseShareKey(shareKey(j))?.dep ?? 0
-    const gap = Math.abs(dep - want.dep)
-    const d = Math.min(gap, 1440 - gap)
-    if (d < best) [best, index] = [d, i]
-  })
-  return { index, exact: false, time: want.time }
+  return { index: sameWay(list, want)[0] ?? -1, exact: false, time: want.time }
+}
+/** 同一種走法的是第幾個（可能好幾個），出發最接近的先；want：parseShareKey */
+function sameWay(list, want) {
+  const gap = (j) => {
+    const d = Math.abs((parseShareKey(shareKey(j))?.dep ?? 0) - want.dep)
+    return Math.min(d, 1440 - d)
+  }
+  return list.map((j, i) => i).filter((i) => hashOf(list[i]) === want.hash).sort((a, b) => gap(list[a]) - gap(list[b]) || a - b)
+}
+/**
+ * 分享的那一班要從哪幾個方案往前後找（第幾個，先找接近的）：走法相同、車種不同的各一個。
+ * 走法（hash）不分對號車、區間車，時刻最近的那一個可能是另一種車；kindOf(j)：換前後班時用的路由（utils/nearTrip.js 的 nearRoute，有車種）
+ */
+export function shareSeeds(list, text, kindOf) {
+  const want = parseShareKey(text)
+  const kinds = new Set()
+  return want ? sameWay(list, want).filter((i) => !kinds.has(kindOf(list[i])) && kinds.add(kindOf(list[i]))) : []
 }
 
 const pad = (n) => String(n).padStart(2, '0')

@@ -92,3 +92,10 @@ export function searchable(text) {
   const q = text.replace(BOPOMOFO, '').trim()
   return q.length > 1 || /[^\u0000-\u024f]/.test(q) ? q : ''
 }
+/** 公車站牌至少打幾個字才找（同後端的 APP_BUS_STOP_QUERY_MIN）：一個字符合的太多，車站和公車路線不限 */
+export const STOP_QUERY_MIN = 2
+/** 打了字，但還不夠找站牌（空白、打到一半的注音不算） */
+export function tooShortForStops(text) {
+  const n = [...String(text || '').replace(BOPOMOFO, '').replace(/\s+/g, '')].length
+  return n > 0 && n < STOP_QUERY_MIN
+}

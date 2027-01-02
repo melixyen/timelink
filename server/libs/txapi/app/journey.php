@@ -1373,6 +1373,12 @@ function appJourneyDiverse(array $all, array $raptor, array $diversity, callable
     return $diverse;
 }
 
+/** 轉乘不超過 $max 次的方案；null＝不限 */
+function appJourneysWithin(array $list, $max)
+{
+    return $max === null ? $list : array_values(array_filter($list, function ($j) use ($max) { return $j['TransferCount'] <= $max; }));
+}
+
 /**
  * 5. 各走法類別（appJourneyCategory：主要運具）最快的一班（使用者規則 2026-11：併入 search_time 的優點）：$keep 裡沒有這一類時附上，
  * 呼叫端標 CategoryPick（例如臺北→中壢「機捷到老街溪走過去」被臺鐵淘汰掉，仍列一班當參考）。
@@ -1380,6 +1386,9 @@ function appJourneyDiverse(array $all, array $raptor, array $diversity, callable
  */
 function appJourneyCategoryPicks(array $keep, array $all, array $kept, $short, $slowOver, callable $repCmp)
 {
+    if ($short === null) {
+        return [];
+    }
     $have = [];
     foreach ($keep as $j) {
         $have[appJourneyCategory($j)[0]] = true;
@@ -1688,6 +1697,8 @@ function appJourneysCompute(array $q)
     foreach ($pieces as list($pw, $ps, $pe, $off)) {
         $d = &appRouterData($pw);
         $pall = array_values(appJourneysFromRoutes($d, $routes, $extra, $back, $ps, $pe, $pw, $pn, $fixed === null ? $modes : null, $until));
+        // 找路由時已經擋過最多轉乘次數；同一條線沒有直達車、排班次時中途多換一次的，這裡再擋（指定路由時照列）
+        $pall = $fixed === null ? appJourneysWithin($pall, $ropt['max_transfers'] ?? null) : $pall;
         // 2. 補充演算法 RAPTOR（只在路由經過臺鐵或高鐵時；3. 去重複在加入時做）
         $tr0 = microtime(true);
         // search_time 的 RAPTOR 不受時段限制（deadline 校驗）：出發時刻模式比第一班車更早到的、抵達時刻模式比已找到的更晚出發的組合一律要找到

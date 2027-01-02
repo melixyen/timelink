@@ -157,15 +157,15 @@ async function checkFare() {
 }
 
 // ---------------------------------------------------------------- 2. 站牌搜尋
-// 單字（結果多、桶多）、路名、站名、英文、數字、跨範圍；bus_d7 驗證時的 25 個查詢
-const SEARCH_QUERIES = ['a', 'e', 's', '路', '中', '站', '口', '台北車站', '臺北車站', '1', '公園', '國小', '市場', '醫院',
+// 兩個英文字母（結果多、桶多）、路名、站名、英文、數字、跨範圍；bus_d7 驗證時的 25 個查詢
+const SEARCH_QUERIES = ['an', 'ng', 'st', '路口', '中正', '車站', '巷口', '台北車站', '臺北車站', '11', '公園', '國小', '市場', '醫院',
   '捷運', 'Taipei', 'Main', 'MRT', '轉運站', '火車站', '新竹', '高雄', '中山路', '民生', '和平'];
 // 查詢參數組合（範圍篩選會改變桶）
 const SEARCH_SCOPES = ['', 'TPE', 'NWT,TPE', 'THB', 'KHH,TXG,TNN'];
 const SMALL_LIMITS = [1, 7, 30, 63];
 
 async function searchMax() {
-  const d = await api('public_bus_stop/search', { q: 'a', limit: 100000 });
+  const d = await api('public_bus_stop/search', { q: 'an', limit: 100000 });
   if (!d.__error) return 100000;
   const m = /～\s*(\d+)/.exec(d.detail || '');
   return m ? parseInt(m[1], 10) : 100;

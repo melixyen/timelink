@@ -333,7 +333,7 @@ export const QUESTIONS = [
   { id: 'g01', q: '我要到台北車站', expect: { ask: { to: /台北/ }, reply: /位置|哪/ }, then: { at: BANQIAO, expect: { cards: { rail: 1, bus: 1, first: { b: TPE } }, notReply: /25\.0|121\.4/ } } },
   { id: 'g02', q: '我想明天早上九點去台中', expect: { ask: { to: /台中/ } }, then: { at: BANQIAO, expect: { cards: { rail: 1, first: { b: [TXG, '@高鐵/台中'], w: TOMORROW, time: /^09:/ } } } } },
   { id: 'g03', q: '我要到台北車站', expect: { ask: { to: /台北/ } }, then: { at: TOKYO, expect: { error: 'tooFar' } } },
-  { id: 'g04', q: '我要到台北車站', expect: { ask: { to: /台北/ } }, then: { at: MAGONG, expect: { error: 'noPlan' } } },
+  { id: 'g04', q: '我要到台北車站', expect: { ask: { to: /台北/ } }, then: { at: MAGONG, expect: { error: 'noLand' } } },
   { id: 'g05', q: '帶我去故宮', expect: { ask: { place: /故宮/ } }, then: { at: BANQIAO, expect: { cards: { rail: 1 } } } },
   { id: 'g06', q: '附近有什麼車可以到高鐵台中站？', expect: { ask: { to: /台中/ } }, then: { at: FENGJIA, expect: { cards: { rail: 1, first: { b: ['@高鐵/台中', '@台中捷運/高鐵台中站'] } } } } },
   { id: 'g07', q: 'I want to go to Hualien', expect: { ask: { to: /花蓮|Hualien/ }, reply: /[a-z]{3}/i }, then: { at: BANQIAO, expect: { cards: { rail: 1 }, reply: /[a-z]{3}/i, notReply: /\p{Script=Han}{6}/u } } },

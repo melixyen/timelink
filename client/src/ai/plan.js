@@ -3,7 +3,7 @@
  * 瀏覽器由 stores/assistant.js 執行 effects；測試（真的 LLM 來回）用同一份程式，只換掉 env。
  *
  * env：
- *   now            現在時刻（Date）
+ *   now            台灣現在時刻（utils/serviceDay.js 的 taipeiNow）
  *   text           用戶的原句
  *   form           畫面上那個查詢的表單（stores/search.js 的 form；首頁的旅程多了 fromText、toText、use、r、max、trunk，via1～via3 是經由站；day 有值時列首班、末班）
  *   home           那個查詢是首頁的旅程（接著改條件就留在首頁），否則是軌道運輸
@@ -660,8 +660,8 @@ async function askTrip(step, env) {
     const [a, b] = [bus.indexOf(false), bus.lastIndexOf(false)]
     return !bus.slice(a, b).includes(true) && (a === 0 || mine || landmark(from)) && (b === bus.length - 1 || landmark(to))
   }
-  // 幾點前要到：已經開走的不列（傍晚問「明早六點前到」，最晚一班可能是今天上午的）。日子是台灣的，和裝置的時區無關
-  const day = values.by === 'arr' && Date.parse(`${p.date || dateOf(values.week, env.now)}T00:00:00+08:00`)
+  // 幾點前要到：已經開走的不列（傍晚問「明早六點前到」，最晚一班可能是今天上午的）。env.now 讀出來也是台灣的日期時刻，和裝置的時區無關
+  const day = values.by === 'arr' && Date.parse(`${p.date || dateOf(values.week, env.now)}T00:00:00`)
   const gone = (j) => !!day && day + j.DepartureMinute * 60000 < env.now.getTime() - 60000
   const pick = () => {
     const list = (res.data.journeys || []).map((j, i) => ({ j, i })).filter((x) => fits(x.j) && !gone(x.j))
@@ -676,7 +676,7 @@ async function askTrip(step, env) {
   let reason = journeys.length ? '' : res.data.Reason || 'noPlan'
   // 附近連一站都沒有：不是這個時間沒車，是離得太遠
   const closest = mine && Math.min(nearestStation(stations, at)?.meters ?? Infinity, res.data.From?.StopMeters ?? Infinity)
-  if (reason === 'noPlan' && mine && closest > env.nearestMax) reason = 'tooFar'
+  if (['noPlan', 'noLand'].includes(reason) && mine && closest > env.nearestMax) reason = 'tooFar'
   const error = reason && { key: reason, name: (ends[res.data.Missing] || to).name, km: Math.round(env.nearestMax / 1000) }
   return { values, res, journeys, from, to, mine, at, note, error }
 }

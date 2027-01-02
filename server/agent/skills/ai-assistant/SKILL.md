@@ -152,7 +152,7 @@ AssistantChat → stores/assistant.js → ai/client.js（CHANG_JSON SDK）
     某一站找不到該有的公車時，先量站牌離車站多遠，改這張表就好，改完跑 `route_regression.php`
   - **最近的車站接不上時多試幾站**（`appPlanMore`）：從地標附近公車直接開得到的車站裡挑，離另一端比地標近的優先，火車班次多的先，最多 `APP_PLAN_MORE_STATIONS` 個，不維護大站清單
 - 從用戶的位置出發時，沒有公車接、要自己過去超過 `APP_NEAREST_MAX_METERS` 的方案不列（旅程頁照列）
-- 離最近的車站與站牌都超過 `APP_NEAREST_MAX_METERS`（`libs/config.json`，經 `public_info/init` 的 `Ai.NearestMax` 給前端）→「離任何車站都還很遠」；有站但到不了（離島）→「沒有找到方案」
+- 離最近的車站與站牌都超過 `APP_NEAREST_MAX_METERS`（`libs/config.json`，經 `public_info/init` 的 `Ai.NearestMax` 給前端）→「離任何車站都還很遠」；起訖之間沒有陸路（離島、國外，`trips.php` 的 `appTripsByLand`，`Reason` 是 `noLand`）→「要搭船或飛機」；有站但到不了 →「沒有找到方案」
 - **記憶體不夠當成查不到，不調高主機的上限**：實際用到 `memory_limit` 的 `APP_PLAN_MEMORY_PERCENT`% 時（`appTick`），先放掉可以再算的暫存（`appMemoryTrim`），放完還在那條線的 92% 以上才停；向系統要的量（含可以再用的空格）到 `APP_MEMORY_SYSTEM_PERCENT`% 時先回收空格（`gc_mem_caches`），還超過才放暫存，這條線本身不停，回收過一次後實際用量再多用上限的 5% 才再回收；一次讀進太多、來不及停而用完時，PHP 會直接結束程式，由 `appPlanGuard` 在結束時補上一樣的「沒有方案」。
   多試車站時才超過時間或記憶體的，照列第一輪算好的
 - 有一部分沒查成功時照列查到的，並說方案可能不完整（回應的 `Incomplete`）；一個都沒有時當成查詢失敗（50323），不說「沒有方案」。查詢都成功、只是沒有方案時是正常結果，不重試

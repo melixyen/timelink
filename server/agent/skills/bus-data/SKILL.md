@@ -67,7 +67,8 @@ TDX /v2/Bus/{API}/{範圍路徑}
   各表筆數和現用版的落差不超過 `BUS_BUILD_MAX_DIFF_PERCENT`（`quality` 表不比）。必要欄位是路線名、站名、站序的站牌（`BUS_DB_REQUIRED`）；
   站牌沒有經緯度不擋換上，只在建檔結果的 `notes` 列出筆數
 - 站牌搜尋比對 `stop.name_key`（建檔時用 `busNameNorm` 把中、英文名正規化：全形轉半形、臺→台、去空白、小寫），查詢字串用同一個函式；
-  改正規化規則時 `BUS_DB_SCHEMA_VERSION` +1 強制重建
+  改正規化規則時 `BUS_DB_SCHEMA_VERSION` +1 強制重建。關鍵字至少 `APP_BUS_STOP_QUERY_MIN` 個字（Melix 2027-01-02：兩個字），不到回 40020；
+  網頁也不送（`client/src/utils/tripEnd.js` 的 `STOP_QUERY_MIN`），寫提示。路線名搜尋不限。現有資料沒有只有一個字的站名
 - 檢查沒過、或有範圍抽取失敗：記 `sqlite/bus.failed.json`。之後的狀態和失敗時相同（資料沒再變）就先用現有的資料庫，不在每次查詢重試
 - 現有的是舊版結構（`BUS_DB_SCHEMA_VERSION` +1 後還沒重建成功）時不先用：查詢回 50320、初始 API 不列公車；
   stale 是「schema version changed; <來源的狀態>」，原始檔補齊後自動再試。升版部署後建議馬上在後臺「離線資料」頁重建一次確認
